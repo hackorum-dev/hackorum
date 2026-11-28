@@ -8,9 +8,7 @@ vault_healthchecks_watchdog_url: https://hc.invalid/watchdog
 vault_healthchecks_backup_url: https://hc.invalid/backup
 vault_healthchecks_restore_url: https://hc.invalid/restore
 vault_healthchecks_monthly_url: https://hc.invalid/monthly
-vault_metrics_basic_auth_user: metrics
 vault_metrics_basic_auth_hash: "$2a$14$dummydummydummydummydummydummydummydummydummydummydummy"
-vault_other_host_metrics_user: metrics
 vault_other_host_metrics_password: dummy
 # empty = no master key: a wrong one makes AR encryption fail to decrypt credentials at boot
 vault_rails_master_key: ""

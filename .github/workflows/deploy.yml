@@ -98,7 +98,8 @@ jobs:
         run: |
           extra=(-e "image_tag=$IMAGE_TAG")
           if [ "$SCOPE" = "wipe" ]; then
-            host=$(ansible-inventory -i "inventory/$ENVIRONMENT.yml" --list | python3 -c 'import json,sys; print(list(json.load(sys.stdin)["_meta"]["hostvars"])[0])')
+            # inventory file, not ansible output: ansible masks vaulted strings
+            host=$(python3 -c 'import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); print(next(iter(d["all"]["children"][sys.argv[2]]["hosts"])))' "inventory/$ENVIRONMENT.yml" "$ENVIRONMENT")
             extra+=(-e "confirm_wipe=$host")
           fi
           ansible-playbook -i "inventory/$ENVIRONMENT.yml" "playbooks/$SCOPE.yml" "${extra[@]}"

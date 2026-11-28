@@ -47,17 +47,19 @@ mail_user_rate_limit: 100   # recipients per hour per login, the app account is 
 
 unattended_reboot_time: "06:30"
 
+# not vaulted: ansible masks every vaulted string in all output
+metrics_basic_auth_user: scrape
+other_host_metrics_user: scrape
+staging_basic_auth_user: staging
+
 deploy_ssh_public_keys: "{{ vault_deploy_ssh_public_keys }}"
 acme_email: "{{ vault_acme_email }}"
 grafana_admin_password: "{{ vault_grafana_admin_password }}"
 telegram_bot_token: "{{ vault_telegram_bot_token }}"
 telegram_chat_id: "{{ vault_telegram_chat_id }}"
 healthchecks_watchdog_url: "{{ vault_healthchecks_watchdog_url }}"
-metrics_basic_auth_user: "{{ vault_metrics_basic_auth_user }}"
 metrics_basic_auth_hash: "{{ vault_metrics_basic_auth_hash }}"
-other_host_metrics_user: "{{ vault_other_host_metrics_user }}"
 other_host_metrics_password: "{{ vault_other_host_metrics_password }}"
-staging_basic_auth_user: "{{ vault_staging_basic_auth_user | default('', true) }}"
 staging_basic_auth_hash: "{{ vault_staging_basic_auth_hash | default('', true) }}"
 ghcr_pull_token: "{{ vault_ghcr_pull_token | default('', true) }}"
 
