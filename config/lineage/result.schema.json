@@ -24,13 +24,25 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["sha", "verdict", "source_message_id", "author_name", "author_message_id", "confidence", "evidence", "change_level", "reviews", "suggested_reviews"],
+        "required": ["sha", "verdict", "source_message_id", "author_name", "author_message_id", "co_authors", "confidence", "evidence", "change_level", "reviews", "suggested_reviews"],
         "properties": {
           "sha": { "type": "string" },
           "verdict": { "type": "string", "enum": ["as_is", "modified", "partial", "from_discussion", "other_thread", "not_this_thread", "undecided"] },
           "source_message_id": { "type": ["integer", "null"] },
           "author_name": { "type": ["string", "null"] },
           "author_message_id": { "type": ["integer", "null"] },
+          "co_authors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "message_id"],
+              "properties": {
+                "name": { "type": "string" },
+                "message_id": { "type": ["integer", "null"] }
+              }
+            }
+          },
           "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
           "evidence": { "type": "string" },
           "change_level": { "type": ["string", "null"], "enum": ["light", "moderate", "significant", null] },
@@ -72,13 +84,25 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["sha", "verdict", "source_message_id", "author_name", "author_message_id", "confidence", "evidence", "change_level", "reviews", "suggested_reviews"],
+        "required": ["sha", "verdict", "source_message_id", "author_name", "author_message_id", "co_authors", "confidence", "evidence", "change_level", "reviews", "suggested_reviews"],
         "properties": {
           "sha": { "type": "string" },
           "verdict": { "type": "string", "enum": ["as_is", "modified", "partial", "from_discussion"] },
           "source_message_id": { "type": ["integer", "null"] },
           "author_name": { "type": ["string", "null"] },
           "author_message_id": { "type": ["integer", "null"] },
+          "co_authors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "message_id"],
+              "properties": {
+                "name": { "type": "string" },
+                "message_id": { "type": ["integer", "null"] }
+              }
+            }
+          },
           "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
           "evidence": { "type": "string" },
           "change_level": { "type": ["string", "null"], "enum": ["light", "moderate", "significant", null] },

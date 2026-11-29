@@ -35,6 +35,12 @@ Everything is in this directory. Read `index.json` first.
   A `Patchset: patchsets/NNN` line marks where a patchset was attached.
 - `patchsets/NNN/`: the raw patch files of that submission.
 - `commits/<sha>/message.txt` and `diff.patch`: each candidate commit.
+- `diffs/`: comparisons of the changed lines, made for you. `NNN-vs-MMM.diff`
+  compares patchset NNN with the patchset before it and with its closest
+  earlier one, `<sha>-vs-NNN.diff` a commit with its two closest patchsets.
+  The `diffs` list of a patchset or candidate in index.json names its files;
+  pairs with no file in common have none. Read these before diffing patches
+  yourself, and go to the patch files or git when they are not enough.
 - The postgres git checkout is mounted read-only at `{{repo_path}}`. Use git
   (log, show, diff, blame, apply --check) there whenever the numbers are
   ambiguous. You cannot write to it and you have no network.
@@ -171,6 +177,16 @@ that person sent in this thread (the `id` in the `Message:` line, not the `#N`
 ordinal), so we can identify them; both null when the sender is the author or
 you cannot tell.
 
+`co_authors`: everyone else who wrote part of the committed patch, besides that
+author: people the commit message credits together with them ("X and Y",
+"patch by X and Y", "with code from Z"), someone whose own patchset was merged
+into it, and the committer when the message names them as an author ("X and
+Tom Lane", "X and me"). Not the committer for their own edits ("minor fixes by
+me", "editorialized by me"), and not reviewers, reporters or people thanked
+for advice. Each entry is `name` as it appears in the thread and
+`message_id`, a message that person sent in this thread, or null when they
+did not post here. `[]` when there is one author.
+
 `change_level` says how much the committed version differs from that patchset.
 Set it for `modified` and `partial`, null for every other verdict:
 
@@ -199,8 +215,7 @@ from this thread and another, give your part a committed verdict (normally
 `partial`) with your patchset as source, and say in `evidence` which part
 came from which thread. When you disagree with another thread's verdict,
 say so in `evidence`. `other_thread` has null `source_message_id`,
-`author_name`, `author_message_id` and `change_level`, and
-`suggested_reviews` `[]`.
+`author_name`, `author_message_id` and `change_level`, and `co_authors` `[]`.
 <!-- /trailer discussion update -->
 <!-- full -->
 There may be no candidates at all; for most threads of this age the job is
@@ -260,6 +275,7 @@ say in `note` what they did in the thread, if anything. The `reviewer` field
 must be copied exactly from the `reviewers` list. `note` is one sentence on what they did. Candidates with no
 reviewers: `reviews` is `[]`.
 
+<!-- full -->
 ## Task 3b: reviewers you found
 
 A commit with an empty `reviewers` list has no Reviewed-by trailer, so name its
@@ -291,7 +307,7 @@ A person does not count for:
   already have their credit.
 
 The patch's authors
-(the sender of the source patchset, `author_name`, any co-author) and the
+(the sender of the source patchset, `author_name`, `co_authors`) and the
 committer are never reviewers of their own commit. Each commit gets its own
 list: in a thread with several commits, reviewing a different patch series or
 sub-feature is not reviewing this commit, while reviewing an earlier version of
@@ -307,14 +323,9 @@ follow the Task 3 definitions, with `final` and `earlier` the only values, and
 patchset entry. A person with no review activity is not listed. `confidence` is
 per entry. `note` is one sentence on what they did, with reference tokens.
 
-<!-- full -->
 `suggested_reviews` is `[]` for candidates with a non-empty `reviewers` list and
 for verdicts of `not_this_thread` or `undecided`.
 <!-- /full -->
-<!-- trailer discussion update -->
-`suggested_reviews` is `[]` for candidates with a non-empty `reviewers` list and
-for verdicts of `other_thread`, `not_this_thread` or `undecided`.
-<!-- /trailer discussion update -->
 
 <!-- /trailer full discussion update -->
 ## Task 4: story
@@ -369,9 +380,9 @@ rebases that changed nothing, unless they mark the start of a new phase.
 
 - Every `message_id`, `parent_message_id`, `source_message_id` and entry of
   `reviewed_message_ids` in your answer is the `message_id` field from
-  index.json, never the NNN ordinal. `author_message_id` and
-  `reviewer_message_id` may be any message of the thread, by the id in its
-  header.
+  index.json, never the NNN ordinal. `author_message_id`, the
+  `message_id` of `co_authors` and `reviewer_message_id` may be any message of
+  the thread, by the id in its header.
 - Whenever you refer to a message write `[msg:<message_id>]`, and to a commit
   `[commit:<full sha>]`, and to another thread `[topic:<id>]`; the UI turns
   these into links. Never write bare message numbers or shas in reason,

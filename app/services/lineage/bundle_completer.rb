@@ -20,17 +20,24 @@ module Lineage
       ensure_commits!(repo, index["candidates"].map { |c| c["sha"] })
       diffs = CommitDiff.new(repo)
       parsed = index["patchsets"].to_h { |p| [ p["message_id"], parse(dir, p) ] }
+      helper = HelperDiffs.new(dir: dir, patchsets: index["patchsets"], parsed: parsed)
       scores = []
       index["candidates"].each do |c|
         entry = diffs.fetch(c["sha"])
         c["diff_available"] = entry.available
         write_commit(dir, entry) if entry.available
-        index["patchsets"].each do |p|
+        mine = index["patchsets"].map do |p|
           ps = parsed[p["message_id"]]
-          scores << { "sha" => c["sha"], "message_id" => p["message_id"], "ordinal" => p["ordinal"],
-                      "metrics" => entry.available && ps ? DiffMetrics.compare(ps, entry.parsed) : TriangleBuilder::UNPARSED }
+          { "sha" => c["sha"], "message_id" => p["message_id"], "ordinal" => p["ordinal"],
+            "metrics" => entry.available && ps ? DiffMetrics.compare(ps, entry.parsed) : TriangleBuilder::UNPARSED }
         end
+        scores.concat(mine)
+        list = entry.available ? helper.commit(c["sha"], entry.parsed, mine) : []
+        c["diffs"] = list if list.any?
       end
+      pairs_path = File.join(dir, "pairs.json")
+      by_later = File.exist?(pairs_path) ? helper.patchsets(JSON.parse(File.read(pairs_path))) : {}
+      index["patchsets"].each { |p| p["diffs"] = by_later[p["message_id"]] if by_later.key?(p["message_id"]) }
       index["repo_path"] = @repo_path
       File.write(File.join(dir, "index.json"), JSON.pretty_generate(index))
       File.write(File.join(dir, "commit_scores.json"), JSON.generate(scores))

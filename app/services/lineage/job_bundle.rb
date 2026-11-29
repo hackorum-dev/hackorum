@@ -32,11 +32,24 @@ module Lineage
       File.write(File.join(dir, "pairs.json"), JSON.generate(@pairs.map { |p| p.transform_keys(&:to_s) }))
       File.write(File.join(dir, "README.md"), readme(messages))
       # codex gets this copy, so prompt and schema come from the same checkout
-      FileUtils.cp(SCHEMA_PATH, File.join(dir, SCHEMA_FILE))
+      File.write(File.join(dir, SCHEMA_FILE), JSON.pretty_generate(schema))
       messages.last&.id
     end
 
     private
+
+    # suggested reviewers (Task 3b) only in full runs
+    def schema
+      schema = JSON.parse(File.read(SCHEMA_PATH))
+      return schema if @mode == "full"
+
+      %w[verdicts extra_commits].each do |key|
+        item = schema.dig("properties", key, "items")
+        item["properties"].delete("suggested_reviews")
+        item["required"].delete("suggested_reviews")
+      end
+      schema
+    end
 
     def index(messages)
       by_id = messages.index_by(&:id)

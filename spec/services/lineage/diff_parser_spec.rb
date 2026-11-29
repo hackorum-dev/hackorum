@@ -50,6 +50,14 @@ RSpec.describe Lineage::DiffParser do
     expect(r.subjects).to eq([ "Teach the planner a trick" ])
   end
 
+  it "keeps changed lines in order, with hunk markers" do
+    r = described_class.parse(UNIFIED)
+    expect(r.files.first.changes).to eq([ "@@", "-int b;", "+int   c;", "+--- not a header" ])
+    expect(described_class.parse(CONTEXT).files.first.changes).to eq([ "@@", "-old line", "-gone", "+new line", "+added" ])
+    headed = "--- a/x.c\n+++ b/x.c\n@@ -5,2 +5,2 @@ static void foo(void)\n-a;\n+b;\n"
+    expect(described_class.parse(headed).files.first.changes).to eq([ "@@ static void foo(void)", "-a;", "+b;" ])
+  end
+
   it "parses context diffs" do
     r = described_class.parse(CONTEXT)
     expect(r.files.size).to eq(1)

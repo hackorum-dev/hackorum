@@ -75,7 +75,10 @@
           td = v.origin
           td = v.change_level
           td = v.source_message_id
-          td = v.author_message ? "#{v.author_message.sender.name} (#{v.author_message_id})" : (v.author_name || "via sender")
+          td
+            = v.author_message ? "#{v.author_message.sender.name} (#{v.author_message_id})" : (v.author_name || "via sender")
+            - if v.co_authors.any?
+              = ", with #{v.co_authors.map { |c| c['name'] }.join(', ')}"
           td = v.extra ? "yes" : "no"
           td = v.confidence
           td = "#{v.reviewers_final.to_i}/#{v.reviewers_earlier.to_i}/#{v.reviewers_none.to_i}"

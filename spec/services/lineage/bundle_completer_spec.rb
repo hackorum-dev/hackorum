@@ -37,7 +37,33 @@ RSpec.describe Lineage::BundleCompleter do
       expect(good["ordinal"]).to eq(2)
       expect(good["metrics"]["file_jaccard"]).to eq(1.0)
       expect(scores.find { |s| s["sha"] == sha && s["message_id"] == 30 }["metrics"]).to eq("unparsed" => true)
+      expect(index["candidates"].first["diffs"]).to eq([ "diffs/#{sha}-vs-002.diff" ])
+      expect(File.read(File.join(dir, "diffs/#{sha}-vs-002.diff"))).to include("=== src/backend/x.c\n", "++a\n", " +int x;\n")
       expect(File.read(File.join(dir, "README.md"))).to eq("checkout at `#{repo}`\n")
+    end
+  end
+
+  it "compares patchsets listed in pairs.json" do
+    Dir.mktmpdir do |root|
+      repo = File.join(root, "repo")
+      GitFixtureRepo.new(repo).commit(subject: "x")
+      dir = File.join(root, "job")
+      write_bundle(dir, candidates: [])
+      FileUtils.mkdir_p(File.join(dir, "patchsets", "004"))
+      File.write(File.join(dir, "patchsets", "004", "0001-x.patch"), COMPLETER_PATCH.sub("+int x;", "+int y;"))
+      index = JSON.parse(File.read(File.join(dir, "index.json")))
+      index["patchsets"] << { "ordinal" => 4, "message_id" => 40, "dir" => "patchsets/004", "files" => [ "0001-x.patch" ], "parse_error" => nil }
+      File.write(File.join(dir, "index.json"), JSON.generate(index))
+      File.write(File.join(dir, "pairs.json"), JSON.generate([
+        { "later_message_id" => 40, "earlier_message_id" => 20, "later_ordinal" => 4, "earlier_ordinal" => 2,
+          "metrics" => { "file_jaccard" => 1.0, "changed_jaccard" => 0.0 } }
+      ]))
+
+      described_class.new(repo_path: repo).call(dir)
+
+      index = JSON.parse(File.read(File.join(dir, "index.json")))
+      expect(index["patchsets"].find { |p| p["message_id"] == 40 }["diffs"]).to eq([ "diffs/004-vs-002.diff" ])
+      expect(File.read(File.join(dir, "diffs/004-vs-002.diff"))).to include("-+int x;\n++int y;")
     end
   end
 

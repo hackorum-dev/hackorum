@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_27_110000) do
+ActiveRecord::Schema[8.0].define(version: 2026_11_29_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -173,6 +173,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_27_110000) do
     t.integer "reviewers_none"
     t.string "author_name"
     t.bigint "author_message_id"
+    t.jsonb "co_authors", default: [], null: false
     t.index ["author_message_id"], name: "index_commit_verdicts_on_author_message_id"
     t.index ["commit_id"], name: "index_commit_verdicts_on_commit_id"
     t.index ["patchset_run_id", "commit_id"], name: "index_commit_verdicts_on_patchset_run_id_and_commit_id", unique: true

@@ -10,7 +10,8 @@ module Lineage
       [ :other, %r{\Aconfigure(\.ac|\.in)?\z|\.m4\z|\.po\z|\Asrc/tools/pgindent/typedefs\.list\z} ]
     ].freeze
 
-    FileDiff = Struct.new(:path, :area, :added, :removed, keyword_init: true)
+    # changes: "+line" / "-line" in patch order, "@@ heading" per hunk
+    FileDiff = Struct.new(:path, :area, :added, :removed, :changes, keyword_init: true)
     Result = Struct.new(:files, :subjects, keyword_init: true) do
       def changed_lines = files.sum { |f| f.added.size + f.removed.size }
 
@@ -106,6 +107,7 @@ module Lineage
         open_file(@pending_path)
       elsif (m = line.match(HUNK_RE))
         open_file(@pending_path) unless @current
+        @current&.changes&.push("@@ #{line[m[0].size..].strip}".rstrip)
         @old_left = (m[1] || 1).to_i
         @new_left = (m[2] || 1).to_i
         @ctx_side = nil
@@ -132,6 +134,7 @@ module Lineage
 
     def start_hunk_context(m)
       open_file(@pending_path) unless @current
+      @current&.changes&.push("@@")
       @ctx_side = :old
       @saw_bang = @saw_minus = false
       @old_left = range_count(m[0])
@@ -188,19 +191,23 @@ module Lineage
     def open_file(path)
       @index_path = nil
       return @current = nil if path.nil?
-      @current = FileDiff.new(path: path, area: self.class.area_for(path), added: Set.new, removed: Set.new)
+      @current = FileDiff.new(path: path, area: self.class.area_for(path), added: Set.new, removed: Set.new, changes: [])
       @files << @current
       @pending_path = nil
     end
 
     def add(content)
       n = normalize(content)
-      @current&.added&.add(n) if n
+      return unless n && @current
+      @current.added.add(n)
+      @current.changes << "+#{content.rstrip}"
     end
 
     def remove(content)
       n = normalize(content)
-      @current&.removed&.add(n) if n
+      return unless n && @current
+      @current.removed.add(n)
+      @current.changes << "-#{content.rstrip}"
     end
 
     def normalize(content)

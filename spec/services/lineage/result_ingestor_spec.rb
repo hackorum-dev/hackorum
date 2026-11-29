@@ -217,6 +217,30 @@ RSpec.describe Lineage::ResultIngestor do
       expect(llm_authors).to be_empty
     end
 
+    it "credits co_authors next to the author, once per person" do
+      reply = create(:message, topic: topic, created_at: 12.hours.ago)
+      carol = create(:alias, name: "Carol Contributor", email: "carol@example.org")
+      create(:message, topic: topic, sender_alias: carol, created_at: 13.hours.ago)
+      data = authored
+      data["verdicts"][0]["co_authors"] = [ { "name" => "Whoever", "message_id" => reply.id }, { "name" => " carol contributor ", "message_id" => nil },
+                                            { "name" => m2.sender.name, "message_id" => m2.id }, { "name" => "Dan Drifter", "message_id" => nil } ]
+      ingest(data)
+      rows = CommitPerson.llm.where(commit_id: commit.id).order(:id)
+      expect(rows.pluck(:role, :person_id, :raw_name)).to eq(
+        [ [ "author", m2.sender_person_id, m2.sender.name ], [ "co_author", reply.sender_person_id, reply.sender.name ],
+          [ "co_author", carol.person_id, "Carol Contributor" ], [ "co_author", nil, "Dan Drifter" ] ])
+      expect(run.reload.verdicts.first.co_authors.first).to eq("name" => "Whoever", "message_id" => reply.id)
+    end
+
+    it "rejects a co_author outside the topic or without a name" do
+      stranger = create(:message)
+      data = authored.tap { |d| d["verdicts"][0]["co_authors"] = [ { "name" => "X", "message_id" => stranger.id } ] }
+      expect { ingest(data) }.to raise_error(described_class::Error, /unknown co_author message_id/)
+      run.update!(status: "running", error: nil)
+      data["verdicts"][0]["co_authors"] = [ { "name" => " ", "message_id" => nil } ]
+      expect { ingest(data) }.to raise_error(described_class::Error, /bad co_author/)
+    end
+
     it "credits a from_discussion commit to the author the model named" do
       reply = create(:message, topic: topic, created_at: 12.hours.ago)
       data = answer(verdict: "from_discussion")
@@ -531,6 +555,14 @@ RSpec.describe Lineage::ResultIngestor do
       expect(run.error).to be_nil
     end
 
+    it "ignores them outside full runs" do
+      data = answer
+      data["verdicts"][0]["suggested_reviews"] = [ suggestion("Carol King") ]
+      ingest(data, mode: "trailer")
+      expect(run.reload.verdicts.first.reviews).to eq([])
+      expect(run.error).to eq("suggested reviewers ignored for #{commit.sha}: trailer run")
+    end
+
     it "ignores them on a commit with trailer reviewers or a rejected verdict, with a note" do
       index["candidates"][0]["reviewers"] = [ "Alice Smith" ]
       data = answer
@@ -755,11 +787,12 @@ RSpec.describe Lineage::ResultIngestor do
   describe "other_thread" do
     it "clears source and author, links nothing, credits nothing" do
       data = answer(verdict: "other_thread", confidence: 0.95)
-      data["verdicts"][0].merge!("author_name" => "X", "author_message_id" => m1.id, "change_level" => "light")
+      data["verdicts"][0].merge!("author_name" => "X", "author_message_id" => m1.id, "change_level" => "light",
+                                 "co_authors" => [ { "name" => "Y", "message_id" => nil } ])
       ingest(data)
       v = run.reload.verdicts.sole
       expect(run.status).to eq("done")
-      expect([ v.verdict, v.source_message_id, v.author_name, v.change_level ]).to eq([ "other_thread", nil, nil, nil ])
+      expect([ v.verdict, v.source_message_id, v.author_name, v.change_level, v.co_authors ]).to eq([ "other_thread", nil, nil, nil, [] ])
       expect(run.error).to include("other_thread")
       expect(CommitTopic.llm.where(commit: commit)).to be_empty
       expect(CommitPerson.llm.where(commit: commit)).to be_empty
@@ -1082,12 +1115,13 @@ RSpec.describe Lineage::ResultIngestor do
       expect { ingest(data, mode: "trailer") }.to raise_error(described_class::Error, /unknown reviewed message/)
     end
 
-    it "drops reviewed ids of suggested reviewers that are not patchsets" do
+    it "drops suggested reviewers without checking them" do
       index["candidates"][0]["reviewers"] = []
-      data = discussion_answer("suggested_reviews" => [ { "reviewer" => "Sug", "reviewer_message_id" => fix.id, "reviewed_message_ids" => [ report.id ],
+      data = discussion_answer("suggested_reviews" => [ { "reviewer" => "Sug", "reviewer_message_id" => -1, "reviewed_message_ids" => [ report.id ],
                                                           "coverage" => "final", "note" => "n", "confidence" => 0.9 } ])
       ingest(data, mode: "discussion")
-      expect(run.reload.verdicts.sole.reviews.first).to include("reviewer" => "Sug", "reviewed_message_ids" => [])
+      expect(run.reload.verdicts.sole.reviews).to eq([])
+      expect(run.error).to include("suggested reviewers ignored for #{commit.sha}: discussion run")
     end
 
     it "is as lenient in an update run without patchsets" do

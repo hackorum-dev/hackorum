@@ -183,6 +183,7 @@ module Lineage
       if NO_SOURCE.include?(v["verdict"])
         cleared = %w[source_message_id author_name author_message_id change_level].select { |k| v[k] }
         cleared.each { |k| v[k] = nil }
+        cleared << "co_authors" if Array(v.delete("co_authors")).any?
         @notes << "#{cleared.join(', ')} cleared for other_thread #{what}" if cleared.any?
       end
       src = v["source_message_id"]
@@ -197,6 +198,7 @@ module Lineage
       raise Error, "unknown author_message_id #{author} for #{what}" unless author.nil? || topic_message_ids.include?(author)
       name = v["author_name"]
       raise Error, "bad author_name #{name.inspect} for #{what}" unless name.nil? || (name.is_a?(String) && name.present?)
+      check_co_authors!(v, what)
       check_confidence!(v["confidence"], what)
       check_change_level!(v, what)
       check_reviews!(v, what)
@@ -226,7 +228,11 @@ module Lineage
       end
     end
 
+    def suggestions? = @mode.nil? || @mode == "full"
+
     def check_suggested!(v, what)
+      return unless suggestions?
+
       raise Error, "suggested_reviews must be an array for #{what}" unless suggested(v).is_a?(Array)
       suggested(v).each do |r|
         raise Error, "suggested review entry must be an object for #{what}" unless r.is_a?(Hash)
@@ -278,6 +284,20 @@ module Lineage
       References.normalize(text.to_s, topic: @run.topic, shas: @ref_shas, message_ids: message_ids)
     end
 
+    # older results have no co_authors
+    def check_co_authors!(v, what)
+      list = v["co_authors"] || []
+      raise Error, "co_authors must be an array for #{what}" unless list.is_a?(Array)
+
+      list.each do |c|
+        raise Error, "bad co_author #{c.inspect} for #{what}" unless c.is_a?(Hash) && c["name"].is_a?(String) && c["name"].present?
+        id = c["message_id"]
+        raise Error, "unknown co_author message_id #{id} for #{what}" unless id.nil? || topic_message_ids.include?(id)
+      end
+    end
+
+    def co_authors(v) = Array(v["co_authors"]).map { |c| { "name" => c["name"].strip, "message_id" => c["message_id"] } }
+
     def lineage_rows(data)
       data["lineage"].map do |l|
         { patchset_run_id: @run.id, topic_id: @run.topic_id, message_id: l["message_id"],
@@ -292,7 +312,7 @@ module Lineage
         rows = (extra ? [] : candidate_reviews(v)) + suggested_rows(v, extra: extra)
         { patchset_run_id: @run.id, topic_id: @run.topic_id, commit_id: known[v["sha"]].id,
           verdict: v["verdict"], source_message_id: v["source_message_id"], extra: extra,
-          author_name: v["author_name"]&.strip, author_message_id: v["author_message_id"],
+          author_name: v["author_name"]&.strip, author_message_id: v["author_message_id"], co_authors: co_authors(v),
           origin: extra ? "extra" : (candidates[v["sha"]]["origin"] || "trailer"),
           change_level: v["change_level"], reviews: rows, **CommitterReviews.counts(rows),
           confidence: v["confidence"].to_f, evidence: normalize(v["evidence"]) }
@@ -320,13 +340,15 @@ module Lineage
         "coverage" => r["coverage"], "note" => normalize(r["note"]), "source" => "trailer" }
     end
 
-    # misplaced suggestions: note and drop, do not fail a paid run
+    # misplaced suggestions: note and drop, do not fail a paid run; Task 3b
+    # is full mode only, bundles built before that still ask for it
     def suggested_rows(v, extra:)
       list = suggested(v)
       return [] if list.empty?
 
       reason =
-        if !CommitVerdict::COMMITTED.include?(v["verdict"]) then "verdict #{v['verdict']}"
+        if !suggestions? then "#{@mode} run"
+        elsif !CommitVerdict::COMMITTED.include?(v["verdict"]) then "verdict #{v['verdict']}"
         elsif !extra && (candidates[v["sha"]]["reviewers"] || []).any? then "has trailer reviewers"
         end
       if reason
@@ -371,7 +393,10 @@ module Lineage
       return if verdicts.empty?
 
       parsed = CommitPerson.parsed.where(commit_id: commit_ids).to_a.group_by(&:commit_id)
-      wanted = verdicts.flat_map { |v| [ v.source_message_id, v.author_message_id ] + llm_suggestions(v).map { |r| r["reviewer_message_id"] } }
+      wanted = verdicts.flat_map do |v|
+        [ v.source_message_id, v.author_message_id ] + v.co_authors.map { |c| c["message_id"] } +
+          llm_suggestions(v).map { |r| r["reviewer_message_id"] }
+      end
       messages = Message.where(id: wanted.compact.uniq).includes(:sender).index_by(&:id)
       rows = verdicts.group_by(&:commit_id).flat_map do |commit_id, list|
         credits_for(commit_id, list, parsed.fetch(commit_id, []), messages)
@@ -394,8 +419,8 @@ module Lineage
     end
 
     # The author the model named wins, then the sender of the source patchset
-    # (so from_discussion needs a named author); parsed rows beat both, and
-    # a parsed co-author counts as one. Reviewers: sender of
+    # (so from_discussion needs a named author); co_authors follow. Parsed
+    # rows beat all of them, and a parsed co-author counts as one. Reviewers: sender of
     # reviewer_message_id, then a name match among the thread's senders, then
     # the bare name; nobody already credited on the commit gets a second row.
     def credits_for(commit_id, verdicts, parsed, messages)
@@ -406,6 +431,14 @@ module Lineage
           next if authors.any? { |a| same_person?(a, person) }
 
           authors << person.merge(commit_id: commit_id, topic_id: v.topic_id, role: "author", source: "llm", confidence: v.confidence)
+        end
+        verdicts.each do |v|
+          v.co_authors.each do |c|
+            person = (message = messages[c["message_id"]]) ? sender_of(message) : named_person(c["name"], v.topic_id)
+            next if authors.any? { |a| same_person?(a, person) }
+
+            authors << person.merge(commit_id: commit_id, topic_id: v.topic_id, role: "co_author", source: "llm", confidence: v.confidence)
+          end
         end
       end
       taken = parsed.map { |p| { person_id: p.person_id, raw_name: p.raw_name } } + authors

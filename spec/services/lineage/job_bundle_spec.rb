@@ -42,8 +42,25 @@ RSpec.describe Lineage::JobBundle do
       readme = File.read(File.join(dir, "README.md"))
       expect(readme).to include("Row pattern recognition")
       expect(readme).to include("{{repo_path}}")
-      expect(File.read(File.join(dir, "result.schema.json"))).to eq(File.read(described_class::SCHEMA_PATH))
+      expect(JSON.parse(File.read(File.join(dir, "result.schema.json")))["required"]).to eq(%w[lineage verdicts extra_commits story])
       expect(described_class.prompt_version).to match(/\A[0-9a-f]{12}\z/)
+    end
+  end
+
+  it "ships suggested_reviews in the schema only for full runs" do
+    topic = create(:topic)
+    run = create(:patchset_run, topic: topic)
+    %w[full trailer].each do |mode|
+      Dir.mktmpdir do |dir|
+        described_class.new(run: run, topic: topic, patchsets: [], candidates: [], pairs: [], branches: {},
+                            previous: nil, mode: mode).write(dir)
+        schema = JSON.parse(File.read(File.join(dir, "result.schema.json")))
+        %w[verdicts extra_commits].each do |key|
+          item = schema.dig("properties", key, "items")
+          expect(item["required"].include?("suggested_reviews")).to be(mode == "full")
+          expect(item["properties"].key?("suggested_reviews")).to be(mode == "full")
+        end
+      end
     end
   end
 
@@ -143,8 +160,10 @@ RSpec.describe Lineage::JobBundle do
       expect(readme.include?("Task 2b")).to be(mode == "full")
       expect(readme.include?("## Task 2: commit verdicts")).to be(judging.include?(mode))
       expect(readme.include?("## Task 3: review coverage")).to be(judging.include?(mode))
-      expect(readme.include?("## Task 3b")).to be(judging.include?(mode))
-      expect(readme.include?("`suggested_reviews`")).to be(judging.include?(mode))
+      expect(readme.include?("## Task 3b")).to be(mode == "full")
+      expect(readme.include?("suggested_reviews")).to be(mode == "full")
+      expect(readme.include?("`co_authors`: everyone else")).to be(judging.include?(mode))
+      expect(readme.include?("- `diffs/`")).to be(true)
       expect(readme.include?("take that as given")).to be(%w[trailer discussion update].include?(mode))
       expect(readme.include?("re-derive, do not copy")).to be(mode != "update")
       expect(readme.include?("`verdicts` and `extra_commits` must be `[]`")).to be(mode == "lineage")
@@ -173,7 +192,7 @@ RSpec.describe Lineage::JobBundle do
     schema = JSON.parse(File.read(Lineage::JobBundle::SCHEMA_PATH))
     expect(schema["required"]).to eq(%w[lineage verdicts extra_commits story])
     %w[verdicts extra_commits].each do |key|
-      expect(schema.dig("properties", key, "items", "required")).to include("suggested_reviews")
+      expect(schema.dig("properties", key, "items", "required")).to include("suggested_reviews", "co_authors")
     end
   end
 end
