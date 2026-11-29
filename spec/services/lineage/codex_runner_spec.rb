@@ -31,7 +31,7 @@ RSpec.describe Lineage::CodexRunner do
       expect(result.usage).to eq(input_tokens: 150, cached_input_tokens: 40, output_tokens: 15)
       expect(File.read(File.join(job, "result.json"))).to include("fake")
       expect(File.read(File.join(job, "stderr.txt"))).to include("fake stderr")
-      expect(File.read(File.join(dir, "home", "config.toml"))).to include("multi_agent")
+      expect(File.read(File.join(dir, "home", "config.toml"))).to include("[agents]")
       expect(File.symlink?(File.join(dir, "home", "auth.json"))).to be(true)
       expect(result.command).to include("-m", "m", "-c", 'model_reasoning_effort="low"', "-s", "workspace-write")
       expect(result.command).not_to include("--add-dir")
@@ -51,6 +51,17 @@ RSpec.describe Lineage::CodexRunner do
       expect(File.size(copy)).to eq(200_000)
       expect(result.command).to include("read-only", schema.to_s)
       expect(result.command.join(" ").size).to be < 10_000
+    end
+  end
+
+  it "feeds the README on stdin by default" do
+    Dir.mktmpdir do |dir|
+      job = File.join(dir, "job")
+      FileUtils.mkdir_p(job)
+      File.write(File.join(job, "README.md"), "do the thing")
+      copy = File.join(job, "stdin_copy")
+      with_env("FAKE_CODEX_STDIN_COPY" => copy) { runner(dir).call(job) }
+      expect(File.read(copy)).to eq("do the thing")
     end
   end
 

@@ -27,9 +27,13 @@ RSpec.describe Lineage::HelperDiffs do
         { "later_message_id" => 90, "earlier_message_id" => 50, "later_ordinal" => 9, "earlier_ordinal" => 5, "metrics" => related(0.3) }
       ]
 
-      paths = helper.patchsets(pairs)
+      paths = helper.patchsets(pairs).transform_values { |list| list.map { |d| d["file"] } }
 
       expect(paths).to eq(50 => [ "diffs/005-vs-002.diff" ], 90 => [ "diffs/009-vs-005.diff", "diffs/009-vs-002.diff" ])
+      summary = helper.patchsets(pairs)[50].first
+      expect(summary).to include("changed_lines" => 2, "files_changed" => 1, "files_same" => 0, "files_added" => 1, "files_dropped" => 1)
+      expect(summary["lines"]).to eq(File.read(File.join(dir, "diffs/005-vs-002.diff")).lines.size)
+      expect(helper.patchsets(pairs)[90].last).to include("changed_lines" => 0, "files_same" => 1)
       text = File.read(File.join(dir, "diffs/005-vs-002.diff"))
       expect(text).to include("patchset 005 [msg:50] against patchset 002 [msg:20]")
       expect(text).to include("=== src/a.c\n", " +int a;\n", "-+int b;\n", "++int c;\n")
@@ -60,7 +64,7 @@ RSpec.describe Lineage::HelperDiffs do
       scores = [ { "message_id" => 20, "metrics" => related(0.5) }, { "message_id" => 50, "metrics" => related(0.9) },
                  { "message_id" => 90, "metrics" => { "file_jaccard" => 0.0, "changed_jaccard" => 0.0 } } ]
 
-      paths = helper.commit(sha, parsed(patch("x.c", "+if (a) b;", heading: " void f(void)")), scores)
+      paths = helper.commit(sha, parsed(patch("x.c", "+if (a) b;", heading: " void f(void)")), scores).map { |d| d["file"] }
 
       expect(paths).to eq([ "diffs/#{sha}-vs-005.diff", "diffs/#{sha}-vs-002.diff" ])
       expect(File.read(File.join(dir, paths.first))).to include("commit #{sha} against patchset 005 [msg:50]",
@@ -75,8 +79,9 @@ RSpec.describe Lineage::HelperDiffs do
     Dir.mktmpdir do |dir|
       many = (1..600).map { |i| "+line #{i};" }
       helper = described_class.new(dir: dir, patchsets: patchsets, parsed: { 20 => parsed(patch("a.c", "+x")), 50 => parsed(patch("a.c", *many)) })
-      helper.patchsets([ { "later_message_id" => 50, "earlier_message_id" => 20, "later_ordinal" => 5, "earlier_ordinal" => 2,
-                           "metrics" => related } ])
+      summary = helper.patchsets([ { "later_message_id" => 50, "earlier_message_id" => 20, "later_ordinal" => 5, "earlier_ordinal" => 2,
+                                     "metrics" => related } ])[50].first
+      expect(summary).to include("cut" => true, "changed_lines" => 601)
       text = File.read(File.join(dir, "diffs/005-vs-002.diff"))
       expect(text.lines.size).to be <= described_class::MAX_LINES + 10
       expect(text).to match(/more lines cut/)

@@ -37,7 +37,7 @@ RSpec.describe Lineage::BundleCompleter do
       expect(good["ordinal"]).to eq(2)
       expect(good["metrics"]["file_jaccard"]).to eq(1.0)
       expect(scores.find { |s| s["sha"] == sha && s["message_id"] == 30 }["metrics"]).to eq("unparsed" => true)
-      expect(index["candidates"].first["diffs"]).to eq([ "diffs/#{sha}-vs-002.diff" ])
+      expect(index["candidates"].first["diffs"].map { |d| d["file"] }).to eq([ "diffs/#{sha}-vs-002.diff" ])
       expect(File.read(File.join(dir, "diffs/#{sha}-vs-002.diff"))).to include("=== src/backend/x.c\n", "++a\n", " +int x;\n")
       expect(File.read(File.join(dir, "README.md"))).to eq("checkout at `#{repo}`\n")
     end
@@ -62,7 +62,9 @@ RSpec.describe Lineage::BundleCompleter do
       described_class.new(repo_path: repo).call(dir)
 
       index = JSON.parse(File.read(File.join(dir, "index.json")))
-      expect(index["patchsets"].find { |p| p["message_id"] == 40 }["diffs"]).to eq([ "diffs/004-vs-002.diff" ])
+      expect(index["patchsets"].find { |p| p["message_id"] == 40 }["diffs"]).to eq(
+        [ { "file" => "diffs/004-vs-002.diff", "changed_lines" => 2, "files_changed" => 1, "files_same" => 0,
+            "files_added" => 0, "files_dropped" => 0, "lines" => 10 } ])
       expect(File.read(File.join(dir, "diffs/004-vs-002.diff"))).to include("-+int x;\n++int y;")
     end
   end

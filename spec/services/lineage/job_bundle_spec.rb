@@ -26,6 +26,8 @@ RSpec.describe Lineage::JobBundle do
       expect(index["topic"]["id"]).to eq(topic.id)
       expect(index["patchsets"].first).to include("message_id" => m1.id, "ordinal" => 2, "dir" => "patchsets/002")
       expect(index["patchsets"].first["branch"]).to eq({ "status" => "applied" })
+      expect(index["patchsets"].first).to include("changed_files" => 0)
+      expect(index["patchsets"].first).not_to have_key("changed_paths")
       expect(index["candidates"].first).to include("sha" => "a" * 40, "origin" => "trailer",
                                                    "backports" => [ "b" * 40 ], "reviewers" => [ "Some Reviewer" ])
       expect(index["mode"]).to eq("trailer")
@@ -82,6 +84,22 @@ RSpec.describe Lineage::JobBundle do
       text = File.read(File.join(dir, "messages", "001.txt"))
       expect(text).to include("Reply.", "Keep.")
       expect(text).not_to include("wrote:", "On Tue", "old stuff", "Original Message")
+    end
+  end
+
+  it "leaves out a reply's repeated subject and signatures" do
+    topic = create(:topic, title: "Row pattern recognition")
+    create(:message, topic: topic, created_at: 2.days.ago, subject: "Re: RE: Row pattern recognition",
+                     body: "Looks good.\n\n-- \nJane Doe\nSome Corp\n")
+    create(:message, topic: topic, created_at: 1.day.ago, subject: "[PATCH v2] Row pattern recognition", body: "v2 -- now faster\n")
+    run = create(:patchset_run, topic: topic, status: "running")
+    Dir.mktmpdir do |dir|
+      described_class.new(run: run, topic: topic, patchsets: [], candidates: [], pairs: [],
+                          branches: {}, previous: nil, mode: "full").write(dir)
+      reply = File.read(File.join(dir, "messages", "001.txt"))
+      expect(reply).not_to include("Subject:", "Jane Doe", "Some Corp")
+      expect(reply).to include("Looks good.")
+      expect(File.read(File.join(dir, "messages", "002.txt"))).to include("Subject: [PATCH v2] Row pattern recognition", "v2 -- now faster")
     end
   end
 

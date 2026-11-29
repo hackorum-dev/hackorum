@@ -19,7 +19,8 @@ module Lineage
 
     CONFIG_SOURCE = Rails.root.join("config/lineage/codex.config.toml")
     SCHEMA_PATH = Rails.root.join("config/lineage/result.schema.json")
-    PROMPT = "Read README.md in the working directory and do what it says. " \
+    # README.md comes on stdin: saves the model a call to read it
+    PROMPT = "Your instructions are the README.md of the working directory, given below. " \
              "Your final message must be only the JSON object the output schema describes."
     KILL_GRACE = 10
 
@@ -27,7 +28,7 @@ module Lineage
 
     def initialize(repo_path: nil, model: nil, effort: nil, timeout: 1200,
                    config_source: CONFIG_SOURCE, schema_path: nil, prompt: PROMPT,
-                   sandbox: "workspace-write", stdin_file: nil,
+                   sandbox: "workspace-write", stdin_file: "README.md",
                    codex_bin: ENV.fetch("CODEX_BIN", "codex"),
                    codex_home: Rails.root.join("tmp/codex_home").to_s,
                    auth_path: File.expand_path("~/.codex/auth.json"))
@@ -52,7 +53,7 @@ module Lineage
       prepare_home!
       pid = Process.spawn({ "CODEX_HOME" => @codex_home }, *cmd,
                           pgroup: true,
-                          in: @stdin_file ? File.join(job_dir, @stdin_file) : File::NULL,
+                          in: stdin_path(job_dir) || File::NULL,
                           out: File.join(job_dir, "events.jsonl"),
                           err: File.join(job_dir, "stderr.txt"))
       status, timed_out = wait(pid)
@@ -88,6 +89,11 @@ module Lineage
       cmd += [ "-m", @model ] if @model
       cmd += [ "-c", "model_reasoning_effort=\"#{@effort}\"" ] if @effort
       cmd << @prompt
+    end
+
+    def stdin_path(job_dir)
+      path = @stdin_file && File.join(job_dir, @stdin_file)
+      path if path && File.exist?(path)
     end
 
     # the bundle's copy matches the prompt it was rendered with

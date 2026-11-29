@@ -8,6 +8,9 @@ module Lineage
     SCHEMA_PATH = Rails.root.join("config/lineage/result.schema.json")
     SCHEMA_FILE = "result.schema.json"
     MODE_SECTION_RE = %r{^<!-- ([a-z ]+) -->\n(.*?)^<!-- /\1 -->\n}m
+    REPLY_PREFIX_RE = /\A(?:\s*(?:re|fwd?|aw|sv)(?:\[\d+\])?:\s*)+/i
+    # "-- " line to the end
+    SIGNATURE_RE = /\n-- \n.*\z/m
 
     def self.prompt_version = Digest::SHA256.hexdigest(File.read(PROMPT_PATH) + File.read(SCHEMA_PATH))[0, 12]
 
@@ -80,7 +83,7 @@ module Lineage
         "dir" => "patchsets/#{format('%03d', p.ordinal)}",
         "files" => p.files.map { |f| File.basename(f) },
         "subjects" => p.parsed&.subjects || [],
-        "changed_paths" => p.parsed&.files&.map(&:path) || [],
+        "changed_files" => p.parsed&.files&.map(&:path)&.uniq&.size || 0,
         "parse_error" => p.parse_error,
         "nocfbot" => p.nocfbot,
         "nocfbot_files" => p.message.attachments.select(&:nocfbot?).map { |a|
@@ -112,14 +115,18 @@ module Lineage
         header = [
           "Message: ##{ordinal} (id #{m.id})",
           "From: #{m.sender_display_alias&.name} <#{m.sender&.email}>",
-          "Date: #{m.created_at.iso8601}",
-          "Subject: #{m.subject}"
+          "Date: #{m.created_at.iso8601}"
         ]
+        header << "Subject: #{m.subject}" unless same_subject?(m.subject)
         header << "Patchset: patchsets/#{format('%03d', ordinal)}" if set_by_id[m.id]
         header << "Attachments: #{m.attachments.map(&:file_name).join(', ')}" if m.attachments.any?
-        File.write(File.join(mdir, format("%03d.txt", ordinal)), header.join("\n") + "\n\n" + MessageBodyText.strip_quotes(m.body))
+        body = MessageBodyText.strip_quotes(m.body).sub(SIGNATURE_RE, "\n")
+        File.write(File.join(mdir, format("%03d.txt", ordinal)), header.join("\n") + "\n\n" + body)
       end
     end
+
+    # the README has the thread title, a reply's "Re: <title>" adds nothing
+    def same_subject?(subject) = subject.to_s.sub(REPLY_PREFIX_RE, "").strip.casecmp?(@topic.title.to_s.strip)
 
     def readme(messages)
       resolve_modes(File.read(PROMPT_PATH))

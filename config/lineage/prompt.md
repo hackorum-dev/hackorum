@@ -7,8 +7,9 @@ Everything is in this directory. Read `index.json` first.
 ## What is here
 
 - `index.json`: the patchset table (ordinal = the message number in the thread,
-  message id, date, sender, files, apply status on the postgres checkout), the
-  candidate commits, and the previous run's answer if there was one.
+  message id, date, sender, files, number of changed files, apply status on the
+  postgres checkout), the candidate commits, and the previous run's answer if
+  there was one.
 - A patchset entry with `nocfbot: true` is an attachment the author marked to
   keep CI away from it; these are usually deltas on top of an earlier patchset
   (`fix_on_top`) rather than full versions.
@@ -31,16 +32,28 @@ Everything is in this directory. Read `index.json` first.
 - `pairs.json` and `commit_scores.json`: mechanical similarity numbers for every
   (later, earlier) patchset pair and for every commit against every patchset.
   Grep them by `later_message_id` / `sha` rather than reading whole.
-- `messages/NNN.txt`: every message of the thread in order, quotes stripped.
-  A `Patchset: patchsets/NNN` line marks where a patchset was attached.
+- `messages/NNN.txt`: every message of the thread in order, quotes and
+  signatures stripped; `Subject` only when it is not the thread title. A
+  `Patchset: patchsets/NNN` line marks where a patchset was attached.
 - `patchsets/NNN/`: the raw patch files of that submission.
 - `commits/<sha>/message.txt` and `diff.patch`: each candidate commit.
 - `diffs/`: comparisons of the changed lines, made for you. `NNN-vs-MMM.diff`
   compares patchset NNN with the patchset before it and with its closest
   earlier one, `<sha>-vs-NNN.diff` a commit with its two closest patchsets.
-  The `diffs` list of a patchset or candidate in index.json names its files;
-  pairs with no file in common have none. Read these before diffing patches
-  yourself, and go to the patch files or git when they are not enough.
+  The `diffs` list of a patchset or candidate in index.json has one entry per
+  file: `changed_lines` that differ, `files_changed` / `files_same` /
+  `files_added` / `files_dropped` between the two sides, `lines` of the file,
+  and `cut` when it was cut short. Pairs with no file in common have none. Use
+  these instead of diffing patches yourself: `changed_lines` 0 means the same
+  code, but the diffs leave out commit messages and patch subjects, so check
+  `subjects` or the patch headers before calling it a resend or rebase. Open the
+  files whose content you need, and go to the patch files or git only when a
+  diff is cut or not enough.
+- Command output is cut at about 10k tokens per command, and every command
+  sends the whole conversation again, so many small reads cost more than a
+  few full ones. Plan reads from index.json, `wc -l` and the `diffs`
+  summaries, and put several files you need into one command. There is
+  `python3` but no `python`.
 - The postgres git checkout is mounted read-only at `{{repo_path}}`. Use git
   (log, show, diff, blame, apply --check) there whenever the numbers are
   ambiguous. You cannot write to it and you have no network.

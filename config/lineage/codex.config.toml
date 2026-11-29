@@ -3,8 +3,11 @@ model = "gpt-6-astra"
 model_reasoning_effort = "high"
 approval_policy = "never"
 
+[agents]
+# no subagent tools: a run is one agent, and their definitions cost tokens every turn
+enabled = false
+
 [features]
-multi_agent = true
 # no marketplace sync into the batch home, no skill injection into the prompt
 plugins = false
 remote_plugin = false

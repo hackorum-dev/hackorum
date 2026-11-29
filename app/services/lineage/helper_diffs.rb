@@ -5,7 +5,8 @@ require "tmpdir"
 module Lineage
   # Changed-line comparisons the model would otherwise build itself: a
   # patchset against the one before it and its closest earlier one, a commit
-  # against its closest patchsets. Files go to diffs/, paths come back.
+  # against its closest patchsets. Files go to diffs/, a summary of each comes
+  # back, so the model can pick which to read.
   class HelperDiffs
     DIR = "diffs"
     MAX_LINES = 400
@@ -18,7 +19,7 @@ module Lineage
       @parsed = parsed
     end
 
-    # pairs: pairs.json entries -> { later message_id => [paths] }
+    # pairs: pairs.json entries -> { later message_id => [summaries] }
     def patchsets(pairs)
       usable = pairs.select { |p| related?(p["metrics"]) && @parsed[p["later_message_id"]] && @parsed[p["earlier_message_id"]] }
       usable.group_by { |p| p["later_message_id"] }.to_h do |later, list|
@@ -33,7 +34,7 @@ module Lineage
       end
     end
 
-    # scores: commit_scores entries of this commit -> [paths]
+    # scores: commit_scores entries of this commit -> [summaries]
     def commit(sha, parsed_commit, scores)
       return [] unless parsed_commit
 
@@ -56,10 +57,12 @@ module Lineage
     def write(name, old_name, new_name, old, new)
       path = File.join(DIR, "#{name}.diff")
       FileUtils.mkdir_p(File.join(@dir, DIR))
-      File.write(File.join(@dir, path), render(old_name, new_name, old, new))
-      path
+      text, summary = render(old_name, new_name, old, new)
+      File.write(File.join(@dir, path), text)
+      { "file" => path, **summary, "lines" => text.lines.size }
     end
 
+    # -> [text, summary]
     def render(old_name, new_name, old, new)
       head = [ "# #{new_name} against #{old_name}: changed lines only.",
                "# Each line is a +/- line of a patch. First column: \"-\" only in #{old_name.split(' [').first},",
@@ -74,11 +77,15 @@ module Lineage
       lines += (a.keys - b.keys).sort.map { |p| "=== only in #{old_name.split(' [').first}: #{p} (#{count(a[p])})" }
       same = common.reject.with_index { |_, i| diffs[i] }
       lines << "=== same in both: #{same.join(', ')}" if same.any?
+      summary = { "changed_lines" => diffs.compact.sum { |d| d.count { |l| l.start_with?("+", "-") } },
+                  "files_changed" => diffs.compact.size, "files_same" => same.size,
+                  "files_added" => (b.keys - a.keys).size, "files_dropped" => (a.keys - b.keys).size }
       if lines.size > MAX_LINES
         cut = lines.size - MAX_LINES
         lines = lines.first(MAX_LINES) + [ "# ... #{cut} more lines cut, compare the patch files for the rest" ]
+        summary["cut"] = true
       end
-      (head + lines).join("\n") + "\n"
+      [ (head + lines).join("\n") + "\n", summary ]
     end
 
     def by_path(result)
