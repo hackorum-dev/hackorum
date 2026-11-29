@@ -24,8 +24,6 @@ module Lineage
              "Your final message must be only the JSON object the output schema describes."
     KILL_GRACE = 10
 
-    attr_reader :model, :effort
-
     def initialize(repo_path: nil, model: nil, effort: nil, timeout: 1200,
                    config_source: CONFIG_SOURCE, schema_path: nil, prompt: PROMPT,
                    sandbox: "workspace-write", stdin_file: "README.md",
@@ -63,6 +61,10 @@ module Lineage
       Result.new(exit_code: exit_code, timed_out: timed_out, aborted: @aborted, usage: usage(events), command: cmd,
                  failure_kind: failure_kind(exit_code, timed_out, message), error_message: message)
     end
+
+    # what runs, also when the profile config picks it
+    def model = @model || config_setting("model")
+    def effort = @effort || config_setting("model_reasoning_effort")
 
     # safe from a trap handler: just a flag, wait sends the signals; sticky, later calls do not spawn
     def abort!
@@ -115,6 +117,13 @@ module Lineage
     end
 
     private
+
+    # a top-level key of the profile, before any [section]
+    def config_setting(key)
+      return unless File.exist?(@config_source)
+
+      File.read(@config_source).split(/^\[/).first[/^#{key}\s*=\s*"([^"]+)"/, 1]
+    end
 
     def wait(pid)
       deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + @timeout

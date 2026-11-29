@@ -65,6 +65,14 @@ RSpec.describe Lineage::CodexRunner do
     end
   end
 
+  it "reports the model and effort of the profile unless given" do
+    Dir.mktmpdir do |dir|
+      expect([ runner(dir).model, runner(dir).effort ]).to eq([ "gpt-6-astra", "high" ])
+      expect([ runner(dir, model: "m", effort: "low").model, runner(dir, model: "m", effort: "low").effort ]).to eq([ "m", "low" ])
+      expect(runner(dir, config_source: Rails.root.join("config/classify/codex.config.toml")).model).to be_nil
+    end
+  end
+
   it "keeps lineage defaults" do
     Dir.mktmpdir do |dir|
       job = "/j"
