@@ -26,7 +26,8 @@ RSpec.describe PatchCi::CiCommitBuilder do
   end
 
   it "keeps the no-slug commit byte-identical" do
-    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
+    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" },
+                          author_name: "Fixture Author", author_email: "author@example.com")
     fixture.create_branch("t42_3")
 
     expect(build(worktree, base: base)).to eq("7b340b0647c420e08afcbf9c7c155fbcbf844b57")

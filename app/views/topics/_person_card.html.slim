@@ -2,7 +2,7 @@
 - first = @person_messages.first
 - last = @person_messages.last
 - display = @person.default_alias || first.sender_display_alias
-- labels = { "author" => "authored", "reviewer" => "reviewed", "tested_by" => "tested", "reported_by" => "reported", "co_author" => "co-authored" }
+- labels = { "author" => "authored", "reviewer" => "reviewed", "tested_by" => "tested", "reported_by" => "reported", "diagnosed_by" => "diagnosed", "suggested_by" => "suggested", "co_author" => "co-authored" }
 .person-card data-controller="person-actions" data-person-actions-person-id-value=@person.id data-person-actions-name-value=display.name data-person-actions-timeline-value=timeline_topic_path(@topic, person: @person.id)
   .person-card-head
     = image_tag display.gravatar_url(size: 80), class: "person-card-avatar", alt: ""

@@ -3999,7 +3999,7 @@ components:
                 description: The model's remark on this reviewer. Can have `[msg:<id>]` tokens.
     CommitRole:
       type: string
-      enum: [author, reviewer, tested_by, reported_by, co_author, committer]
+      enum: [author, reviewer, tested_by, reported_by, diagnosed_by, suggested_by, co_author, committer]
     CommitGroup:
       type: object
       additionalProperties: false

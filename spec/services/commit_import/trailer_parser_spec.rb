@@ -23,6 +23,44 @@ RSpec.describe CommitImport::TrailerParser do
       expect(by_role["tested_by"].map(&:name)).to eq([ "Tina Tester" ])
     end
 
+    it "reads the plural Authors trailer" do
+      result = parse(subject: "x", body: "Authors: Surafel Temesgen, David Rowley\n")
+      expect(result.people.map { |p| [ p.role, p.name ] }).to eq([ [ "author", "Surafel Temesgen" ], [ "author", "David Rowley" ] ])
+    end
+
+    it "maps plurals, typos and old spaced keys" do
+      body = <<~BODY
+        Reviewers: A One, B Two
+        Reviwed-by: C Three
+        Reviewed by: D Four
+        Patch by: E Five
+        Based-on-patch-by: F Six
+        Pointed out by: G Seven
+        Diagnosed-by: H Eight
+        Analyzed-by: I Nine
+        Fix-suggested-by: J Ten
+      BODY
+      expect(parse(subject: "x", body: body).people.map { |p| [ p.role, p.name ] }).to eq(
+        [ %w[reviewer A\ One], %w[reviewer B\ Two], %w[reviewer C\ Three], %w[reviewer D\ Four], %w[author E\ Five],
+          %w[co_author F\ Six], %w[reported_by G\ Seven], %w[diagnosed_by H\ Eight], %w[diagnosed_by I\ Nine],
+          %w[suggested_by J\ Ten] ])
+    end
+
+    it "continues a trailer ending in a comma on an unindented line" do
+      body = "Reviewed-by: A One, B Two,\nC Three\nNot a trailer\nDiscussion: https://postgr.es/m/x\n"
+      expect(parse(subject: "x", body: body).people.map(&:name)).to eq([ "A One", "B Two", "C Three" ])
+    end
+
+    it "takes no prose line ending in a colon as a trailer" do
+      body = "Fixed a bug reported by: Bob\nPeople who reviewed by mail: Al\n"
+      expect(parse(subject: "x", body: body).people).to be_empty
+    end
+
+    it "reads the old email (name) form" do
+      person = parse(subject: "x", body: "Submitted by: wieck@sapserv.debis.de (Jan Wieck)\n").people.first
+      expect(person).to have_attributes(role: "author", name: "Jan Wieck", email: "wieck@sapserv.debis.de")
+    end
+
     it "extracts email addresses lowercased" do
       person = parse_fixture("modern_commit.txt").people.find { |p| p.role == "reviewer" }
       expect(person.email).to eq("jane@example.com")

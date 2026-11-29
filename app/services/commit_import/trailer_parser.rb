@@ -3,12 +3,31 @@ module CommitImport
     Person = Struct.new(:role, :name, :email, keyword_init: true)
     Result = Struct.new(:people, :message_ids, :cherry_picked_from, keyword_init: true)
 
+    # keys after normalize_key; plurals, typos and old "Reviewed by:" forms too
     ROLES = {
-      "reviewed-by" => "reviewer",
       "author" => "author",
-      "reported-by" => "reported_by",
+      "authors" => "author",
+      "patch-by" => "author",
+      "submitted-by" => "author",
+      "submited-by" => "author",
       "co-authored-by" => "co_author",
-      "tested-by" => "tested_by"
+      "based-on-patch-by" => "co_author",
+      "reviewed-by" => "reviewer",
+      "reviwed-by" => "reviewer",
+      "reviewd-by" => "reviewer",
+      "review-by" => "reviewer",
+      "review" => "reviewer",
+      "reviewer" => "reviewer",
+      "reviewers" => "reviewer",
+      "reported-by" => "reported_by",
+      "pointed-out-by" => "reported_by",
+      "tested-by" => "tested_by",
+      "diagnosed-by" => "diagnosed_by",
+      "diagnosys-by" => "diagnosed_by",
+      "analyzed-by" => "diagnosed_by",
+      "debugged-by" => "diagnosed_by",
+      "suggested-by" => "suggested_by",
+      "fix-suggested-by" => "suggested_by"
     }.freeze
 
     MSGID_RE = %r{
@@ -21,13 +40,16 @@ module CommitImport
     ATTACHMENT_PREFIX = "attachment/".freeze
 
     CHERRY_PICK_RE = /cherry picked from commit\s+([0-9a-f]{8,40})\b/i
-    TRAILER_RE = /\A([A-Za-z][A-Za-z-]*):[ \t]*(.*)\z/
+    # up to three words, so prose ending in a colon is no trailer
+    TRAILER_RE = /\A([A-Za-z][A-Za-z-]*(?: [A-Za-z-]+){0,2}):[ \t]*(.*)\z/
 
     # Anything after the email is a note ("(in absentia)", "(earlier
     # version)"). A name with an unclosed paren means the email sits inside
     # a note about someone else, so it is not this person's.
     ANGLE_EMAIL_RE = /\A([^<>]*?)\s*<+([^<>\s]+@[^<>\s]+)(?:>+.*)?\z/
     PAREN_EMAIL_RE = /\A([^()<>]*?)\s*\(\s*<?([^\s()<>]+@[^\s()<>]+?)>?\s*\)\z/
+    # old style: "jan@example.com (Jan Wieck)"
+    EMAIL_PAREN_NAME_RE = /\A<?([^\s()<>]+@[^\s()<>]+?)>?\s*\(([^()@]+)\)\z/
     NOTE_RE = /\A\s*\([^()]*\)\s*|\s*\([^()]*\)\s*\z/
     COMMA_SEP = /\G,/
     AND_SEP = /\G\s+and\s+/i
@@ -67,9 +89,10 @@ module CommitImport
       "#{@subject}\n#{@body}"
     end
 
-    # An indented line continues the trailer directly above it. Anything else
-    # (blank line, prose) breaks the chain, so indented prose never gets
-    # appended to a trailer further up the message.
+    # An indented line continues the trailer directly above it, and so does
+    # any line after one ending in a comma. Anything else (blank line, prose)
+    # breaks the chain, so indented prose never gets appended to a trailer
+    # further up the message.
     def trailers
       found = []
       continuing = false
@@ -82,14 +105,14 @@ module CommitImport
           next
         end
 
-        if continuing && line.match?(/\A[ \t]/)
+        if continuing && (line.match?(/\A[ \t]/) || (found.last[1].end_with?(",") && !line.match?(TRAILER_RE)))
           found.last[1] = "#{found.last[1]} #{line.strip}".squeeze(" ")
           next
         end
 
         m = line.match(TRAILER_RE)
         if m
-          found << [ m[1].downcase, m[2].strip ]
+          found << [ normalize_key(m[1]), m[2].strip ]
           continuing = true
         else
           continuing = false
@@ -98,6 +121,8 @@ module CommitImport
 
       found
     end
+
+    def normalize_key(key) = key.downcase.tr(" ", "-")
 
     def split_entries(value)
       parts = merge_incomplete_parts(split_people(value, COMMA_SEP))
@@ -199,6 +224,9 @@ module CommitImport
       m = nil if m && m[1].count("(") != m[1].count(")")
       m ||= entry.match(PAREN_EMAIL_RE)
       return Person.new(role: role, name: m[1].strip.presence, email: m[2].strip.downcase) if m
+      if (m = entry.match(EMAIL_PAREN_NAME_RE))
+        return Person.new(role: role, name: m[2].strip, email: m[1].downcase)
+      end
 
       name = entry.gsub(NOTE_RE, "").presence || entry
       return Person.new(role: role, name: nil, email: name.downcase) if bare_email?(name)

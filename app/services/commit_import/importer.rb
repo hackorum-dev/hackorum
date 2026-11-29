@@ -3,6 +3,7 @@ require "cgi"
 module CommitImport
   class Importer
     INSERT_BATCH = 500
+    MASTER = "master".freeze
     PERSON_RELINK_WINDOW = 90.days
     MIN_GROUPING_SUBJECT = 10
 
@@ -58,7 +59,7 @@ module CommitImport
     # Re-derives people, topic links and cherry-pick refs from STORED commit
     # bodies, no git access. For use after a TrailerParser change.
     def reparse!
-      Commit.select(:id, :sha, :subject, :body, :committer_name, :committer_email)
+      Commit.select(:id, :sha, :subject, :body, :author_name, :author_email, :committer_name, :committer_email, :branches)
             .in_batches(of: INSERT_BATCH) do |batch|
         commits = batch.to_a
         parsed = commits.to_h do |commit|
@@ -136,7 +137,7 @@ module CommitImport
       ids = Commit.transaction do
         id_by_sha = insert_commits(records, parsed, branch_map, topic_map)
         insert_files(records, id_by_sha)
-        insert_people(records, parsed, id_by_sha)
+        insert_people(records, parsed, id_by_sha, branch_map)
         touched = insert_topic_links(parsed, id_by_sha, topic_map)
         TopicLinks.sync_commits!(id_by_sha.values)
         TopicLinks.sync_fixes!(id_by_sha.values)
@@ -180,19 +181,12 @@ module CommitImport
       CommitFile.insert_all(rows) if rows.any?
     end
 
-    def insert_people(records, parsed, id_by_sha)
+    def insert_people(records, parsed, id_by_sha, branch_map)
       entries = records.flat_map do |record|
         commit_id = id_by_sha[record.sha]
         next [] unless commit_id
 
-        people = parsed[record.sha].people.map do |person|
-          { commit_id: commit_id, role: person.role, raw_name: person.name, raw_email: person.email, source: "parsed" }
-        end
-        people << {
-          commit_id: commit_id, role: CommitPerson::COMMITTER,
-          raw_name: record.committer_name, raw_email: record.committer_email&.downcase, source: "parsed"
-        }
-        people
+        people_entries(commit_id, record, parsed[record.sha], branches: branch_map[record.sha])
       end.uniq
 
       return if entries.empty?
@@ -329,21 +323,51 @@ module CommitImport
     # llm rows come from elsewhere and are left alone; committer rows are recomputed.
     def rewrite_people(commits, parsed)
       CommitPerson.parsed.where(commit_id: commits.map(&:id)).delete_all
-      entries = commits.flat_map do |commit|
-        people = parsed[commit.sha].people.map do |person|
-          { commit_id: commit.id, role: person.role, raw_name: person.name, raw_email: person.email, source: "parsed" }
-        end
-        people << {
-          commit_id: commit.id, role: CommitPerson::COMMITTER,
-          raw_name: commit.committer_name, raw_email: commit.committer_email&.downcase, source: "parsed"
-        }
-        people
-      end.uniq
+      entries = commits.flat_map { |commit| people_entries(commit.id, commit, parsed[commit.sha], branches: commit.branches) }.uniq
       return if entries.empty?
 
       resolve_person_ids(entries)
       CommitPerson.insert_all(entries)
+      drop_outranked_llm_authors(commits.map(&:id))
       CommitterReviewer.sync!(commits.map(&:id))
+    end
+
+    # record: a Repository::Record or a Commit. A backport keeps the git author
+    # of the original, its committer, so it is no co-author there.
+    def people_entries(commit_id, record, result, branches:)
+      people = result.people.map do |person|
+        { commit_id: commit_id, role: person.role, raw_name: person.name, raw_email: person.email, source: "parsed" }
+      end
+      authors = people.select { |p| CommitterReviewer::AUTHOR_ROLES.include?(p[:role]) }
+      if (git = git_author(commit_id, record))
+        if authors.empty?
+          people << git
+        elsif Array(branches).include?(MASTER) && authors.none? { |a| same_identity?(a, git) }
+          people << git.merge(role: "co_author")
+        end
+      end
+      people << {
+        commit_id: commit_id, role: CommitPerson::COMMITTER,
+        raw_name: record.committer_name, raw_email: record.committer_email&.downcase, source: "parsed"
+      }
+    end
+
+    # git keeps the author of a patch pushed by someone else (security fixes)
+    def git_author(commit_id, record)
+      return if record.author_email.blank? || record.author_email.casecmp?(record.committer_email.to_s)
+      return if name_key(record.author_name) == name_key(record.committer_name)
+
+      { commit_id: commit_id, role: "author", raw_name: record.author_name, raw_email: record.author_email.downcase, source: "parsed" }
+    end
+
+    def same_identity?(a, b)
+      (a[:raw_email].present? && a[:raw_email].casecmp?(b[:raw_email].to_s)) || name_key(a[:raw_name]) == name_key(b[:raw_name])
+    end
+
+    # a parsed author or co-author beats an llm one, as in ResultIngestor#credits_for
+    def drop_outranked_llm_authors(commit_ids)
+      authored = CommitPerson.parsed.where(commit_id: commit_ids, role: CommitterReviewer::AUTHOR_ROLES).select(:commit_id)
+      CommitPerson.llm.where(role: "author", commit_id: authored).delete_all
     end
 
     # May legitimately set NULL, clearing a value a parser fix no longer

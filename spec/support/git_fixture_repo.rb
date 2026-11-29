@@ -15,7 +15,7 @@ class GitFixtureRepo
   end
 
   def commit(subject:, body: "", files: nil, date: "2026-01-01T00:00:00+00:00",
-             author_name: "Fixture Author", author_email: "author@example.com")
+             author_name: "Fixture Committer", author_email: "fixture@example.com")
     files ||= { "src/backend/executor/execMain.c" => SecureRandom.hex(4) }
     files.each do |rel, content|
       full = File.join(@path, rel)

@@ -5,9 +5,9 @@ class ProfileStats
   # Threads older than this can basically never land, so the ratio excludes them.
   COMMIT_LINK_ERA_START = Date.new(2017, 1, 1)
 
-  # Profile breakdown drops tested_by: barely used, clutters the band.
-  # The commit sidebar keeps showing it via CommitPerson::DISPLAY_ORDER.
-  PROFILE_ROLE_ORDER = (CommitPerson::DISPLAY_ORDER - %w[tested_by]).freeze
+  # Profile breakdown drops the rare roles: they clutter the band.
+  # The commit sidebar keeps showing them via CommitPerson::DISPLAY_ORDER.
+  PROFILE_ROLE_ORDER = (CommitPerson::DISPLAY_ORDER - %w[tested_by diagnosed_by suggested_by]).freeze
 
   LANDED_ROLES = %w[author committer].freeze
 

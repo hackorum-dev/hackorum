@@ -75,6 +75,44 @@ RSpec.describe CommitImport::Importer do
       expect(Commit.find_by(sha: own).commit_people.committer_sourced).to be_empty
     end
 
+    it "credits a differing git author when no trailer names an author" do
+      pushed = fixture_repo.commit(subject: "Security fix", body: "Reviewed-by: Rita <rita@example.com>\n",
+                                   author_name: "Dan Dev", author_email: "Dan@Example.com")
+      credited = fixture_repo.commit(subject: "Credited", body: "Co-authored-by: Carol <carol@example.com>\n",
+                                     author_name: "Dan Dev", author_email: "dan@example.com")
+      own = fixture_repo.commit(subject: "Own", author_name: "fixture committer", author_email: "other@example.com")
+
+      importer.run!
+
+      authors = ->(sha) { Commit.find_by(sha: sha).commit_people.where(role: %w[author co_author]).pluck(:role, :raw_email) }
+      expect(authors[pushed]).to eq([ [ "author", "dan@example.com" ] ])
+      expect(authors[credited]).to eq([ [ "co_author", "carol@example.com" ], [ "co_author", "dan@example.com" ] ])
+      expect(authors[own]).to be_empty
+      expect(Commit.find_by(sha: pushed).commit_people.committer_sourced.pluck(:role)).to eq([ "reviewer" ])
+
+      CommitPerson.where(role: "author").delete_all
+      importer.reparse!
+      expect(authors[pushed]).to eq([ [ "author", "dan@example.com" ] ])
+      expect(authors[credited]).to eq([ [ "co_author", "carol@example.com" ], [ "co_author", "dan@example.com" ] ])
+    end
+
+    it "adds no git co-author off master or when a trailer names the git author" do
+      fixture_repo.commit(subject: "base")
+      fixture_repo.create_branch("REL_18_STABLE")
+      fixture_repo.checkout("REL_18_STABLE")
+      backport = fixture_repo.commit(subject: "Backport", body: "Author: Carol <carol@example.com>\n",
+                                     author_name: "Dan Dev", author_email: "dan@example.com")
+      fixture_repo.checkout("master")
+      named = fixture_repo.commit(subject: "Named", body: "Author: Carol <carol@example.com>\nCo-authored-by: Dan Dev\n",
+                                  author_name: "dev, dan", author_email: "dan@elsewhere.example")
+
+      importer.run!
+
+      [ backport, named ].each do |sha|
+        expect(Commit.find_by(sha: sha).commit_people.where(raw_email: %w[dan@example.com dan@elsewhere.example])).to be_empty
+      end
+    end
+
     it "resolves person_id from an alias email" do
       person = create(:person)
       create(:alias, name: "Thomas Lane", email: "tgl@sss.pgh.pa.us", person: person)
@@ -460,6 +498,19 @@ RSpec.describe CommitImport::Importer do
 
       expect(commit.commit_people.llm.where(role: "author").count).to eq(1)
       expect(commit.commit_people.parsed.where(role: "reviewer").count).to eq(1)
+    end
+
+    it "drops llm authors once the body has a parsed author" do
+      sha = fixture_repo.commit(subject: "x", body: "Authors: Dan Dev <dan@example.com>\n")
+      importer.run!
+      commit = Commit.find_by(sha: sha)
+      commit.commit_people.create!(role: "author", raw_name: "Sender", source: "llm", confidence: 0.9)
+      commit.commit_people.create!(role: "reviewer", raw_name: "Rita", source: "llm", confidence: 0.9)
+
+      importer.reparse!
+
+      expect(commit.commit_people.where(role: "author").pluck(:source, :raw_name)).to eq([ [ "parsed", "Dan Dev" ] ])
+      expect(commit.commit_people.llm.pluck(:role)).to eq([ "reviewer" ])
     end
 
     it "drops last_commit_at back to null when the trailer is gone" do

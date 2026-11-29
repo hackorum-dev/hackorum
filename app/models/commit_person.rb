@@ -1,8 +1,8 @@
 class CommitPerson < ApplicationRecord
   COMMITTER = "committer".freeze
-  ROLES = %w[committer author reviewer reported_by tested_by co_author].freeze
+  ROLES = %w[committer author reviewer reported_by tested_by co_author diagnosed_by suggested_by].freeze
   # Display order for the sidebar credits section.
-  DISPLAY_ORDER = %w[author reviewer tested_by reported_by co_author committer].freeze
+  DISPLAY_ORDER = %w[author reviewer tested_by reported_by diagnosed_by suggested_by co_author committer].freeze
   SOURCES = %w[parsed llm committer].freeze
 
   belongs_to :commit
