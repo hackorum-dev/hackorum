@@ -1,6 +1,31 @@
 require "rails_helper"
 
 RSpec.describe EmailIngestor do
+  describe "default alias" do
+    let(:person) { create(:person) }
+
+    def offer(name, count: 0) = described_class.new.send(:update_default_alias_for_person, create(:alias, person: person, name: name, sender_count: count))
+
+    it "replaces a bare address or Noname by a real name, never the other way" do
+      address = create(:alias, person: person, name: "x@example.com", sender_count: 40)
+      person.update!(default_alias: address)
+      offer("Noname", count: 90)
+      expect(person.reload.default_alias).to eq(address)
+      offer("Real Name")
+      expect(person.reload.default_alias.name).to eq("Real Name")
+      offer("y@example.com", count: 90)
+      expect(person.reload.default_alias.name).to eq("Real Name")
+    end
+
+    it "lets a user's person move off an address default too" do
+      user = create(:user)
+      address = create(:alias, user: user, person: user.person, name: "x@example.com")
+      user.person.update!(default_alias: address)
+      described_class.new.send(:update_default_alias_for_person, create(:alias, person: user.person, name: "Real Name"))
+      expect(user.person.reload.default_alias.name).to eq("Real Name")
+    end
+  end
+
   describe "#normalize_subject_for_threading" do
     it "strips prefixes, list tags, and (fwd)" do
       ingestor = described_class.new

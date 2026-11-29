@@ -36,6 +36,13 @@ class Alias < ApplicationRecord
     name == "Noname"
   end
 
+  # 2 a real name, 1 a bare address, 0 Noname
+  def name_rank
+    return 0 if noname?
+
+    name.to_s.include?("@") ? 1 : 2
+  end
+
   def gravatar_url(size: 80)
     require "digest/md5"
     hash = Digest::MD5.hexdigest(email.downcase.strip)

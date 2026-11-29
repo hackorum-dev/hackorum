@@ -153,25 +153,12 @@ class Person < ApplicationRecord
     update!(default_alias: best) if best && best.id != default_alias_id
   end
 
+  # A real name beats a bare address beats Noname; then senders, by count.
+  # Only mention-only Noname aliases left: keep the current one.
   def find_best_default_alias
-    candidates = aliases.reload
+    best = aliases.reload.min_by { |a| [ -a.name_rank, a.sender_count.positive? ? 0 : 1, -a.sender_count, a.created_at ] }
+    return default_alias || best if best && best.name_rank.zero? && best.sender_count.zero?
 
-    # First: non-Noname aliases that have sent messages, ordered by sender_count
-    best_sender = candidates.with_sent_messages
-                            .where.not(name: "Noname")
-                            .order(sender_count: :desc)
-                            .first
-    return best_sender if best_sender
-
-    # Second: any non-Noname alias (even mention-only)
-    non_noname = candidates.where.not(name: "Noname").order(sender_count: :desc, created_at: :asc).first
-    return non_noname if non_noname
-
-    # Third: Noname alias with highest sender_count (if they actually sent messages)
-    noname_sender = candidates.with_sent_messages.order(sender_count: :desc).first
-    return noname_sender if noname_sender
-
-    # Last resort: any alias (keep existing or first)
-    default_alias || candidates.order(:created_at).first
+    best
   end
 end

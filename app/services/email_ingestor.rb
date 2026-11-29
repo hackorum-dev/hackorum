@@ -385,33 +385,27 @@ class EmailIngestor
     return unless alias_record&.person
     person = alias_record.person
 
-    # For persons with users, only fix if current default is Noname
+    current = person.default_alias
+
+    # For persons with users, only replace a default that is no real name
+    # (Noname, a bare address) with a better one
     if person.user.present?
-      return unless person.default_alias&.name == "Noname"
-      return if alias_record.name == "Noname"
+      return unless current && alias_record.name_rank > current.name_rank
       person.update_columns(default_alias_id: alias_record.id)
       return
     end
 
     # For persons without users, use best alias by sender_count
-    current = person.default_alias
-
-    # If no default yet, set this one
-    if current.nil?
+    # If no default yet, or a real name replaces an address or Noname, switch
+    if current.nil? || alias_record.name_rank > current.name_rank
       person.update_columns(default_alias_id: alias_record.id)
       return
     end
 
-    # If current is Noname and new one isn't, switch
-    if current.name == "Noname" && alias_record.name != "Noname"
-      person.update_columns(default_alias_id: alias_record.id)
-      return
-    end
-
-    # If both are non-Noname, prefer higher sender_count
+    # Same kind of name: prefer higher sender_count
     # Note: sender_count may not be updated yet (counter_cache happens after commit)
     # So we compare by checking if current has any messages
-    if alias_record.name != "Noname" && current.name != "Noname"
+    if alias_record.name_rank == current.name_rank && current.name_rank.positive?
       # Keep the one with more messages - current wins ties
       # Since counter isn't updated yet, reload to get accurate count
       current_count = current.sender_count
