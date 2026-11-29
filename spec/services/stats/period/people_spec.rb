@@ -46,6 +46,17 @@ RSpec.describe Stats::Period::People do
     expect(people[:rows].sum { |r| r[:authored] }).to eq(4)
   end
 
+  it "credits a resolved llm author like a parsed one" do
+    commit = scope_commit("2026-03-03 12:00")
+    credit(commit, fx.people["alice"], CommitPerson::COMMITTER)
+    base = described_class.new(Stats::Period::Release.new(19)).to_h[:rows].to_h { |r| [ r[:name], r ] }
+    create(:commit_person, commit: commit, person: fx.people["bob"], role: "author", source: "llm", raw_name: "Bob", raw_email: "bob@example.com")
+    create(:commit_person, commit: commit, person: fx.people["dave"], role: "reviewer", source: "llm", raw_name: "Dave", raw_email: "dave@example.com")
+    expect(row("Alice")[:authored]).to eq(base["Alice"][:authored] - 1)
+    expect(row("Bob")[:authored]).to eq(base["Bob"][:authored] + 1)
+    expect(row("Dave")[:reviewed]).to eq(base["Dave"][:reviewed] + 1)
+  end
+
   it "falls back to the committer when the llm author is the committer" do
     commit = scope_commit("2026-03-04 12:00")
     credit(commit, fx.people["alice"], CommitPerson::COMMITTER)

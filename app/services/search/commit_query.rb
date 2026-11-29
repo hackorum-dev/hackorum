@@ -63,7 +63,7 @@ module Search
         return nil
       end
 
-      Commit.joins(:commit_people).merge(CommitPerson.shown)
+      Commit.joins(:commit_people)
             .where(commit_people: { role: ROLES[role], person_id: result.person_ids })
             .select(Arel.sql(KEY))
     end

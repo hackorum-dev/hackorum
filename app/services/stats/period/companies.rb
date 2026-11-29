@@ -24,13 +24,13 @@ module Stats
       # one Credit per (commit, person, kind): kind is :authored (credited
       # author, else the committer when the commit has no parsed author row
       # and no llm author row naming someone else),
-      # :reviewed (parsed reviewer), :committed (the committer of someone
+      # :reviewed (reviewer credit), :committed (the committer of someone
       # else's patch, per CommitterReviewer#others_commit_ids); an unresolved author gets no credit, and the lines of
       # a commit are split between its resolved authors
       def person_credits
         @person_credits ||= begin
           commits = @scopes.commits.pluck(:id, :committed_at, Arel.sql("COALESCE(lines_added, 0) + COALESCE(lines_removed, 0)")).to_h { |id, at, l| [ id, [ at, l ] ] }
-          people = CommitPerson.where(commit_id: commits.keys, source: %w[parsed llm])
+          people = CommitPerson.credited.where(commit_id: commits.keys)
                                .pluck(:commit_id, :person_id, :role, :source)
           by_commit = people.group_by(&:first)
           others = CommitterReviewer.new(commits.keys).others_commit_ids.to_set
@@ -41,9 +41,9 @@ module Stats
             author_rows = rows.select do |_, pid, role, src|
               %w[author co_author].include?(role) && (src == "parsed" || (src == "llm" && (committer.nil? || pid != committer)))
             end
-            authors = author_rows.empty? ? [ committer ].compact : author_rows.filter_map { |_, pid, _, src| pid if src == "parsed" }.uniq
+            authors = author_rows.empty? ? [ committer ].compact : author_rows.filter_map { |_, pid, _, _| pid }.uniq
             authors.each { |pid| list << Credit.new(id, pid, :authored, at, lines.to_f / authors.size) }
-            rows.select { |_, pid, role, src| pid && src == "parsed" && role == "reviewer" }.map { |r| r[1] }.uniq.each { |pid| list << Credit.new(id, pid, :reviewed, at, lines) }
+            rows.select { |_, pid, role, _| pid && role == "reviewer" }.map { |r| r[1] }.uniq.each { |pid| list << Credit.new(id, pid, :reviewed, at, lines) }
             list << Credit.new(id, committer, :committed, at, lines) if committer && others.include?(id)
           end
           list

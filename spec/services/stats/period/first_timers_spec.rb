@@ -23,11 +23,12 @@ RSpec.describe Stats::Period::FirstTimers do
     expect(described_class.new(year).count).to eq(2)
   end
 
-  it "ignores unresolved and non-parsed credits" do
+  it "counts llm credits, ignores unresolved and committer-derived ones" do
     credit(create(:person), Time.zone.parse("2025-03-01"), source: "llm")
+    credit(create(:person), Time.zone.parse("2025-03-01"), source: "committer")
     commit = create(:commit, committed_at: Time.zone.parse("2025-03-01"))
     create(:commit_person, commit: commit, person: nil, role: "author")
-    expect(described_class.new(year).count).to eq(0)
+    expect(described_class.new(year).count).to eq(1)
   end
 
   it "needs a credit on a commit of the period" do

@@ -57,7 +57,7 @@ module Stats
       end
 
       def credited_counts
-        @credited_counts ||= CommitPerson.parsed.where(commit_id: ids, role: "reviewer").group(:commit_id).count
+        @credited_counts ||= CommitPerson.credited.where(commit_id: ids, role: "reviewer").group(:commit_id).count
       end
 
       def trailer_coverage
@@ -72,7 +72,7 @@ module Stats
       end
 
       def committer_authored_ids
-        CommitPerson.where(source: %w[parsed llm], commit_id: by_others_ids, role: %w[author co_author], person_id: @scopes.committer_ids)
+        CommitPerson.credited.where(commit_id: by_others_ids, role: %w[author co_author], person_id: @scopes.committer_ids)
                     .distinct.pluck(:commit_id)
       end
 
@@ -101,7 +101,7 @@ module Stats
       def reviewed_by_someone_else(subset)
         committers = CommitPerson.parsed.where(commit_id: subset, role: CommitPerson::COMMITTER)
                                  .includes(person: :default_alias).index_by(&:commit_id)
-        CommitPerson.parsed.where(commit_id: subset, role: "reviewer")
+        CommitPerson.credited.where(commit_id: subset, role: "reviewer")
                     .reject { |p| committers[p.commit_id] && CommitterReviewer.same_person?(p, committers[p.commit_id]) }
                     .map(&:commit_id).uniq
       end

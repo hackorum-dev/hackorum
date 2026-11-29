@@ -41,10 +41,10 @@ module Stats
       # own: committed, not somebody else's patch (complement of by_others_ids)
       def own_ids = @own_ids ||= committed_ids - Metrics.new(@scopes, committed_ids).by_others_ids
 
-      # authorship rule: parsed author credit, plus own commits
+      # authorship rule: author credit, plus own commits
       def authored_ids
         @authored_ids ||= begin
-          credited = CommitPerson.parsed.where(commit_id: scope_ids, role: %w[author co_author], person_id: pid).distinct.pluck(:commit_id)
+          credited = CommitPerson.credited.where(commit_id: scope_ids, role: %w[author co_author], person_id: pid).distinct.pluck(:commit_id)
           (credited + own_ids).uniq
         end
       end
@@ -85,14 +85,14 @@ module Stats
             reviewed_for_others: reviewed_for_others_count,
             commits: { value: committed_ids.size }.merge(rank_of(committer_counts, pid)),
             own: { value: own, share: pct(own, committed_ids.size), release: pct(release_own, total), better: nil },
-            for_others: { value: by_others.size, authors: CommitPerson.parsed.where(commit_id: by_others, role: %w[author co_author]).where.not(person_id: [ nil, pid ]).distinct.count(:person_id) },
+            for_others: { value: by_others.size, authors: CommitPerson.credited.where(commit_id: by_others, role: %w[author co_author]).where.not(person_id: [ nil, pid ]).distinct.count(:person_id) },
             reverts: { value: metrics.reverts, share: pct(metrics.reverts, committed_ids.size), release: pct(@overview[:code][:reverts], total), better: "down" },
             lines: { added: added, removed: removed }.merge(rank_of(lines_counts, pid))
           }
         else
           author_counts = author_pairs.reject { |_, id| id.nil? }.group_by(&:last).transform_values(&:size)
           { authored: { value: authored_ids.size }.merge(rank_of(author_counts, pid)),
-            reviewed: { value: CommitPerson.parsed.where(commit_id: scope_ids, role: "reviewer", person_id: pid).distinct.count(:commit_id) } }
+            reviewed: { value: CommitPerson.credited.where(commit_id: scope_ids, role: "reviewer", person_id: pid).distinct.count(:commit_id) } }
         end
       end
 
@@ -101,13 +101,13 @@ module Stats
         @scopes.commits
           .joins("LEFT JOIN LATERAL (SELECT person_id FROM commit_people cp WHERE cp.commit_id = commits.id AND cp.source = 'parsed' AND cp.role = 'committer' ORDER BY cp.id LIMIT 1) committer ON true")
           .joins("LEFT JOIN LATERAL (SELECT EXISTS (SELECT 1 FROM commit_people cp WHERE cp.commit_id = commits.id AND cp.role IN ('author', 'co_author') AND (cp.source = 'parsed' OR (cp.source = 'llm' AND cp.person_id IS DISTINCT FROM committer.person_id))) AS v) has_author ON true")
-          .joins("LEFT JOIN commit_people author ON author.commit_id = commits.id AND author.source = 'parsed' AND author.role IN ('author', 'co_author')")
+          .joins("LEFT JOIN commit_people author ON author.commit_id = commits.id AND author.source IN ('parsed', 'llm') AND author.role IN ('author', 'co_author')")
           .pluck(Arel.sql("commits.id"), Arel.sql("CASE WHEN has_author.v THEN author.person_id ELSE committer.person_id END"))
           .uniq
       end
 
       def reviewed_for_others_count
-        CommitPerson.parsed.where(commit_id: scope_ids - committed_ids, role: "reviewer", person_id: pid).distinct.count(:commit_id)
+        CommitPerson.credited.where(commit_id: scope_ids - committed_ids, role: "reviewer", person_id: pid).distinct.count(:commit_id)
       end
 
       def thread_ids = @scopes.threads.select(:id)
@@ -188,11 +188,11 @@ module Stats
       end
 
       def worked_with
-        reviewed_by = CommitPerson.parsed.where(commit_id: subject_ids, role: "reviewer").where.not(person_id: [ nil, pid ]).group(:person_id).distinct.count(:commit_id).to_a
-        reviewed = CommitPerson.parsed.where(commit_id: scope_ids - committed_ids, role: "reviewer", person_id: pid).pluck(:commit_id)
+        reviewed_by = CommitPerson.credited.where(commit_id: subject_ids, role: "reviewer").where.not(person_id: [ nil, pid ]).group(:person_id).distinct.count(:commit_id).to_a
+        reviewed = CommitPerson.credited.where(commit_id: scope_ids - committed_ids, role: "reviewer", person_id: pid).pluck(:commit_id)
         reviewed_committers = CommitPerson.parsed.where(commit_id: reviewed, role: CommitPerson::COMMITTER).where.not(person_id: nil).group(:person_id).distinct.count(:commit_id).to_a
         if committer?
-          committed_for = CommitPerson.parsed.where(commit_id: metrics.by_others_ids, role: %w[author co_author]).where.not(person_id: [ nil, pid ]).group(:person_id).distinct.count(:commit_id).to_a
+          committed_for = CommitPerson.credited.where(commit_id: metrics.by_others_ids, role: %w[author co_author]).where.not(person_id: [ nil, pid ]).group(:person_id).distinct.count(:commit_id).to_a
           { committed_for: top_list(committed_for), reviewed_by: top_list(reviewed_by), reviewed: top_list(reviewed_committers) }
         else
           committed_by = CommitPerson.parsed.where(commit_id: authored_ids, role: CommitPerson::COMMITTER).where.not(person_id: [ nil, pid ]).group(:person_id).distinct.count(:commit_id).to_a

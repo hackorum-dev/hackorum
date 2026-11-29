@@ -45,8 +45,7 @@ RSpec.describe "Topic participants", type: :request do
       expect(frame.text).to include("3 messages")
       expect(frame.css(".person-strip-tick").size).to eq(3)
       expect(frame.text).to include("First · #1").and include("Latest · #3")
-      expect(frame.text).to include("1 commit authored")
-      expect(frame.text).not_to include("reviewed")
+      expect(frame.text).to include("1 commit authored, 1 commit reviewed")
       expect(frame.at_css("[data-action~='person-actions#stepThrough']")).to be_present
     end
 

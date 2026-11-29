@@ -33,9 +33,7 @@ class ApplicationController < ActionController::Base
     current_user&.admin?
   end
 
-  def commit_credit_sources
-    %w[parsed committer llm]
-  end
+  def commit_credit_sources = CommitPerson::CREDIT_SOURCES
 
   def require_authentication
     redirect_to new_session_path, alert: "Please sign in" unless user_signed_in?

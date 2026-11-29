@@ -93,12 +93,12 @@ module Stats
       # by the committer; an llm author naming the committer is no credit.
       # One author per commit (parsed first, then lowest id) so the strip adds
       # up to the commit count; People credits every author.
-      # An llm or unresolved author gives a nil person, which counts as others.
+      # An unresolved author gives a nil person, which counts as others.
       def commits
         author_sql = Arel.sql("CASE WHEN author.id IS NULL THEN committer.person_id ELSE author.person_id END")
         rows = @scopes.commits
                       .joins("LEFT JOIN LATERAL (SELECT person_id FROM commit_people cp WHERE cp.commit_id = commits.id AND cp.source = 'parsed' AND cp.role = 'committer' ORDER BY cp.id LIMIT 1) committer ON true")
-                      .joins("LEFT JOIN LATERAL (SELECT id, CASE WHEN cp.source = 'parsed' THEN cp.person_id END AS person_id FROM commit_people cp WHERE cp.commit_id = commits.id AND cp.role IN ('author', 'co_author') AND (cp.source = 'parsed' OR (cp.source = 'llm' AND cp.person_id IS DISTINCT FROM committer.person_id)) ORDER BY (cp.source = 'parsed') DESC, cp.id LIMIT 1) author ON true")
+                      .joins("LEFT JOIN LATERAL (SELECT id, cp.person_id FROM commit_people cp WHERE cp.commit_id = commits.id AND cp.role IN ('author', 'co_author') AND (cp.source = 'parsed' OR (cp.source = 'llm' AND cp.person_id IS DISTINCT FROM committer.person_id)) ORDER BY (cp.source = 'parsed') DESC, cp.id LIMIT 1) author ON true")
                       .group(trunc_sql("commits.committed_at"), author_sql)
                       .pluck(trunc_sql("commits.committed_at"), author_sql, Arel.sql("COUNT(*)"))
         split_rows(rows)

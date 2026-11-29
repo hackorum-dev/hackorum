@@ -78,10 +78,8 @@ RSpec.describe "Search commit: selector", type: :service do
     expect(ids("-has:commit")).to eq([ plain.id ])
   end
 
-  it "matches parsed and committer reviewers, not llm" do
-    result = ids('commit:[reviewer:"Tom Lane"]')
-    expect(result).to include(reviewed.id, implied.id)
-    expect(result).not_to include(llm_rev.id)
+  it "matches parsed, committer and llm reviewers" do
+    expect(ids('commit:[reviewer:"Tom Lane"]')).to include(reviewed.id, implied.id, llm_rev.id)
   end
 
   it "ties credit and release to the same change" do
@@ -126,8 +124,8 @@ RSpec.describe "Search commit: selector", type: :service do
 
   it "negates" do
     result = ids('-commit:[reviewer:"Tom Lane"]')
-    expect(result).to include(plain.id, llm_rev.id)
-    expect(result).not_to include(reviewed.id)
+    expect(result).to include(plain.id)
+    expect(result).not_to include(reviewed.id, llm_rev.id)
   end
 
   it "unresolved person matches none, negation all" do

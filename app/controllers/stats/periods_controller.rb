@@ -22,7 +22,7 @@ module Stats
       respond_to do |format|
         format.html do
           @top = @params.top_rows(data[:rows])
-          @unlinked = CommitPerson.parsed.where(commit_id: @period.scopes.commit_ids, role: %w[author co_author reviewer], person_id: nil).count
+          @unlinked = CommitPerson.credited.where(commit_id: @period.scopes.commit_ids, role: %w[author co_author reviewer], person_id: nil).count
         end
         format.csv { send_data people_csv(@rows), filename: "#{@period.slug}-people.csv", type: "text/csv" }
       end

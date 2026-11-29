@@ -251,7 +251,7 @@ class TopicsController < ApplicationController
     @frame_id = [ "topic-person-#{@person.id}", "topic-participants-modal" ].include?(params[:frame].to_s) ? params[:frame] : "topic-person-#{@person.id}"
     load_commit_summary
     change_of = @commit_summary.groups.each_with_object({}) { |g, h| g[:commit_ids].each { |id| h[id] = g[:sha] } }
-    rows = CommitPerson.where(person_id: @person.id, commit_id: change_of.keys, source: %w[parsed committer])
+    rows = CommitPerson.where(person_id: @person.id, commit_id: change_of.keys, source: commit_credit_sources)
     @person_credits = rows.group_by(&:role).transform_values { |rs| rs.map { |r| change_of[r.commit_id] }.uniq.size }
     render layout: false
   end

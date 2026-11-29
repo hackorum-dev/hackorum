@@ -109,7 +109,7 @@ RSpec.describe "Thread page patchset lineage", type: :request do
     credit_rows = Nokogiri::HTML(response.body).css(".commit-credit-row")
     neil = credit_rows.find { |row| row.text.include?("Neil Committer") }
     expect(neil.at_css(".commit-credit-name, .commit-credit-link").next_element["class"]).to eq("commit-credit-committer")
-    expect(credit_rows.map(&:text).join).not_to include("Guessed Reviewer")
+    expect(credit_rows.find { |row| row.text.include?("Guessed Reviewer") }.at_css(".commit-credit-llm")).to be_present
 
     get topic_path(topic)
     expect(response.body).to include("Patch story")

@@ -55,7 +55,7 @@ module Stats
       end
 
       def distinct_credits(roles)
-        CommitPerson.parsed.where(commit_id: commit_ids, role: roles)
+        CommitPerson.credited.where(commit_id: commit_ids, role: roles)
                     .distinct.count(Arel.sql("COALESCE(person_id::text, lower(raw_email), raw_name)"))
       end
 
@@ -205,7 +205,7 @@ module Stats
 
       # credits earned before the person had the commit bit, if ever
       def contributor_podium
-        rows = CommitPerson.parsed.where(commit_id: commit_ids, role: %w[author co_author reviewer]).where.not(person_id: nil)
+        rows = CommitPerson.credited.where(commit_id: commit_ids, role: %w[author co_author reviewer]).where.not(person_id: nil)
                            .joins(:commit).distinct
                            .pluck(:person_id, Arel.sql("CASE role WHEN 'reviewer' THEN 'reviewed' ELSE 'authored' END"), :commit_id, Arel.sql("commits.committed_at"))
         scores = Hash.new { |h, k| h[k] = { authored: 0, reviewed: 0 } }

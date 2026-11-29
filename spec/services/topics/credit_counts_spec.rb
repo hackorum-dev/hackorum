@@ -26,14 +26,14 @@ RSpec.describe Topics::CreditCounts do
     expect([ entry.total, entry.llm, entry.llm_only? ]).to eq([ 3, 1, false ])
   end
 
-  it "leaves out llm reviewers" do
+  it "counts llm reviewers, flagged" do
     c1, c2 = create_list(:commit, 2)
     c1.commit_people.create!(role: "reviewer", raw_name: "Pavel Borisov")
     c2.commit_people.create!(role: "reviewer", raw_name: "Pavel Borisov", source: "llm", confidence: 0.8)
     c2.commit_people.create!(role: "reviewer", raw_name: "Guessed Reviewer", source: "llm", confidence: 0.9)
 
     reviewers = counts([ c1, c2 ])["reviewer"]
-    expect(reviewers.map { |e| [ e.name, e.total, e.llm ] }).to eq([ [ "Pavel Borisov", 1, 0 ] ])
+    expect(reviewers.map { |e| [ e.name, e.total, e.llm ] }).to eq([ [ "Pavel Borisov", 2, 1 ], [ "Guessed Reviewer", 1, 1 ] ])
   end
 
   it "marks model-only people" do

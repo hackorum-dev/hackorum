@@ -12,7 +12,7 @@ module Stats
 
       def count
         keys = @period.scopes.commits.select(Arel.sql("COALESCE(cherry_picked_from_sha, sha)"))
-        firsts = CommitPerson.parsed.where(role: ROLES).where.not(person_id: nil).joins(:commit)
+        firsts = CommitPerson.credited.where(role: ROLES).where.not(person_id: nil).joins(:commit)
                              .select(Arel.sql("DISTINCT ON (commit_people.person_id) commit_people.person_id, " \
                                               "COALESCE(commits.cherry_picked_from_sha, commits.sha) AS group_key"))
                              .order(Arel.sql("commit_people.person_id, commits.committed_at, commits.id"))

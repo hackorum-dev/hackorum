@@ -97,14 +97,14 @@ RSpec.describe Stats::Period::Companies do
     expect(m[:windows].last[:to]).to eq(now.utc.iso8601)
   end
 
-  it "treats an llm-only author as someone else: committed credit, no authored credit" do
+  it "credits an llm author like a parsed one, the committer gets the committed credit" do
     commit = scope_commit("2026-03-12 12:00", fx.people["alice"])
     bob = fx.people["bob"]
     create(:commit_person, commit: commit, person: bob, role: "author", source: "llm", raw_name: bob.display_name, raw_email: bob.default_alias.email)
     CommitterReviewer.sync!([ commit.id ])
     expect(row("Acme").slice(:authored, :committed)).to eq(authored: 1, committed: 3)
-    expect(row("Gamma")).to be_nil
-    expect(companies[:tiles][:authored_total]).to eq(4)
+    expect(row("Gamma").slice(:authored, :committed)).to eq(authored: 1, committed: 0)
+    expect(companies[:tiles][:authored_total]).to eq(5)
   end
 
   it "treats an llm author equal to the committer as own work" do

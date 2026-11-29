@@ -15,6 +15,9 @@ class CommitPerson < ApplicationRecord
   scope :parsed, -> { where(source: "parsed") }
   scope :llm, -> { where(source: "llm") }
   scope :committer_sourced, -> { where(source: "committer") }
-  # LLM-suggested reviewers are too noisy to show as credits
-  scope :shown, -> { where.not(source: "llm", role: "reviewer") }
+  # trailer and llm credits, without the derived committer-as-reviewer rows
+  scope :credited, -> { where(source: %w[parsed llm]) }
+
+  # every source the site counts
+  CREDIT_SOURCES = %w[parsed committer llm].freeze
 end

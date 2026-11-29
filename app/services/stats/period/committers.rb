@@ -31,25 +31,24 @@ module Stats
         @commits_of ||= committer_of.group_by(&:last).transform_values { |pairs| pairs.map(&:first) }
       end
 
-      # commit_id -> [resolved parsed author person ids]
+      # commit_id -> [resolved author person ids]
       def authors_of
-        @authors_of ||= CommitPerson.parsed.where(commit_id: committer_of.keys, role: %w[author co_author]).where.not(person_id: nil)
+        @authors_of ||= CommitPerson.credited.where(commit_id: committer_of.keys, role: %w[author co_author]).where.not(person_id: nil)
                                     .order(:id).pluck(:commit_id, :person_id).group_by(&:first).transform_values { |p| p.map(&:last).uniq }
       end
 
-      # commit_id -> first parsed-or-llm author row by id, parsed preferred;
-      # an llm row naming the committer is ignored. Value: resolved parsed
-      # person id, or nil (unresolved or llm-only)
+      # commit_id -> first author row by id, parsed preferred; an llm row
+      # naming the committer is ignored. Value: resolved person id, or nil
       def author_row_of
-        @author_row_of ||= CommitPerson.where(source: %w[parsed llm], commit_id: committer_of.keys, role: %w[author co_author])
+        @author_row_of ||= CommitPerson.credited.where(commit_id: committer_of.keys, role: %w[author co_author])
                                        .order(:id).pluck(:commit_id, :person_id, :source)
                                        .reject { |cid, pid, source| source == "llm" && pid == committer_of[cid] }
                                        .group_by(&:first)
-                                       .transform_values { |rows| (rows.find { |r| r[2] == "parsed" } || rows.first).then { |_, pid, src| pid if src == "parsed" } }
+                                       .transform_values { |rows| (rows.find { |r| r[2] == "parsed" } || rows.first)[1] }
       end
 
       # same rule as Pulse#commits: the first author row, the committer when
-      # there is none; nil (nobody) when that row is unresolved or llm-only
+      # there is none; nil (nobody) when that row is unresolved
       def author_of(cid)
         author_row_of.key?(cid) ? author_row_of[cid] : committer_of[cid]
       end
@@ -96,9 +95,9 @@ module Stats
         end.sort_by { |r| [ -r[:commits], r[:name] ] }
       end
 
-      # parsed reviewer credits on scope commits the person did not commit
+      # reviewer credits on scope commits the person did not commit
       def reviewed_for_others
-        CommitPerson.parsed.where(commit_id: committer_of.keys, role: "reviewer").where.not(person_id: nil)
+        CommitPerson.credited.where(commit_id: committer_of.keys, role: "reviewer").where.not(person_id: nil)
                     .pluck(:commit_id, :person_id)
                     .reject { |cid, pid| committer_of[cid] == pid }
                     .group_by(&:last).transform_values { |p| p.map(&:first).uniq.size }
@@ -179,7 +178,7 @@ module Stats
         times = Commit.where(id: committer_of.keys).pluck(:id, :committed_at).to_h
         committed = committer_of.map { |cid, pid| [ times[cid], pid ] }
         authored = committer_of.map { |cid, _| [ times[cid], author_of(cid) ] }.select { |_, pid| commits_of.key?(pid) }
-        reviewed = CommitPerson.parsed.where(commit_id: committer_of.keys, role: "reviewer", person_id: commits_of.keys)
+        reviewed = CommitPerson.credited.where(commit_id: committer_of.keys, role: "reviewer", person_id: commits_of.keys)
                                .pluck(:commit_id, :person_id).reject { |cid, pid| committer_of[cid] == pid }.map { |cid, pid| [ times[cid], pid ] }
         # release-thread messages only, no Pulse phase rule
         messages = thread_messages.map { |pid, _, at| [ at, pid ] }

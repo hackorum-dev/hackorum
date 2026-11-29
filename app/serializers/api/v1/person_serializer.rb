@@ -22,7 +22,7 @@ module Api
       end
 
       def full
-        stats = ProfileStats.new(record.id, sources: %w[parsed committer])
+        stats = ProfileStats.new(record.id, sources: CommitPerson::CREDIT_SOURCES)
         brief.merge(
           aliases: record.aliases.with_sent_messages.order(:email, :id).pluck(:name, :email)
                          .map { |name, email| { name: name, email: email } },
