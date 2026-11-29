@@ -65,6 +65,17 @@ RSpec.describe Lineage::CodexRunner do
     end
   end
 
+  it "takes the schema shipped in the bundle, an explicit one wins" do
+    Dir.mktmpdir do |dir|
+      job = File.join(dir, "job")
+      FileUtils.mkdir_p(job)
+      File.write(File.join(job, "result.schema.json"), "{}")
+      expect(runner(dir).command(job)).to include("--output-schema", File.join(job, "result.schema.json"))
+      expect(runner(dir, schema_path: "/x.json").command(job)).to include("/x.json")
+      expect(runner(dir, schema_path: "/x.json").command(job)).not_to include(File.join(job, "result.schema.json"))
+    end
+  end
+
   it "times out" do
     Dir.mktmpdir do |dir|
       job = File.join(dir, "job")

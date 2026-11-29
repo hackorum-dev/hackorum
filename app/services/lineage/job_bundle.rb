@@ -6,9 +6,10 @@ module Lineage
   class JobBundle
     PROMPT_PATH = Rails.root.join("config/lineage/prompt.md")
     SCHEMA_PATH = Rails.root.join("config/lineage/result.schema.json")
+    SCHEMA_FILE = "result.schema.json"
     MODE_SECTION_RE = %r{^<!-- ([a-z ]+) -->\n(.*?)^<!-- /\1 -->\n}m
 
-    def self.prompt_version = Digest::SHA256.hexdigest(File.read(PROMPT_PATH))[0, 12]
+    def self.prompt_version = Digest::SHA256.hexdigest(File.read(PROMPT_PATH) + File.read(SCHEMA_PATH))[0, 12]
 
     def initialize(run:, topic:, patchsets:, candidates:, pairs:, branches:, previous:, mode:,
                    base_run: nil, new_patchset_ids: nil)
@@ -30,6 +31,8 @@ module Lineage
       File.write(File.join(dir, "index.json"), JSON.pretty_generate(index(messages)))
       File.write(File.join(dir, "pairs.json"), JSON.generate(@pairs.map { |p| p.transform_keys(&:to_s) }))
       File.write(File.join(dir, "README.md"), readme(messages))
+      # codex gets this copy, so prompt and schema come from the same checkout
+      FileUtils.cp(SCHEMA_PATH, File.join(dir, SCHEMA_FILE))
       messages.last&.id
     end
 

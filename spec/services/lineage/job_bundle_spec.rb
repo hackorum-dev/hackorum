@@ -42,8 +42,16 @@ RSpec.describe Lineage::JobBundle do
       readme = File.read(File.join(dir, "README.md"))
       expect(readme).to include("Row pattern recognition")
       expect(readme).to include("{{repo_path}}")
+      expect(File.read(File.join(dir, "result.schema.json"))).to eq(File.read(described_class::SCHEMA_PATH))
       expect(described_class.prompt_version).to match(/\A[0-9a-f]{12}\z/)
     end
+  end
+
+  it "versions prompt and schema together" do
+    version = described_class.prompt_version
+    allow(File).to receive(:read).and_call_original
+    allow(File).to receive(:read).with(described_class::SCHEMA_PATH).and_return("{}")
+    expect(described_class.prompt_version).not_to eq(version)
   end
 
   it "strips gmail attributions and original message tails" do

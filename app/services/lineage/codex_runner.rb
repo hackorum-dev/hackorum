@@ -26,7 +26,7 @@ module Lineage
     attr_reader :model, :effort
 
     def initialize(repo_path: nil, model: nil, effort: nil, timeout: 1200,
-                   config_source: CONFIG_SOURCE, schema_path: SCHEMA_PATH, prompt: PROMPT,
+                   config_source: CONFIG_SOURCE, schema_path: nil, prompt: PROMPT,
                    sandbox: "workspace-write", stdin_file: nil,
                    codex_bin: ENV.fetch("CODEX_BIN", "codex"),
                    codex_home: Rails.root.join("tmp/codex_home").to_s,
@@ -36,7 +36,7 @@ module Lineage
       @effort = effort
       @timeout = timeout
       @config_source = config_source.to_s
-      @schema_path = schema_path.to_s
+      @schema_path = schema_path&.to_s
       @prompt = prompt
       @sandbox = sandbox
       @stdin_file = stdin_file
@@ -83,11 +83,18 @@ module Lineage
 
     def command(job_dir)
       cmd = [ @codex_bin, "exec", "--skip-git-repo-check", "-C", job_dir,
-              "-s", @sandbox, "--output-schema", @schema_path,
+              "-s", @sandbox, "--output-schema", schema_path(job_dir),
               "--json", "-o", File.join(job_dir, "result.json") ]
       cmd += [ "-m", @model ] if @model
       cmd += [ "-c", "model_reasoning_effort=\"#{@effort}\"" ] if @effort
       cmd << @prompt
+    end
+
+    # the bundle's copy matches the prompt it was rendered with
+    def schema_path(job_dir)
+      return @schema_path if @schema_path
+      bundled = File.join(job_dir, JobBundle::SCHEMA_FILE)
+      File.exist?(bundled) ? bundled : SCHEMA_PATH.to_s
     end
 
     def prepare_home!
