@@ -397,7 +397,7 @@ module Lineage
         [ v.source_message_id, v.author_message_id ] + v.co_authors.map { |c| c["message_id"] } +
           llm_suggestions(v).map { |r| r["reviewer_message_id"] }
       end
-      messages = Message.where(id: wanted.compact.uniq).includes(:sender).index_by(&:id)
+      messages = Message.where(id: wanted.compact.uniq).includes(:sender, sender_person: :default_alias).index_by(&:id)
       rows = verdicts.group_by(&:commit_id).flat_map do |commit_id, list|
         credits_for(commit_id, list, parsed.fetch(commit_id, []), messages)
       end
@@ -469,8 +469,12 @@ module Lineage
       end
     end
 
+    # the person's name when the message came as Noname or a bare address
     def sender_of(message)
-      { person_id: message.sender_person_id, raw_name: message.sender.name, raw_email: message.sender.email }
+      shown = message.sender
+      display = message.sender_person&.default_alias
+      shown = display if display && display.name_rank > shown.name_rank
+      { person_id: message.sender_person_id, raw_name: shown.name, raw_email: message.sender.email }
     end
 
     def named_person(name, topic_id)

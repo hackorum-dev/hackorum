@@ -162,6 +162,16 @@ RSpec.describe Lineage::ResultIngestor do
       expect(run.reload.verdicts.first).to have_attributes(author_name: "Someone", author_message_id: reply.id)
     end
 
+    it "names a sender who came as Noname or a bare address by their default alias" do
+      person = create(:person)
+      real = create(:alias, person: person, name: "Dagfinn Ilmari", email: "ilmari@example.org")
+      person.update!(default_alias: real)
+      reply = create(:message, topic: topic, created_at: 12.hours.ago,
+                               sender_alias: create(:alias, person: person, name: "Noname", email: "ilmari@example.org"))
+      ingest(authored(author_message_id: reply.id))
+      expect(llm_authors.sole).to have_attributes(person_id: person.id, raw_name: "Dagfinn Ilmari", raw_email: "ilmari@example.org")
+    end
+
     it "resolves a bare author_name among the topic senders, case-insensitively" do
       carol = create(:alias, name: "Carol Contributor", email: "carol@example.org")
       create(:message, topic: topic, sender_alias: carol, created_at: 12.hours.ago)

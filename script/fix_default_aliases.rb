@@ -16,4 +16,16 @@ people.includes(:default_alias, :user).find_each do |person|
   person.update!(default_alias: best) if apply
 end
 puts "#{total} candidates, #{changed} #{apply ? 'changed' : 'to change'}"
+
+# llm credits copied the name of the message they point at, Noname or an address
+placeholder = <<~SQL
+  FROM people p JOIN aliases d ON d.id = p.default_alias_id
+  WHERE p.id = commit_people.person_id AND commit_people.source = 'llm'
+    AND (commit_people.raw_name = 'Noname' OR commit_people.raw_name LIKE '%@%')
+    AND d.name <> 'Noname' AND d.name NOT LIKE '%@%'
+SQL
+db = ActiveRecord::Base.connection
+renamed = db.select_value("SELECT COUNT(*) FROM commit_people WHERE EXISTS (SELECT 1 #{placeholder})").to_i
+db.exec_update("UPDATE commit_people SET raw_name = d.name #{placeholder}") if apply
+puts "#{renamed} llm credits #{apply ? 'renamed' : 'to rename'}"
 puts "dry run; pass --apply to write" unless apply
