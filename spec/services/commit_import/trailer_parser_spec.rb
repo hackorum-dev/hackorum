@@ -51,6 +51,23 @@ RSpec.describe CommitImport::TrailerParser do
       expect(parse(subject: "x", body: body).people.map(&:name)).to eq([ "A One", "B Two", "C Three" ])
     end
 
+    it "keeps the person of a qualified entry and drops prose ones" do
+      body = <<~BODY
+        Author: Greg Nancarrow with the additional changes by me
+        Author: Amit Kapila based on previous work by Nikhil Sontakke
+        Author: with some editing by me.
+        Reviewed-by: Michael Paquier, with discussion amongst many others.
+        Reported-by: others
+        Reported-by: https://www.postgresql.org/message-id/x%40y
+        Reported-by: Sajeeb Lohani working with TrendAI Zero Day Initiative
+        Reviewed-by: jian he <jian.universality@gmail.com>
+        Author: Other Name <other@example.com>
+      BODY
+      expect(parse(subject: "x", body: body).people.map { |p| [ p.role, p.name ] }).to eq(
+        [ [ "author", "Greg Nancarrow" ], [ "author", "Amit Kapila" ], [ "reviewer", "Michael Paquier" ],
+          [ "reported_by", "Sajeeb Lohani" ], [ "reviewer", "jian he" ], [ "author", "Other Name" ] ])
+    end
+
     it "takes no prose line ending in a colon as a trailer" do
       body = "Fixed a bug reported by: Bob\nPeople who reviewed by mail: Al\n"
       expect(parse(subject: "x", body: body).people).to be_empty

@@ -51,6 +51,10 @@ module CommitImport
     # old style: "jan@example.com (Jan Wieck)"
     EMAIL_PAREN_NAME_RE = /\A<?([^\s()<>]+@[^\s()<>]+?)>?\s*\(([^()@]+)\)\z/
     NOTE_RE = /\A\s*\([^()]*\)\s*|\s*\([^()]*\)\s*\z/
+    # "X with changes by Y", "X based on work by Y": X is the credit
+    TRAILING_CLAUSE_RE = /\s+(?:(?:working\s+)?with|based\s+on|but)\s.*\z/i
+    # prose, not a person: "with some editing by me", "others", a URL
+    PROSE_RE = %r{\A(?:with|based|but|discussion|etc|including|various|several|many|the|from|in\s+an?|a\s+(?:few|private)|all\s+authors)\b|\A(?:and\s+)?others\.?\z|\bby\s+me\b|://}i
     COMMA_SEP = /\G,/
     AND_SEP = /\G\s+and\s+/i
 
@@ -68,7 +72,10 @@ module CommitImport
         role = ROLES[key]
         next [] unless role
 
-        split_entries(value).map { |entry| person_for(role, entry) }
+        split_entries(value).filter_map do |entry|
+          entry = entry.sub(TRAILING_CLAUSE_RE, "") unless entry.include?("<")
+          person_for(role, entry) unless entry.match?(PROSE_RE)
+        end
       end
     end
 
