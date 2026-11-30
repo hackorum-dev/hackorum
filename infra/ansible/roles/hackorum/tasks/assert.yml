@@ -25,3 +25,10 @@
     quiet: true
     fail_msg: "roundcube_des_key has to be exactly 24 characters (openssl rand -hex 12)"
   when: not render_only
+
+- name: Prod image tag is explicit
+  ansible.builtin.assert:
+    that: env_name != 'prod' or (image_tag | string | length > 0 and image_tag != 'main')
+    quiet: true
+    fail_msg: "prod needs -e image_tag=<sha>; the deployed one: sudo grep ^IMAGE_TAG= {{ hackorum_root }}/compose/.env"
+  when: not render_only

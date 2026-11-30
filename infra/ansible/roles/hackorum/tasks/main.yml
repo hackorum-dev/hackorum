@@ -22,6 +22,7 @@
     - { path: "{{ hackorum_root }}/postgres/init" }
     - { path: "{{ hackorum_root }}/data/postgres", owner: "999", group: "999", mode: "0700" }
     - { path: "{{ hackorum_root }}/data/mail-state" }
+    - { path: "{{ hackorum_root }}/data/lineage_bundles" }
     - { path: "{{ hackorum_root }}/data/roundcube", owner: "33", group: "33", mode: "0750" }
     - { path: "{{ hackorum_root }}/dms/config", group: hackorum-mail, mode: "2775" }
     - { path: "{{ hackorum_root }}/dms/config/rspamd", group: hackorum-mail, mode: "2775" }

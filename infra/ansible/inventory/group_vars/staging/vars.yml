@@ -16,4 +16,5 @@ orchestrator_enabled: false
 dkim_selector: staging
 restore_enabled: true
 backup_enabled: false
+restic_read_only: true
 backup_source_host: oldprod   # hackorum.dev after cutover

@@ -1,0 +1,18 @@
+# names only in the message, never values
+- name: Required backup secrets are non-empty strings
+  ansible.builtin.assert:
+    that: backup_missing_secrets | length == 0
+    quiet: true
+    fail_msg: "empty, unset or not a string in the vault: {{ backup_missing_secrets | join(', ') }}"
+  vars:
+    backup_secret_names: [restic_password, storagebox_user, storagebox_host, storagebox_ssh_private_key]
+    backup_set_secrets: >-
+      {{ backup_secret_names | zip(query('vars', *backup_secret_names, default=''))
+         | selectattr('1', 'string') | selectattr('1') | map('first') | list }}
+    backup_missing_secrets: "{{ backup_secret_names | difference(backup_set_secrets) }}"
+
+- name: Read-only restic does not back up
+  ansible.builtin.assert:
+    that: not (restic_read_only | bool and backup_enabled | bool)
+    quiet: true
+    fail_msg: "restic_read_only and backup_enabled exclude each other"

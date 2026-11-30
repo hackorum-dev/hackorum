@@ -1,15 +1,5 @@
-# names only in the message, never values
-- name: Required backup secrets are non-empty strings
-  ansible.builtin.assert:
-    that: backup_missing_secrets | length == 0
-    quiet: true
-    fail_msg: "empty, unset or not a string in the vault: {{ backup_missing_secrets | join(', ') }}"
-  vars:
-    backup_secret_names: [restic_password, storagebox_user, storagebox_host, storagebox_ssh_private_key]
-    backup_set_secrets: >-
-      {{ backup_secret_names | zip(query('vars', *backup_secret_names, default=''))
-         | selectattr('1', 'string') | selectattr('1') | map('first') | list }}
-    backup_missing_secrets: "{{ backup_secret_names | difference(backup_set_secrets) }}"
+- name: Backup asserts
+  ansible.builtin.import_tasks: assert.yml
 
 - name: Dirs
   ansible.builtin.file:
@@ -66,16 +56,18 @@
     mode: "0644"
 
 - name: Restic repo initialized?
-  ansible.builtin.shell: set -a && . {{ platform_root }}/restic/restic.env && restic cat config
+  ansible.builtin.shell: set -a && . {{ platform_root }}/restic/restic.env && restic cat config{{ ' --no-lock' if restic_read_only | bool else '' }}
   register: backup_repo
   changed_when: false
   failed_when:
     - backup_repo.rc != 0
-    - "'Is there a repository at the following location' not in backup_repo.stderr"
+    - restic_read_only | bool or 'Is there a repository at the following location' not in backup_repo.stderr
 
 - name: Restic init
   ansible.builtin.shell: set -a && . {{ platform_root }}/restic/restic.env && restic init
-  when: backup_repo.rc != 0
+  when:
+    - backup_repo.rc != 0
+    - not restic_read_only | bool
   changed_when: true
 
 - name: Unit files
@@ -95,7 +87,14 @@
     owner: root
     group: root
     mode: "0644"
-  when: restore_enabled
+  when: restore_enabled | bool
+  notify: Backup systemd daemon-reload
+
+- name: Stale restore unit file
+  ansible.builtin.file:
+    path: /etc/systemd/system/hackorum-restore.service
+    state: absent
+  when: not restore_enabled | bool
   notify: Backup systemd daemon-reload
 
 - name: Static unit files
@@ -121,15 +120,15 @@
 - name: Backup timers
   ansible.builtin.systemd:
     name: "{{ item }}"
-    enabled: "{{ backup_enabled }}"
-    state: "{{ 'started' if backup_enabled else 'stopped' }}"
+    enabled: "{{ backup_enabled | bool }}"
+    state: "{{ 'started' if backup_enabled | bool else 'stopped' }}"
   loop: [hackorum-backup.timer, hackorum-mail-backup.timer, hackorum-restic-check.timer, hackorum-monthly-dumps.timer]
 
 - name: Restore timer
   ansible.builtin.systemd:
     name: hackorum-restore.timer
-    enabled: "{{ restore_enabled }}"
-    state: "{{ 'started' if restore_enabled else 'stopped' }}"
+    enabled: "{{ restore_enabled | bool }}"
+    state: "{{ 'started' if restore_enabled | bool else 'stopped' }}"
 
 # a disabled job keeps its last textfile forever: stale alerts or a fake green
 - name: Stale backup metrics gone
@@ -137,10 +136,10 @@
     path: "{{ platform_root }}/textfile/{{ item }}"
     state: absent
   loop: [backup.prom, mail_backup.prom]
-  when: not backup_enabled
+  when: not backup_enabled | bool
 
 - name: Stale restore metrics gone
   ansible.builtin.file:
     path: "{{ platform_root }}/textfile/restore.prom"
     state: absent
-  when: not restore_enabled
+  when: not restore_enabled | bool

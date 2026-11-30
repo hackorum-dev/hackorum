@@ -1,13 +1,27 @@
 # ansible-playbook -i inventory/<env>.yml playbooks/restore.yml [-e from_host=<name>] [-e snapshot=<id>] [-e mail_snapshot=<id>] [-e restore_mail=0|1]
-- name: Restore app layer from restic
+#   [-e confirm_restore=<inventory hostname>]
+- name: Guard
   hosts: all
-  become: true
+  gather_facts: false
+  become: false
+  tags: [guard]
   tasks:
     - name: Check restore_mail
       ansible.builtin.assert:
         that: restore_mail is not defined or restore_mail | string in ['0', '1']
         fail_msg: "restore_mail must be 0 or 1 (default: 1 on prod, 0 elsewhere)"
 
+    - name: Prod restore is confirmed
+      ansible.builtin.assert:
+        that: env_name != 'prod' or (confirm_restore is defined and confirm_restore == inventory_hostname)
+        quiet: true
+        fail_msg: "restore drops the live databases: on prod it needs -e confirm_restore={{ inventory_hostname }}"
+
+- name: Restore app layer from restic
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
     - name: Run restore.sh
       ansible.builtin.command:
         argv: >-

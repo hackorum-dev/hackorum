@@ -59,6 +59,12 @@ jobs:
           sleep 20
           test "$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$(docker compose ps -aq jobs)")" = "running 0"
 
+      - name: Web and jobs share the lineage bundle dir
+        working-directory: rendered/ci/hackorum/compose
+        run: |
+          docker compose exec -T jobs sh -c 'echo x > "$LINEAGE_BUNDLES_ROOT/probe"'
+          docker compose exec -T web sh -c 'test -s "$LINEAGE_BUNDLES_ROOT/probe"'
+
       - name: Mail config render
         working-directory: rendered/ci/hackorum
         run: |

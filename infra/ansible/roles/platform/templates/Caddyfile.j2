@@ -48,6 +48,13 @@
 	# fallback: no snippet -> web unresolvable -> 502 -> error page
 	reverse_proxy web:3000
 }
+{% for host in app_host_redirects %}
+
+{{ host }} {
+	import access_log
+	redir https://{{ app_host }}{uri} permanent
+}
+{% endfor %}
 
 {{ grafana_host }} {
 	import staging_guard

@@ -16,6 +16,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$FROM_HOST" ] || [ "$SNAPSHOT" != latest ] || { echo "need --from-host, --snapshot or BACKUP_SOURCE_HOST" >&2; exit 2; }
+LOCK_ARGS=(--retry-lock 30m)
+[ "${RESTIC_READ_ONLY:-0}" != 1 ] || LOCK_ARGS=(--no-lock)
 RESTORE_MAIL="${RESTORE_MAIL:-$([ "$ENV_NAME" = prod ] && echo 1 || echo 0)}"
 
 COMPOSE="docker compose -f $HACKORUM_ROOT/compose/compose.yml"
@@ -78,17 +80,17 @@ SNAP_ARGS=(--host "$FROM_HOST" --tag nightly)
 [ "$SNAPSHOT" = latest ] || SNAP_ARGS=()
 # fail before touching anything if the snapshot is not there
 if [ "$SNAPSHOT" = latest ]; then
-  SNAPS=$(restic snapshots --retry-lock 30m "${SNAP_ARGS[@]}" --latest 1 --json)
+  SNAPS=$(restic snapshots "${LOCK_ARGS[@]}" "${SNAP_ARGS[@]}" --latest 1 --json)
   [[ "$SNAPS" == *short_id* ]] || { echo "no snapshot for host $FROM_HOST" >&2; false; }
 else
-  restic cat --retry-lock 30m snapshot "$SNAPSHOT" >/dev/null
+  restic cat "${LOCK_ARGS[@]}" snapshot "$SNAPSHOT" >/dev/null
 fi
 # mail comes from the newest snapshot that has it (the hourly ones are newer than the nightly)
 if [ "$RESTORE_MAIL" = 1 ] && [ -z "$MAIL_SNAPSHOT" ] && [ "$SNAPSHOT" != latest ]; then
   MAIL_SNAPSHOT="$SNAPSHOT"
 fi
 if [ "$RESTORE_MAIL" = 1 ] && [ -z "$MAIL_SNAPSHOT" ]; then
-  MAIL_SNAPSHOT=$(restic snapshots --retry-lock 30m --host "$FROM_HOST" --path "$HACKORUM_MAIL_DATA" --json | python3 -c "$PICK_NEWEST")
+  MAIL_SNAPSHOT=$(restic snapshots "${LOCK_ARGS[@]}" --host "$FROM_HOST" --path "$HACKORUM_MAIL_DATA" --json | python3 -c "$PICK_NEWEST")
   [ -n "$MAIL_SNAPSHOT" ] || { echo "no snapshot with $HACKORUM_MAIL_DATA for host $FROM_HOST" >&2; false; }
 fi
 
@@ -96,10 +98,12 @@ fi
 $COMPOSE up -d --wait db
 mkdir -p "$DUMPS"
 TMP=$(mktemp -d "$HACKORUM_DUMPS_ROOT/restore.XXXX")
-restic restore --retry-lock 30m "$SNAPSHOT" "${SNAP_ARGS[@]}" --target "$TMP" --include "$DUMPS"
+restic restore "${LOCK_ARGS[@]}" "$SNAPSHOT" "${SNAP_ARGS[@]}" --target "$TMP" --include "$DUMPS"
 if [ "$RESTORE_MAIL" = 1 ]; then
-  restic restore --retry-lock 30m "$MAIL_SNAPSHOT" --target "$TMP" --include "$HACKORUM_MAIL_DATA"
-  restic restore --retry-lock 30m "$SNAPSHOT" "${SNAP_ARGS[@]}" --target "$TMP" --include "$HACKORUM_ROOT/dms"
+  restic restore "${LOCK_ARGS[@]}" "$MAIL_SNAPSHOT" --target "$TMP" --include "$HACKORUM_MAIL_DATA"
+  restic restore "${LOCK_ARGS[@]}" "$SNAPSHOT" "${SNAP_ARGS[@]}" --target "$TMP" --include "$HACKORUM_ROOT/dms"
+  [ -d "$TMP$HACKORUM_MAIL_DATA" ] || { echo "snapshot $MAIL_SNAPSHOT has no $HACKORUM_MAIL_DATA" >&2; false; }
+  [ -d "$TMP$HACKORUM_ROOT/dms" ] || { echo "snapshot $SNAPSHOT has no $HACKORUM_ROOT/dms" >&2; false; }
 fi
 for db in hackorum umami; do
   [ -s "$TMP$DUMPS/$db.dump" ] || { echo "snapshot has no $db.dump" >&2; false; }
@@ -134,6 +138,11 @@ $COMPOSE exec -T db pg_restore -U hackorum -d hackorum -j 4 --no-owner --no-priv
 $COMPOSE exec -T db pg_restore -U hackorum -d umami -j 2 --no-owner --no-privileges --role=umami /dumps/daily/umami.dump
 
 $COMPOSE run --rm --no-deps -l autoheal=false web bin/rails db:prepare
+
+# an IMAP position only fits the maildir it was counted in
+if [ "$RESTORE_MAIL" = 0 ]; then
+  $PSQL -d hackorum -v label="$IMAP_MAILBOX_LABEL" <<< "DELETE FROM imap_sync_states WHERE mailbox_label = :'label'"
+fi
 
 if [ "$ENV_NAME" = staging ]; then
   $COMPOSE run --rm --no-deps -l autoheal=false web bin/rails staging:sanitize

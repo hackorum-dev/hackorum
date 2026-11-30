@@ -1,5 +1,6 @@
 env_name: prod
 app_host: hackorum.dev
+app_host_redirects: [www.hackorum.dev]
 mail_host: mail.hackorum.dev
 mail_domain: hackorum.dev
 webmail_host: webmail.hackorum.dev
@@ -15,5 +16,6 @@ dumps_host: dumps.hackorum.dev
 orchestrator_enabled: true
 dkim_selector: prod
 restore_enabled: false
-backup_enabled: true
+orchestrator_hold: true   # cutover: false on the night
+backup_enabled: false   # cutover: true on the night
 umami_host: umami.hackorum.dev

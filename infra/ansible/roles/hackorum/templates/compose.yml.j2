@@ -11,6 +11,7 @@ x-app: &app
   group_add: ["1500"]
   volumes:
     - {{ hackorum_root }}/dms/config:/dms-config
+    - {{ hackorum_root }}/data/lineage_bundles:/lineage-bundles
   networks: [default, edge]
   depends_on:
     db:
@@ -70,6 +71,9 @@ services:
     <<: *app
     entrypoint: ["./bin/orchestrator-entrypoint"]
     command: ["bin/orchestrator", "--repo", "/ci/repo", "--worktree", "/ci/worktree"]
+{% if orchestrator_hold | bool %}
+    profiles: ["hold"]
+{% endif %}
     environment:
       RAILS_LOG_LEVEL: warn
       CI_REPO_DIR: /ci/repo

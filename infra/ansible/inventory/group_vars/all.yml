@@ -12,6 +12,7 @@ job_concurrency: 1
 app_image: ghcr.io/hackorum-dev/hackorum
 image_tag: main   # overridden by -e image_tag=<sha> from the deploy workflow
 imap_mailbox_label: INBOX
+orchestrator_hold: false   # true: service defined, not started (compose run still works)
 receiver_user: receiver
 app_smtp_user: app
 
@@ -47,6 +48,8 @@ mail_user_rate_limit: 100   # recipients per hour per login, the app account is 
 
 unattended_reboot_time: "06:30"
 
+app_host_redirects: []
+
 # not vaulted: ansible masks every vaulted string in all output
 metrics_basic_auth_user: scrape
 other_host_metrics_user: scrape
@@ -74,6 +77,8 @@ app_smtp_password: "{{ vault_app_smtp_password }}"
 roundcube_des_key: "{{ vault_roundcube_des_key | default('', true) }}"
 google_client_id: "{{ vault_google_client_id }}"
 google_client_secret: "{{ vault_google_client_secret }}"
+restic_repository: sftp:storagebox:hackorum-restic
+restic_read_only: false   # true: restore only, every restore runs with --no-lock
 restic_password: "{{ vault_restic_password }}"
 storagebox_user: "{{ vault_storagebox_user }}"
 storagebox_host: "{{ vault_storagebox_host }}"

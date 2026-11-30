@@ -31,3 +31,11 @@ jobs:
               ansible-playbook --syntax-check -i inventory/$env.yml playbooks/$p.yml
             done
           done
+      - run: bash roles/backup/files/tests/restore_test.sh
+      - name: Restore guard
+        run: |
+          rm inventory/group_vars/staging/vault.yml inventory/group_vars/prod/vault.yml
+          if ansible-playbook -i inventory/prod.yml playbooks/restore.yml --tags guard; then exit 1; fi
+          if ansible-playbook -i inventory/prod.yml playbooks/restore.yml --tags guard -e confirm_restore=staging.hackorum.dev; then exit 1; fi
+          ansible-playbook -i inventory/prod.yml playbooks/restore.yml --tags guard -e confirm_restore=hackorum.dev
+          ansible-playbook -i inventory/staging.yml playbooks/restore.yml --tags guard

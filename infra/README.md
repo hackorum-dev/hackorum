@@ -159,7 +159,9 @@ Store the private half in the `SSH_PRIVATE_KEY` secret, then delete the local co
 Add the public half to the vault list and re-run `platform.yml --tags base`: it installs
 the vault keys into `authorized_keys` (exclusive, the vault list is the full set).
 
-Runs: Actions -> Deploy -> Run workflow, pick environment and scope. `wipe` is staging-only.
+Runs: Actions -> Deploy -> Run workflow, pick environment and scope.
+`wipe` and `restore` cannot be dispatched on prod.
+Prod runs of `site` and `deploy` need an explicit `image_tag`, an empty one is refused.
 `scope=deploy` only re-renders `.env` (image tag, secrets), pulls, migrates and restarts. Changes to compose.yml,
 templates, mail/postgres config, Caddy snippets or units need `scope=site`.
 
@@ -386,7 +388,9 @@ Scripts ping `<url>/start`, `<url>` on success and `<url>/fail` on failure.
 
 ### What runs when
 
-Timers exist on both envs but are enabled only if `backup_enabled` (prod true, staging false).
+Timers exist on both envs but are enabled only if `backup_enabled` (staging false, prod false until the cutover night, true after).
+`orchestrator_hold: true` keeps the `orchestrator` service defined but out of `up -d`, `hackorum.service` and `restore.sh`.
+`docker compose run --rm -l autoheal=false orchestrator <cmd>` still works.
 - `hackorum-backup.timer`: daily 02:00 (+ up to 5 min). `backup.sh`: `pg_dump -Fc -Z0` of `hackorum` and `umami`
   into `<dumps root>/daily`, `restic backup` (dumps, mail, dms, compose dirs, caddy/grafana/prometheus data,
   roundcube data, without mail-logs), `restic forget --tag nightly --keep-daily 14 --keep-weekly 8 --keep-monthly 12 --prune`
@@ -408,10 +412,25 @@ Manual run and inspection:
     cat /srv/platform/textfile/backup.prom
     sudo bash -c 'set -a; . /srv/platform/restic/restic.env; restic snapshots'
 
-On staging (timers off) a manual `sudo /srv/platform/restic/backup.sh` adds a staging-host snapshot and writes
+On a staging with `restic_read_only: false` (timers off) a manual `sudo /srv/platform/restic/backup.sh` adds a staging-host snapshot and writes
 `backup.prom`, which nothing refreshes there: `BackupStale` fires 26h later. Remove it after the test
 (`sudo rm /srv/platform/textfile/backup.prom`) or run `site.yml --tags backup`: the role deletes `backup.prom` where
 `backup_enabled` is false and `restore.prom` where `restore_enabled` is false.
+
+### Read-only access (staging)
+
+Staging sets `restic_read_only: true`: it only restores.
+Once its vault has the read-only sub-account below (cutover phase 4), a bug or a compromised staging host cannot damage prod's backups.
+Every restore on it runs with `--no-lock`, because restic writes a lock file even for reads and that fails on a read-only repo.
+`restic_read_only` and `backup_enabled` exclude each other, and the role never runs `restic init` on such a host.
+1. Robot > Storage Box > sub-accounts: new sub-account, base directory = the directory that holds `hackorum-restic` (the home of the account prod uses), read-only on, SSH on, its own new ed25519 key.
+2. Staging vault: `vault_storagebox_user` and `vault_storagebox_ssh_private_key` of that sub-account.
+3. If prod uses the main user, the sub-account sees the repo under another path: set `restic_repository` in the staging vars.
+
+What read-only means:
+- restores only, `backup.sh` cannot run on staging
+- without locks, a restore that overlaps the Sunday 02:00 prune can fail, rerun it
+- the manual `backup.sh` paragraph in "What runs when" does not apply to a read-only staging
 
 ### Old prod pusher (temporary, until cutover)
 
@@ -429,15 +448,14 @@ switch it to `hackorum.dev` after cutover and remove the cron).
 4. Cron: `0 2 * * * /root/oldprod-push-dump.sh >> /var/log/oldprod-push-dump.log 2>&1`.
 Sundays it also prunes its own snapshots (`--keep-daily 7`); nothing else prunes before cutover.
 
-At cutover the old public monthly dumps (old `pgdumps` docker volume, `public/`) are not on the new box and not in restic.
-Copy them to `/srv/bulk/hackorum/dumps/public/` on the new box, or let the next monthly run (1st, 02:15) make new ones.
+The old public monthly dumps are not in restic, "Prod cutover" phase 2 step 15 copies them.
 
 ## Restore (new box from zero)
 
 1. `ansible-playbook -i inventory/<env>.yml playbooks/bootstrap.yml -u root`
-2. DNS first: point the A records of `app_host`, `mail_host`, `grafana_host`, `metrics_host` (prod also `umami_host`
-   and `dumps_host`, staging `mailpit_host`) at the new box BEFORE `platform.yml`/`site.yml`. Caddy needs them for the
-   certificates, and `site.yml` waits at most 5 min for the `mail_host` cert, then fails.
+2. DNS first: point the A records of `app_host`, `mail_host`, `grafana_host`, `metrics_host` (prod also `umami_host`,
+   `dumps_host` and the `app_host_redirects` hosts, staging `mailpit_host`) at the new box BEFORE
+   `platform.yml`/`site.yml`. Caddy needs them for the certificates, and `site.yml` waits at most 5 min for the `mail_host` cert, then fails.
    Let's Encrypt rate limits (5 certs per week for the same name) are why restic keeps `data/caddy` (prod snapshots
    only, staging takes no backups). When rebuilding prod more than once a week, put the old certs back before
    `platform.yml`:
@@ -446,11 +464,11 @@ Copy them to `/srv/bulk/hackorum/dumps/public/` on the new box, or let the next 
        ansible-playbook -i inventory/prod.yml playbooks/site.yml --tags backup     # restic.env, storage box key
        sudo bash -c 'set -a; . /srv/platform/restic/restic.env; restic restore latest --host hackorum.dev --tag nightly --target / --include /srv/platform/data/caddy'
 
-3. `platform.yml`, then `site.yml` (the backup role needs the storage box key and restic password in the vault;
+3. `platform.yml`, then `site.yml -e image_tag=<sha>` (the backup role needs the storage box key and restic password in the vault;
    it finds the existing repo, no init).
    On prod run `site.yml` with `-e backup_enabled=false` until the restore is done: the hourly mail backup would
    otherwise snapshot the empty new maildir within the hour, and that would be the newest mail snapshot.
-4. `ansible-playbook -i inventory/prod.yml playbooks/restore.yml -e from_host=hackorum.dev`
+4. `ansible-playbook -i inventory/prod.yml playbooks/restore.yml -e from_host=hackorum.dev -e confirm_restore=hackorum.dev`
    (optionally `-e snapshot=<id>`; with a snapshot id `from_host` is not needed). On prod this also restores
    the maildirs and `dms` (mail identity, DKIM keys); on staging it does not (`RESTORE_MAIL=0`, staging keeps its own).
    `latest` is the newest `nightly` snapshot. The maildirs come from the newest snapshot that has them, normally
@@ -459,6 +477,8 @@ Copy them to `/srv/bulk/hackorum/dumps/public/` on the new box, or let the next 
    `-e restore_mail=0|1` overrides that. Run it right after `site.yml`: the prod backup timer is on from then, and a
    02:00 run in between makes the empty new DB the latest `hackorum.dev` snapshot (then use `-e snapshot=<id>` of the
    last good one).
+   The playbook drops the live databases, so prod refuses to run without `confirm_restore`.
+   Staging needs none.
 5. The run ends with `restore ok from <host> (<snapshot>) in <N>s`. Then the mail checks (Mail > Checks).
 
 `restore.sh` stops the app services the compose file has (web, jobs, imap_worker_local, umami, orchestrator on prod),
@@ -469,6 +489,8 @@ runs `mail:render` (the restored DB has other mailboxes than the files on disk),
 writes `/srv/platform/textfile/restore.prom` and pings `vault_healthchecks_restore_url`.
 While it runs, an Alertmanager silence (3h, expired at the end, best effort) mutes `SiteProbeFailing`, `TargetDown`,
 `SmtpBannerDown`, `MailTlsPortDown`, `WebmailDown` and `ImapWorkerIdle`. `RestoreDrill*` alerts are never silenced.
+Without the maildir (`RESTORE_MAIL=0`) the `INBOX` row of `imap_sync_states` is deleted, so the worker walks the maildir from UID 1 (Message-ID dedup).
+With `RESTORE_MAIL=1` a snapshot without maildir or `dms` fails before anything is stopped.
 
 ## Staging drills
 
@@ -520,3 +542,591 @@ In this order:
 
    Expect `restore ok`, a gap in `up{job="hackorum_web"}`, Grafana up throughout, the same DKIM `.public.dns.txt` as
    before. Then set `STAGING_WIPE_DRILL=true`.
+
+## Prod cutover (temporary, delete after phase 4)
+
+The new box (today staging) becomes prod and takes over mail first, one night moves the DB and the web traffic, some days later the CX43 is rebuilt as staging.
+Step numbers are kept stable on purpose, gaps and step 0 are intended.
+
+Must not happen:
+- Two orchestrators working on the fork at the same time.
+- Staging automation (auto deploy, wipe drill, restore timer) acting on the box after it is prod.
+- A restore dropping the live prod DB by accident.
+- Bounces to the list servers. pglister drops subscribers that bounce.
+- Users writing to old prod after the final dump.
+- A backup of a placeholder DB becoming the latest `hackorum.dev` snapshot.
+
+Shorthands, set in every shell (local in `infra/ansible`, and on the box):
+
+    BOX=deploy@213.239.196.125
+    OLD=root@65.108.150.19
+    ANS="ansible-playbook -i inventory/prod.yml"
+    TAG=<sha pinned in phase 0 step 1>
+    DCH="sudo docker compose -f /srv/hackorum/compose/compose.yml"
+    DCP="sudo docker compose -f /srv/platform/compose/compose.yml"
+    CUT=~/hackorum-cutover
+
+Local files of this runbook go to `$CUT`, outside the checkout: they hold secrets and private keys.
+
+    mkdir -p -m 700 $CUT
+
+"On the box" is `ssh $BOX`.
+"On the old box" is `ssh $OLD`, then `cd /root/hackorum/deploy` (the old checkout).
+`$ANS` and `git` run locally in `infra/ansible`.
+restic on the box is written `restic <args>` below and means:
+
+    sudo bash -c 'set -a; . /srv/platform/restic/restic.env; restic <args>'
+
+`<POSTGRES_USER>` on the old box is `POSTGRES_USER` in `/root/hackorum/deploy/.env`, `postgres` if it is not set.
+
+### Phase 0: prep
+
+No user impact.
+Everything here is done before phase 1 starts.
+
+1. Repo changes on main and deployed on staging.
+   Push main and wait until the Docker Build run of that sha is done, before that the image tag does not exist.
+   Then Actions > Deploy > Run workflow, environment `staging`, scope `site` (compose and templates changed, `scope=deploy` is not enough).
+   Then one timer restore and one manual run of Actions > Staging wipe drill.
+   Timer restore passed: on the box `cat /srv/platform/textfile/restore.prom` shows `hackorum_restore_last_status{host="staging"} 0`.
+   After both, on the box (proves `web` and `jobs` share the bundle dir):
+
+       $DCH exec -T jobs sh -c 'echo x > /lineage-bundles/probe' && $DCH exec -T web rm /lineage-bundles/probe
+
+   Infra boot and Infra lint are green on that sha.
+   The sha of that image is the one prod gets, every prod run pins it.
+   Read it right after the drills, it is `TAG` from here:
+
+       ssh $BOX "sudo sed -n 's/^IMAGE_TAG=//p' /srv/hackorum/compose/.env"
+
+   Freeze from here until phase 4: no deploy to old prod, and no change under `infra/` or `.github/workflows/` on main other than the commits this runbook asks for (vault, inventory, holds off, phase 4).
+   App changes can merge but do not reach prod: every prod run pins `TAG`.
+   Old prod must not run anything newer than `TAG` (its dump would have a newer schema than the code).
+   On the old box, the sha it runs is `<old sha>`:
+
+       git -C /root/hackorum rev-parse HEAD
+
+   Locally, has to print `ok`:
+
+       git merge-base --is-ancestor <old sha> $TAG && echo ok
+
+   Lineage with a real claim, only if the staging vault has `lineage_api_token`.
+   Otherwise it is done in phase 1 step 10.
+   On the box (the site is behind basic auth, so straight to puma), with `T=<lineage_api_token of the staging vault>`:
+
+       curl -s -H 'X-Forwarded-Proto: https' -H "Authorization: Bearer $T" -d worker=cutover-check http://127.0.0.1:3000/api/lineage/claims
+
+   Then bundle and release as in phase 1 step 10, against `http://127.0.0.1:3000` with the same two headers.
+2. Prod vault gets real values: `ansible-vault edit inventory/group_vars/prod/vault.yml` (keys are `vault_` prefixed).
+   - `deploy_ssh_public_keys`: your key and the GitHub prod deploy key.
+     The list is exclusive and root login is off, a wrong list locks everybody out (way back: Hetzner rescue).
+   - copied from old `deploy/.env`: `rails_master_key`, `secret_key_base` (same value keeps sessions alive), `umami_app_secret`, `umami_hash_salt`, `umami_website_id`, `google_client_id`, `google_client_secret`, `hackorum_github_token`, `lineage_api_token`, and the CI deploy key file as `ci_deploy_ssh_private_key`
+   - new: `postgres_password`, `umami_db_password`, `receiver_password` (20+), `app_smtp_password`, `roundcube_des_key` (24), `grafana_admin_password`, `metrics_basic_auth_hash`
+   - same as staging: `restic_password`, `storagebox_*`, Telegram
+   - `acme_email`: the Let's Encrypt account, and where `postmaster@` and `dmarc@` forward to
+   - own healthchecks.io checks: watchdog, backup, monthly, mail backup, and restore.
+     `restore.sh` pings the restore check on prod too, in the rehearsal and on the night; no schedule on that check.
+   - `other_host_metrics_password` and `metrics_basic_auth_hash` have to pair up with the staging vault
+
+   Commit and push the vault: the GitHub `prod` environment runs from the repo.
+3. GitHub: `prod` environment with `SSH_PRIVATE_KEY`, `SSH_KNOWN_HOSTS` (`ssh-keyscan 213.239.196.125`), `ANSIBLE_VAULT_PASSWORD`, required reviewer, branch `main` (see "GitHub deploy workflow").
+   Repo variables `STAGING_AUTO_DEPLOY` and `STAGING_WIPE_DRILL` go to `false` at any point of phase 0 (commands at the end of phase 0).
+   The drills of step 1 are manual dispatches and do not need them, the variables gate only the scheduled and automatic runs.
+   With the box IP still in `inventory/staging.yml`, the Sunday drill would delete `/srv/hackorum` on the promoted box and every push would redeploy it with the staging env.
+   The dummy IP of phase 1 step 3 is the second lock.
+4. DNS: TTL 300 on `hackorum.dev`, `www`, `mail`, `umami`, `dumps`.
+   At least a day ahead.
+5. Old box, outbound port 25 (open check):
+
+       nc -vz -w 5 gmail-smtp-in.l.google.com 25
+
+   Hetzner Cloud blocks it by default and old prod never needed it.
+   If blocked, send the unblock request now, staging on the CX43 needs it.
+6. Unsubscribe `receiver@staging.hackorum.dev` from the lists (pglister web form).
+   Otherwise its list mail bounces at the box for a week.
+7. Downtime (open check), note the two durations.
+   Pusher run: 02:00 to the `pushed <time>` line in `/var/log/oldprod-push-dump.log` on the old box.
+   Restore: `hackorum_restore_duration_seconds` in `/srv/platform/textfile/restore.prom` on staging.
+   Their sum plus about 20 minutes is the downtime to announce.
+8. Pick the night.
+   Step 5 of the night must not run on a Sunday by the clock: the pusher prunes when `date +%u` says Sunday, so a Saturday night that reaches step 5 after midnight is out.
+   Done before 02:00 (nightly backup).
+   Announce it out of band, the app has no banner.
+9. Old box: settle 2 open checks, then prepare the two Caddy files next to the live one.
+
+       cd /root/hackorum/deploy && cp Caddyfile Caddyfile.orig
+       grep -n www Caddyfile                                  # no hit: leave www out of both files below
+       docker compose exec caddy ls /data/caddy/certificates  # issuer dirs, for phase 1 step 5
+
+   `Caddyfile.maint` is `Caddyfile.orig` with the `hackorum.dev` site (and `www`) replaced by:
+
+       hackorum.dev {
+       	header Retry-After 3600
+       	respond "hackorum.dev is moving to a new server, back within the hour." 503
+       }
+
+   If `www` sits in the same site address as `hackorum.dev`, keep it there: `hackorum.dev, www.hackorum.dev {`.
+   If `www` has a site of its own, it gets the same block with `www.hackorum.dev` as the address.
+   `Caddyfile.proxy` is `Caddyfile.orig` with the sites of `hackorum.dev`, `umami.hackorum.dev`, `dumps.hackorum.dev` replaced by one block each of this shape (name literal in both places), and `www` by `redir https://hackorum.dev{uri} permanent`:
+
+       hackorum.dev {
+       	reverse_proxy https://213.239.196.125 {
+       		transport http {
+       			tls_server_name hackorum.dev
+       			response_header_timeout 60s
+       		}
+       	}
+       	log {
+       		output stdout
+       	}
+       }
+
+   Each of the 3 blocks and the `www` redirect keeps the `log` block of the site it replaces (`log { output stdout }` above is the one of `deploy/Caddyfile.example`).
+   Without it Caddy writes no access log and the phase 3 traffic check always reads 0.
+   Without seeded certificates (phase 1 step 5) `Caddyfile.proxy` is only switched on after the box has its own, see phase 2 steps 11 and 12.
+   Validate both in the running container:
+
+       for f in maint proxy; do docker compose cp Caddyfile.$f caddy:/tmp/c && docker compose exec caddy caddy validate --config /tmp/c --adapter caddyfile; done
+
+   Switching is always `cat Caddyfile.<x> > Caddyfile && docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile`.
+   `cat >` keeps the inode, an editor or `mv` replaces the file and the single-file bind mount keeps showing the old one.
+   One no-op switch now proves the mechanism, the site still answers 200 afterwards:
+
+       cat Caddyfile.orig > Caddyfile && docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+       curl -s -o /dev/null -w '%{http_code}\n' https://hackorum.dev/up
+
+   The new Caddy does not trust the old box as a proxy, so proxied clients share one IP for the anonymous API limit (60/min) until their DNS catches up.
+   The same for the Rails limits: login 10 per 3 minutes, registration and password reset 5 per hour.
+   Accepted, it is minutes.
+
+Any time in phase 0, at the latest as its last step:
+
+    gh variable set STAGING_AUTO_DEPLOY --body false
+    gh variable set STAGING_WIPE_DRILL --body false
+
+### Phase 1: the box becomes prod, mail first
+
+Daytime.
+Old prod is not touched except for its unused mailserver.
+From here there is no staging until phase 4.
+
+0. Locally, `gh variable list | grep STAGING_` shows `false` twice.
+   Stop if not.
+1. Old box: `docker compose stop mailserver imap_worker_local`.
+   It would accept mail from senders with stale DNS into a maildir nobody reads.
+   A closed port makes them retry.
+2. healthchecks.io: pause the staging checks.
+   The prod silence for `SiteProbeFailing{site="staging"}` comes in step 6 (the probe of the other site is always on).
+   On the box:
+
+       sudo systemctl disable --now hackorum-restore.timer
+       sudo systemctl stop hackorum.service platform.service
+
+   Port 25 is closed from here: the staging config would answer 5xx for `@hackorum.dev`.
+3. On the box, both stacks down and their dirs gone (images can stay):
+
+       $DCH down -v --remove-orphans; $DCP down -v --remove-orphans
+       sudo docker ps -a                                       # empty
+       sudo rm -rf /srv/hackorum /srv/platform /srv/bulk/hackorum /srv/bulk/logs
+       sudo rm -f /etc/systemd/system/hackorum-restore.service && sudo systemctl daemon-reload
+
+   The restore unit carries `--from-host oldprod` and nothing may start it on prod.
+   Then the inventory commit, these two files in full, commit `Inventory: box is prod`, push.
+   From then the Deploy workflow cannot reach a staging host.
+
+       # inventory/prod.yml
+       all:
+         children:
+           prod:
+             hosts:
+               hackorum.dev:
+                 ansible_host: 213.239.196.125
+                 ansible_user: deploy
+                 bulk_device: LABEL=bulk   # 12TB HDD, formatted by hand (README); omit on hosts without one
+                 puma_workers: 4
+                 pg_ram_gb: 24
+
+       # inventory/staging.yml
+       all:
+         children:
+           staging:
+             hosts:
+               staging.hackorum.dev:
+                 ansible_host: 203.0.113.10   # no staging host until the CX43 is rebuilt
+                 ansible_user: deploy
+                 puma_workers: 2
+                 pg_ram_gb: 4
+
+4. DNS (Namecheap):
+   - `mail.hackorum.dev` A to `213.239.196.125` (this is the MX move)
+   - new A records `grafana.`, `metrics.`, `webmail.hackorum.dev` to `213.239.196.125`
+   - the three SRV records of "Mail > DNS per env domain"
+   - SPF becomes `v=spf1 mx include:mailgun.org ~all`
+   - Robot: PTR of the box to `mail.hackorum.dev`
+
+   The staging records stay as they are until phase 4.
+   Wait until `dig +short mail.hackorum.dev @1.1.1.1` prints `213.239.196.125`: `site.yml` waits only 5 minutes for the mail certificate.
+5. Certificates from old Caddy (open check), locally.
+   If the phase 0 step 9 grep showed that old Caddy serves `www`, add `*/www.hackorum.dev` to the tar list.
+   Only then: a glob without a match makes tar exit non-zero.
+
+       ssh $OLD "cd /root/hackorum/deploy && docker compose exec -T caddy sh -c 'cd /data/caddy/certificates && tar cf - */hackorum.dev */umami.hackorum.dev */dumps.hackorum.dev'" > $CUT/certs.tar
+       tar tf $CUT/certs.tar               # <issuer dir>/<host>/<host>.crt, .key, .json for the 3 hosts
+       ssh $BOX "sudo mkdir -p /srv/platform/data/caddy/caddy/certificates && sudo tar xf - -C /srv/platform/data/caddy/caddy/certificates" < $CUT/certs.tar
+       rm $CUT/certs.tar                   # private keys
+
+   `mail.hackorum.dev` is not copied, the box gets its own from Let's Encrypt.
+   Seeding worked when both hold: after step 6 `$DCP logs caddy | grep -i obtain` on the box shows no order for the 3 hosts, and the `--resolve` curl of step 10 answers 200 (curl verifies the certificate).
+   If the tar fails or one of the two does not hold, the night is unseeded: the box has no certificate for `hackorum.dev`, `umami.` and `dumps.` until their A records point at it, and the TLS handshake itself fails.
+   Every later step that talks TLS to these 3 hosts has a seeded and an unseeded variant, marked as such.
+6. Keep one ssh session to the box open until `ssh $BOX true` works from a new terminal after `platform.yml` (it rewrites `authorized_keys` from the prod vault).
+
+       $ANS playbooks/platform.yml
+       $ANS playbooks/site.yml -e image_tag=$TAG
+
+   Checks right after, on the box:
+   - ssh still works
+   - `systemctl list-timers --all | grep hackorum`: no timer has a next run, so no backup and no restore timer is active
+   - `$DCH ps --format '{{.Service}}' | grep -c orchestrator` is 0
+   - `ls /etc/systemd/system/hackorum-restore.service` fails (re-check, the role must not bring it back)
+   - Prometheus targets up, a test alert reaches Telegram, prod watchdog check green ("Fresh host" step 10)
+
+   Failing certificate orders for `www.hackorum.dev` in the caddy log are expected until the night when it was not seeded: its A record still points at the old box.
+   Unseeded: the same for `hackorum.dev`, `umami.` and `dumps.`.
+
+   Silence for the probe of the missing staging:
+
+       $DCP exec -T alertmanager amtool --alertmanager.url=http://localhost:9093 silence add alertname=SiteProbeFailing site=staging --duration=720h --author=cutover --comment="no staging until the CX43 is rebuilt"
+
+7. DNS: `prod._domainkey.hackorum.dev` TXT, the content of:
+
+       ssh $BOX sudo cat /srv/hackorum/dms/config/rspamd/dkim/hackorum.dev-prod.public.dns.txt
+
+   Add `mailto:dmarc@hackorum.dev` to the DMARC `rua`, `p=none` stays.
+8. Mail checks of "Mail > Checks" with domain `hackorum.dev`: inbound `swaks` to `receiver@hackorum.dev`, outbound test mail with `dkim=pass header.d=hackorum.dev` and `spf=pass`.
+   Ports 465/587/993 and webmail as in "Mailbox checks" steps 2 and 8, logged in as `receiver@hackorum.dev` (no other mailbox exists yet).
+9. Subscribe `receiver@hackorum.dev` to the lists the Gmail account has ("Mail > Subscribing to the lists").
+   Confirmations land in the maildir.
+   Note the UTC time after the last confirmation, it is `<step 9 time>` in step 13.
+10. Rehearsal.
+    This is the exact command of the night, run once in daylight.
+    Note the duration.
+    The nightly drill only ever took the `from_host` branch of `restore.sh`, the explicit id is a different one.
+    On the box, the id of last night's oldprod snapshot is `<id>`:
+
+        restic snapshots --host oldprod --tag nightly --latest 1
+
+    Locally:
+
+        $ANS playbooks/restore.yml -e snapshot=<id> -e restore_mail=0 -e confirm_restore=hackorum.dev
+        ssh $BOX sudo rm /srv/platform/textfile/restore.prom      # else RestoreDrillStale fires on prod 50h later
+
+    Webmail as in phase 1 step 8, it has its own name and certificate in both variants.
+    The copy runs web and jobs as prod.
+    That is safe: `UserMailer` is only called from controllers, the recurring jobs are local or read-only imports, the orchestrator is held.
+
+    Seeded, locally and on the old box, both print 200:
+
+        curl -s -o /dev/null -w '%{http_code}\n' --resolve hackorum.dev:443:213.239.196.125 https://hackorum.dev/up
+
+    On the old box this is the exact path `Caddyfile.proxy` takes (old box to box, TLS with verification).
+    A TLS error here means the night is unseeded (step 5): go on with the unseeded part below.
+    Check the copy with a hosts entry `213.239.196.125 hackorum.dev umami.hackorum.dev dumps.hackorum.dev`: login, topics, `/admin/imap_sync_states` shows `INBOX` walking from 0, umami, dumps.
+    Take the hosts entry out after the checks.
+
+    Unseeded: in a second local shell `ssh -N -o ExitOnForwardFailure=yes -L 3999:127.0.0.1:3000 $BOX` (straight to puma, as in phase 0 step 1), then locally, both print 200:
+
+        curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Forwarded-Proto: https' -H 'Host: hackorum.dev' http://127.0.0.1:3999/up
+        curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Forwarded-Proto: https' -H 'Host: hackorum.dev' http://127.0.0.1:3999/
+
+    The browser checks (login, topics, `/admin/imap_sync_states`, umami, dumps) are not possible this way.
+    They move to the night, right after the box has its certificates (phase 2 step 12, unseeded).
+
+    Lineage, against the copy (rows created here die with the night's restore), with `T=<lineage_api_token>`.
+    The claim answers 201 with `run_id` (204 = queue empty, nothing to check), the bundle 202 and within a minute 200, the `DELETE` releases the claim.
+    Seeded as below.
+    Unseeded the same 3 requests through the tunnel: `http://127.0.0.1:3999` instead of `https://hackorum.dev`, and `-H 'X-Forwarded-Proto: https' -H 'Host: hackorum.dev'` instead of `--resolve hackorum.dev:443:213.239.196.125`.
+
+        curl -s --resolve hackorum.dev:443:213.239.196.125 -H "Authorization: Bearer $T" -d worker=cutover-check https://hackorum.dev/api/lineage/claims
+        curl -s -o /dev/null -w '%{http_code}\n' --resolve hackorum.dev:443:213.239.196.125 -H "Authorization: Bearer $T" https://hackorum.dev/api/lineage/claims/<run_id>/bundle
+        curl -s -o /dev/null -w '%{http_code}\n' --resolve hackorum.dev:443:213.239.196.125 -H "Authorization: Bearer $T" -X DELETE https://hackorum.dev/api/lineage/claims/<run_id>
+
+11. Locally, a few minutes:
+
+        ssh $BOX "$DCH run --rm -l autoheal=false orchestrator bin/ci-repo-setup"
+
+    Without the label override autoheal kills the one-off mid-fetch (it inherits the heartbeat healthcheck).
+12. Optional: old prod sends its transactional mail through the box.
+    Real registrations then prove prod outbound before the night.
+    `MAIL_FROM` has to be an `@hackorum.dev` address first: `app@` may only send as the domain, anything else gets a 553, and with `deliver_now` that is a 500 on registration and password reset.
+    In the old `.env` comment out the `MAIL_FROM` and `SMTP_*` lines, copy those lines from `/srv/hackorum/compose/.env` on the box (`mail.hackorum.dev:587`, `app@hackorum.dev`), then `docker compose up -d web`.
+    A password reset to yourself right after.
+    Revert is the old lines and `docker compose up -d web`.
+13. Parallel days: for mail received since step 9, the copy has to hold every `message_id` old prod has (it should have more, Gmail drops some).
+    Watch the mail queue and the alerts.
+    Old box:
+
+        docker compose exec -T db psql -U <POSTGRES_USER> -d hackorum -Atc "select message_id from messages where created_at > '<step 9 time>' and message_id is not null order by 1" > /root/old.txt
+
+    On the box:
+
+        $DCH exec -T db psql -U hackorum -d hackorum -Atc "select message_id from messages where created_at > '<step 9 time>' and message_id is not null order by 1" > ~/new.txt
+
+    Locally, has to print nothing:
+
+        scp $OLD:/root/old.txt $CUT/old.txt && scp $BOX:new.txt $CUT/new.txt
+        LC_ALL=C comm -23 <(LC_ALL=C sort $CUT/old.txt) <(LC_ALL=C sort $CUT/new.txt)
+
+### Phase 2: the night
+
+Freeze, on the old box:
+
+1. Comment out the pusher cron (`crontab -e`).
+   Pause the external lineage and classify workers before step 2: from there their result uploads get 503.
+   They go back on after step 14.
+2. Maintenance page for `hackorum.dev` and `www`.
+   From here nobody writes.
+
+       cat Caddyfile.maint > Caddyfile && docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+
+   `curl -sI https://hackorum.dev/up` answers 503.
+   `SiteProbeFailing{site="prod"}` fires from here, expected.
+3. `docker compose stop orchestrator imap_worker`
+   Old prod still runs nothing newer than `TAG`, as in phase 0 step 1.
+   On the old box `git -C /root/hackorum rev-parse HEAD` is `<old sha>`, locally this has to print `ok`:
+
+       git merge-base --is-ancestor <old sha> $TAG && echo ok
+
+4. Wait until Solid Queue has no unfinished job (it runs inside `web`).
+   This has to read `0|0|0`, scheduled rows left are lost, look at them before going on:
+
+       docker compose exec -T db psql -U <POSTGRES_USER> -d hackorum_production_queue -Atc "select (select count(*) from solid_queue_ready_executions), (select count(*) from solid_queue_claimed_executions), (select count(*) from solid_queue_scheduled_executions)"
+
+   Then `docker compose stop web umami`.
+   The freeze marker, note the value, it is `<freeze marker>` in step 8:
+
+       docker compose exec -T db psql -U <POSTGRES_USER> -d hackorum -Atc "select max(updated_at) from users"
+
+    This only moves when a user row is written.
+    If the value is older than today, it cannot tell tonight's dump from last night's, and then the snapshot check of step 7 is the only proof.
+
+5. The final dump, by hand.
+   The id it prints is `<id>` for step 7.
+
+       /root/oldprod-push-dump.sh && (set -a; . /root/oldprod-restic.env; restic snapshots --host oldprod --latest 1)
+
+6. `docker compose stop db`
+   The old data is now frozen and intact, it is the rollback copy.
+
+Load, on the box (through `$ANS` and `ssh $BOX` from local):
+
+7. Restore with the id of step 5.
+   The explicit id matters: the result line prints `latest` otherwise, and `restore_mail=0` keeps the maildir that collected list mail all along.
+   The mailserver keeps running through this.
+   First, on the box, this has to show the id of step 5 with tonight's time:
+
+       restic snapshots --host oldprod --tag nightly --latest 1
+
+   Type `<id>` from that output, not from shell history.
+   Then locally:
+
+       $ANS playbooks/restore.yml -e snapshot=<id> -e restore_mail=0 -e confirm_restore=hackorum.dev
+
+   `rm restore.prom` is not needed tonight, step 13 removes it.
+8. First the freeze marker, on the box, has to print `<freeze marker>` of step 4:
+
+       $DCH exec -T db psql -U hackorum -d hackorum -Atc "select max(updated_at) from users"
+
+   A different value means the wrong snapshot was loaded: no go.
+   Seeded: check through `--resolve` and the hosts entry of phase 1 step 10 (back in for this): newest messages are from the freeze, login works with the old session, `INBOX` walks from 0 and catches up to now.
+
+       curl -s -o /dev/null -w '%{http_code}\n' --resolve hackorum.dev:443:213.239.196.125 https://hackorum.dev/up
+
+   Unseeded: the 2 tunnel curls of phase 1 step 10 (tunnel in a second local shell again) print 200.
+   The browser checks (newest messages, login with the old session, `INBOX` walk, umami, dumps) move to step 12.
+
+9. `bin/ci-repo-setup` again, same command as phase 1 step 11.
+   The old orchestrator is stopped, the fork is final.
+
+       ssh $BOX "$DCH run --rm -l autoheal=false orchestrator bin/ci-repo-setup"
+
+10. Dry run of the orchestrator.
+    It proves the DB, the GitHub token, the deploy key and the planner against the restored rows, and pushes nothing.
+    The real orchestrator stays held: its first cycle ingests results and deletes their refs on the fork, the old DB would never see them.
+
+        ssh $BOX "$DCH run --rm -l autoheal=false orchestrator bin/orchestrator --once --dry-run"
+
+    A good run exits 0 and prints one summary line `[<time>] in_flight=... refs_stale=false fetch_failed=false mirror_error= error= ingested=...`.
+    A dead deploy key or an unreachable fork only warns (`result refs stale (...), no ingest this cycle`) and also exits 0.
+    The line must not contain `refs_stale=true` or `fetch_failed=true`.
+    On a restored DB the dry run skips the master fetch, so `fetch_failed` stays false: `refs_stale=false` is the one that proves the deploy key.
+
+Go or no go here, before the first of steps 11 and 12.
+No go: Rollback below.
+Then, seeded: step 11, then step 12.
+Unseeded: step 12, then step 11.
+
+11. Unseeded this runs after step 12, once its checks passed.
+    Hosts entry out.
+    Old box: maintenance page out, reverse proxy to the box for `hackorum.dev`, `www`, `umami`, `dumps`.
+
+        cat Caddyfile.proxy > Caddyfile && docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+
+    `curl -sI https://hackorum.dev/up` from outside answers 200, through the old box to the new one (old `web` is stopped).
+12. DNS A records of `hackorum.dev`, `www`, `umami`, `dumps` to `213.239.196.125`.
+    Once `dig +short www.hackorum.dev @1.1.1.1` and `dig +short hackorum.dev @1.1.1.1` print `213.239.196.125`, restart Caddy so it orders right away instead of waiting out its backoff.
+    This covers `www`.
+
+        ssh $BOX "$DCP restart caddy"
+        ssh $BOX "$DCP logs --since 5m caddy" | grep -i 'www.hackorum.dev'   # certificate obtained
+        curl -sI https://www.hackorum.dev/                                  # 301/308 to https://hackorum.dev/
+
+    Unseeded this runs before step 11, old Caddy still shows the maintenance page.
+    It costs: clients whose DNS already points at the box see TLS errors for about a minute, everybody else sees the maintenance page a few minutes longer.
+    The same DNS change and the same 3 commands, the restart also orders `hackorum.dev`, `umami.` and `dumps.`.
+    Unseeded, a local resolver may still give the old IP for `www`, which answers with the maintenance 503.
+    The `www` check then is `curl -sI --resolve www.hackorum.dev:443:213.239.196.125 https://www.hackorum.dev/` (301/308 to `https://hackorum.dev/`).
+    Then locally, until the first prints 200 and the other 2 any code but `000` (`000` = no certificate yet, curl verifies it):
+
+        curl -s -o /dev/null -w '%{http_code}\n' --resolve hackorum.dev:443:213.239.196.125 https://hackorum.dev/up
+        for h in umami dumps; do curl -s -o /dev/null -w "$h %{http_code}\n" --resolve $h.hackorum.dev:443:213.239.196.125 https://$h.hackorum.dev/; done
+
+    Then the browser checks skipped in phase 1 step 10 and step 8, with the hosts entry of phase 1 step 10 (DNS caches may still point at the old box): newest messages are from the freeze, login works with the old session, topics, `/admin/imap_sync_states` shows `INBOX` walking from 0, umami, dumps.
+    If the certificate never arrives, the rollback is still loss-free, no client could reach the box: DNS back to `65.108.150.19`, then the rollback block.
+    From the first moment the box answers with a valid certificate, public clients write to it: a failing browser check after that is fix forward, not rollback.
+    Then step 11.
+
+13. Release the holds.
+    In `inventory/group_vars/prod/vars.yml` the two lines become, without the cutover comments:
+
+        orchestrator_hold: false
+        backup_enabled: true
+
+    Commit `Prod: holds off`, push, then:
+
+        $ANS playbooks/site.yml -e image_tag=$TAG
+
+    Released with a commit and not with `-e`: the next run without the flag would hold the orchestrator and stop the backups again.
+    Checks: `$DCH ps orchestrator` healthy after its 5 min start period, `/ci` shows no "not running" banner, `systemctl list-timers | grep hackorum` lists 4 timers, none of them restore.
+14. Smoke test from outside with no overrides.
+    A password reset mail to yourself: DKIM and SPF pass.
+15. The first `hackorum.dev` snapshot (returns when the backup is done):
+
+        ssh $BOX sudo systemctl start hackorum-backup.service
+
+    On the box, `restic snapshots --host hackorum.dev` lists it.
+    Old public monthly dumps to `/srv/bulk/hackorum/dumps/public/` (volume name: `docker volume ls | grep pgdumps` on the old box):
+
+        ssh $OLD 'docker run --rm -v deploy_pgdumps:/d:ro alpine tar cf - -C /d public' | ssh $BOX 'sudo tar xf - -C /srv/bulk/hackorum/dumps'
+
+16. Old box end state: only Caddy and autoheal run (`docker compose ps`).
+    No `docker compose up -d` there any more.
+    After step 13 succeeded, remove the old orchestrator container and move the deploy key it mounts out of place, so an accidental start cannot push.
+    The container holds its own copy of the key, a new container finds no key file and cannot push:
+
+        docker compose rm -f orchestrator
+        K=$(sed -n 's/^HACKORUM_SSH_KEY=//p' .env) && mv "$K" "$K.off"
+
+    An accidental `up -d` afterwards creates an empty directory at `$K` (bind mount of a missing path).
+    Remove that directory before putting the key back.
+    The phase 4 snapshot keeps it as `$K.off`.
+
+#### Rollback
+
+Before the first of steps 11 and 12 (seeded 11, unseeded 12), on the old box:
+
+    docker compose up -d db web umami imap_worker orchestrator
+    cat Caddyfile.orig > Caddyfile && docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile
+
+Then the pusher cron back in (`crontab -e`), and the external lineage and classify workers back on.
+Hosts entry out, then `curl -sI https://hackorum.dev/up` answers 200 from the old box.
+Locally, the restore metric off the box, else `RestoreDrillStale` fires 50h later:
+
+    ssh $BOX sudo rm /srv/platform/textfile/restore.prom
+
+Nothing else on the new box needs undoing: its orchestrator never ran and it took no backup.
+Nothing is lost.
+Mail stays on the new box, the Gmail worker catches up on its own.
+
+After the first of steps 11 and 12 the new box takes writes and we fix forward.
+The old box only has the state of the freeze, going back to it means giving up everything written since.
+
+### Phase 3: verification days
+
+3 to 7 days.
+`restic` and `$DCH` run on the box.
+Phase 4 starts when all of this holds:
+
+- [ ] at least 3 nightly snapshots of host `hackorum.dev`: `restic snapshots --host hackorum.dev --tag nightly`
+- [ ] hourly mail snapshots: `restic snapshots --tag mail-hourly --latest 1`
+- [ ] one `restic check`
+- [ ] the two `forget --dry-run` checks ("Backups > What runs when")
+- [ ] ingestion without gaps: `ImapWorkerIdle` quiet, a day's count spot-checked against the Gmail label
+- [ ] orchestrator pushes branches and ingests results
+- [ ] transactional mail arrives with DKIM pass, no deferred queue building up
+- [ ] old Caddy's access log shows no real traffic any more: on the old box `docker compose logs --since 24h caddy | grep -c '"status"'`
+- [ ] no alert that we cannot explain
+
+In these days grant the real mailboxes in `/admin/mailboxes` and run "Mailbox checks" on prod.
+The system part (`receiver@`, `app@`, `postmaster@`, `dmarc@`) came from ansible in phase 1.
+Granting earlier makes no sense: the new mailserver only knows mailboxes of the DB it runs on.
+
+### Phase 4: the old box becomes staging
+
+1. Hetzner Cloud snapshot of the CX43.
+   It holds the old pgdata, the volumes, `.env`, keys.
+   Copy `deploy/.env`, `mail.env`, the Caddyfile and the crontab somewhere safe on top:
+
+       mkdir -m 700 $CUT/oldprod
+       scp $OLD:/root/hackorum/deploy/.env $OLD:/root/hackorum/deploy/mail.env $OLD:/root/hackorum/deploy/Caddyfile $OLD:/root/hackorum/deploy/Caddyfile.orig $CUT/oldprod/
+       ssh $OLD crontab -l > $CUT/oldprod/crontab
+
+   The snapshot has user data: delete it after about 30 days, together with the `oldprod` restic snapshots.
+2. Old box: `docker compose stop caddy`.
+   Unsubscribe the Gmail account from the lists.
+3. Cloud console: rebuild with Debian 13, firewall (22, 80, 443 tcp, 443 udp, 25, 465, 587, 993), rDNS `mail.staging.hackorum.dev`, blacklist check of the IP.
+   A Cloud host differs from "Fresh host": no installimage, no HDD (no `bulk_device`), and the Cloud firewall is stateful, the port list is all it needs.
+   Locally `ssh-keygen -R 65.108.150.19`: the rebuild has a new host key.
+4. Repo: in `inventory/staging.yml` `ansible_host: 65.108.150.19` (sizing is already right).
+   Staging vars: `backup_source_host: hackorum.dev`.
+   `other_host_enabled: true` in the vars of both envs.
+   Staging vault: the read-only restic sub-account ("Backups > Read-only access (staging)").
+   Commit, push.
+5. DNS: the six staging A records (`staging.`, `mail.staging.`, `webmail.staging.`, `grafana.staging.`, `metrics.staging.`, `mailpit.staging.hackorum.dev`) to `65.108.150.19`, before any playbook.
+6. Locally:
+
+       ansible-playbook -i inventory/staging.yml playbooks/bootstrap.yml -u root
+       ansible-playbook -i inventory/staging.yml playbooks/platform.yml
+       ansible-playbook -i inventory/staging.yml playbooks/site.yml
+
+   New `staging._domainkey.staging.hackorum.dev` TXT ("Mail > DKIM key", selector `staging`), then:
+
+       ansible-playbook -i inventory/staging.yml playbooks/restore.yml -e from_host=hackorum.dev
+
+   "First app-layer run (staging)" has the checks of a first run (silence of "Fresh host" step 11 included).
+7. Prod, so the cross-host scrape starts (both Prometheus see the other host):
+
+       $ANS playbooks/platform.yml
+
+   Then expire the staging silence of phase 1 step 6, on the box (`silence query` prints `<silence id>`):
+
+       $DCP exec -T alertmanager amtool --alertmanager.url=http://localhost:9093 silence query
+       $DCP exec -T alertmanager amtool --alertmanager.url=http://localhost:9093 silence expire <silence id>
+
+8. Resubscribe `receiver@staging.hackorum.dev` ("Mail > Subscribing to the lists").
+   Staging mail checks ("Mail > Checks"): an allowlisted delivery with DKIM pass also proves outbound 25 from the Cloud host.
+9. GitHub `staging` environment: new `SSH_KNOWN_HOSTS` (`ssh-keyscan 65.108.150.19`).
+   One wipe drill by hand (Actions > Staging wipe drill > Run workflow), then:
+
+       gh variable set STAGING_AUTO_DEPLOY --body true
+       gh variable set STAGING_WIPE_DRILL --body true
+
+   healthchecks.io: unpause the staging checks.
+10. Disk after the first restore (`df -h /`): 160 GB, no HDD, and a restore holds two dumps plus the DB for a moment.
+    Above 75% a Cloud Volume as `bulk_device` fixes it.
+11. Cleanup, in this order:
+    - `compose.dev.yml` mounts `infra/ansible/roles/hackorum/files/pg-init/01_pg_stat_statements.sql` instead of the `deploy/` copy (the dev setup boots with it)
+    - `git rm -r deploy .github/workflows/prod-boot.yml infra/scripts/oldprod-push-dump.sh`
+    - delete this README section and "Backups > Old prod pusher"
+    - Mailgun: delete the domain, SPF to `v=spf1 mx -all`, DMARC `rua` only `dmarc@hackorum.dev`, its DNS records out
+    - TTLs back to 1800
