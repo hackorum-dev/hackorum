@@ -1,5 +1,5 @@
 class CommitTopic < ApplicationRecord
-  SOURCES = %w[trailer llm].freeze
+  SOURCES = %w[trailer llm triage].freeze
 
   belongs_to :commit
   belongs_to :topic
@@ -8,4 +8,5 @@ class CommitTopic < ApplicationRecord
 
   scope :trailer, -> { where(source: "trailer") }
   scope :llm, -> { where(source: "llm") }
+  scope :triage, -> { where(source: "triage") }
 end

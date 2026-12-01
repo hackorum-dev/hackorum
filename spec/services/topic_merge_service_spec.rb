@@ -24,6 +24,35 @@ RSpec.describe TopicMergeService do
       expect(target_topic.reload.mailing_lists).to include(list)
     end
 
+    describe "triage" do
+      before { Triage::Setup.call! }
+
+      def triage_notes(topic)
+        Note.where(topic_id: topic.id, author_id: Triage.bot_user_id)
+      end
+
+      it "gives a target without triage the source's run and note" do
+        run = create(:triage_run, topic: source_topic)
+        Triage::BotNote.new(source_topic).write!(tags: %w[reproduced], text: "x")
+
+        service.call
+
+        expect(triage_notes(target_topic).count).to eq(1)
+        expect(TriageRun.current(target_topic.id)).to eq(run)
+      end
+
+      it "leaves no triage note on a held target" do
+        create(:triage_run, topic: target_topic, held: "security")
+        create(:triage_hold, topic: target_topic)
+        create(:triage_run, topic: source_topic)
+        Triage::BotNote.new(source_topic).write!(tags: %w[reproduced], text: "x")
+
+        service.call
+
+        expect(triage_notes(target_topic).count).to eq(0)
+      end
+    end
+
     describe "hidden_by_default" do
       def post_to(topic, list)
         MessageMailingList.create!(message: topic.messages.first, mailing_list: list)
@@ -230,6 +259,19 @@ RSpec.describe TopicMergeService do
         links = CommitTopic.where(commit: commit)
         expect(links.pluck(:topic_id, :source, :external_message_id)).to eq([ [ target_topic.id, "trailer", "src@x" ] ])
         expect(target_topic.reload.commit_count).to eq(1)
+      end
+
+      it "prefers a triage link over an llm one, and a trailer link over a triage one" do
+        create(:commit_topic, commit: commit, topic: source_topic, source: "triage", confidence: 1.0)
+        create(:commit_topic, commit: commit, topic: target_topic, source: "llm", confidence: 0.7)
+        other = create(:commit)
+        create(:commit_topic, commit: other, topic: source_topic, source: "triage", confidence: 1.0)
+        create(:commit_topic, commit: other, topic: target_topic, source: "trailer", external_message_id: "t@x", confidence: nil)
+
+        service.call
+
+        expect(CommitTopic.where(commit: commit).pluck(:topic_id, :source, :confidence)).to eq([ [ target_topic.id, "triage", 1.0 ] ])
+        expect(CommitTopic.where(commit: other).pluck(:topic_id, :source, :external_message_id)).to eq([ [ target_topic.id, "trailer", "t@x" ] ])
       end
 
       it "leaves no topic links pointing at the source" do

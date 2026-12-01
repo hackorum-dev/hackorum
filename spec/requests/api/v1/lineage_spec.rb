@@ -327,6 +327,21 @@ RSpec.describe "API v1 lineage", type: :request do
       expect(data.last["verdict"]).to be_nil
     end
 
+    it "reports triage links, with trailer first and triage before llm" do
+      sha_d = "d" * 40
+      sha_e = "e" * 40
+      commit(sha_a, source: "triage")
+      commit(sha_b, source: "llm", at: start - 1.day)
+      commit(sha_c, source: "triage", at: start - 1.day + 1.hour, cherry_picked_from_sha: sha_b, branches: [ "REL_18_STABLE" ])
+      commit(sha_d, source: "triage", at: start - 2.days)
+      commit(sha_e, source: "trailer", at: start - 2.days + 1.hour, cherry_picked_from_sha: sha_d, branches: [ "REL_18_STABLE" ])
+
+      get "/api/v1/topics/#{topic.id}/commits", headers: reader_headers
+
+      expect(data.map { |row| row.values_at("sha", "link_source") })
+        .to eq([ [ sha_a, "triage" ], [ sha_b, "triage" ], [ sha_d, "trailer" ] ])
+    end
+
     it "gives no verdict that says the commit is not of this thread, or an undecided one that no trailer backs" do
       commit(sha_a, subject: "Linked by trailer")
       elsewhere = commit(sha_b, at: start + 1.day, subject: "Linked, judged to be of another thread")

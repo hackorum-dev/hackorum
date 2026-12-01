@@ -21,6 +21,17 @@ RSpec.describe "Thread sidebar commits", type: :request do
     expect(response.body).to include("Alvaro Herrera")
   end
 
+  it "shows a commit linked by triage" do
+    topic = create(:topic, :with_messages)
+    commit = create(:commit, subject: "Fix found by bisect")
+    create(:commit_topic, commit: commit, topic: topic, source: "triage", confidence: 1.0)
+    topic.update_columns(commit_count: 1)
+
+    get topic_path(topic)
+
+    expect(response.body).to include("Fix found by bisect")
+  end
+
   it "shows credits and links resolved people" do
     person = create(:person)
     create(:alias, name: "Tom Lane", email: "tgl@sss.pgh.pa.us", person: person)

@@ -4012,11 +4012,13 @@ components:
       properties:
         link_source:
           type: string
-          enum: [trailer, llm]
+          enum: [trailer, triage, llm]
           description: |
             How the entry is linked to the thread. `trailer`: a commit of
-            the entry names the thread in a `Discussion:` trailer. `llm`: a
-            language model linked it, which can be wrong.
+            the entry names the thread in a `Discussion:` trailer. `triage`:
+            bug triage proved it with a regression test that fails before the
+            commit and passes at it. `llm`: a language model linked it, which
+            can be wrong.
         verdict:
           oneOf:
             - $ref: "#/components/schemas/CommitVerdict"

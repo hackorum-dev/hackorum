@@ -8,6 +8,7 @@ module Api
       REVIEW_KEYS = %w[reviewer coverage source note].freeze
       NO_COVERAGE = "none".freeze
       TRAILER = "trailer".freeze
+      TRIAGE = "triage".freeze
       LLM = "llm".freeze
 
       # the verdicts a thread shows, as Lineage::ThreadPresenter#shown_on_thread? has it
@@ -22,7 +23,7 @@ module Api
 
       def link_source(group)
         sources = group[:commit_ids].map { |id| commits_by_id.fetch(id).link_source }
-        sources.include?(TRAILER) ? TRAILER : LLM
+        [ TRAILER, TRIAGE ].find { |source| sources.include?(source) } || LLM
       end
 
       def verdict(group)

@@ -68,6 +68,12 @@ RSpec.describe Lineage::ResultIngestor do
     expect(rows.first.confidence).to be_nil
   end
 
+  it "leaves triage links alone" do
+    create(:commit_topic, commit: commit, topic: topic, source: "triage", confidence: 1.0)
+    ingest(answer(verdict: "as_is", confidence: 0.9))
+    expect(CommitTopic.where(commit_id: commit.id, topic_id: topic.id).pluck(:source, :confidence)).to eq([ [ "triage", 1.0 ] ])
+  end
+
   it "replaces rows when re-ingesting the same run" do
     2.times { ingest(answer) }
     expect(run.lineages.count).to eq(2)

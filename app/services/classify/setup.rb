@@ -36,27 +36,10 @@ module Classify
 
     private
 
-    # never adopt a real account; the name may be held only by the system or the bot
     def bot!
-      user = User.where("lower(username) = ?", BOT_USERNAME).first
-      if user && (user.username != BOT_USERNAME || user.person_id || user.password_digest || user.identities.exists?)
-        raise Error, "user #{user.id} (#{user.username}) holds #{BOT_USERNAME} and looks like a real account; " \
-                     "rename it before running setup"
-      end
-
-      reservation = NameReservation.find_by(name: BOT_USERNAME)
-      system = reservation && reservation.owner_type == "System" && reservation.owner_id.zero?
-      ours = reservation && user && reservation.owner_type == "User" && reservation.owner_id == user.id
-      if reservation && !system && !ours
-        raise Error, "#{BOT_USERNAME} is reserved by #{reservation.owner_type} #{reservation.owner_id}; free it before running setup"
-      end
-
-      User.transaction do
-        reservation.destroy! if system
-        user ||= User.create!(username: BOT_USERNAME, verified_at: Time.current)
-        NameReservation.reserve!(name: BOT_USERNAME, owner: user)
-        user
-      end
+      BotAccount.ensure!(BOT_USERNAME)
+    rescue BotAccount::Error => e
+      raise Error, e.message
     end
   end
 end

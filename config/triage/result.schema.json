@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "repro", "test", "fix", "introduced_by", "affected_versions", "impact", "hardening", "regression", "security", "related", "same_as", "findings", "summary"],
+  "$defs": {
+    "sha": { "type": "string", "pattern": "^[0-9a-fA-F]{7,40}$" }
+  },
+  "properties": {
+    "verdict": { "type": "string", "enum": ["confirmed_bug", "already_fixed", "likely_not_a_bug", "needs_info", "multi_report"] },
+    "repro": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["status", "how", "reason", "reporter_versions"],
+      "properties": {
+        "status": { "type": "string", "enum": ["reproduced", "not_reproduced", "unclear", "not_possible"] },
+        "how": { "type": "string", "maxLength": 4000 },
+        "reason": { "type": "string", "maxLength": 4000 },
+        "reporter_versions": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 40 } }
+      }
+    },
+    "test": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["reused_from"],
+      "properties": {
+        "reused_from": { "type": ["integer", "null"] }
+      }
+    },
+    "fix": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "commits", "evidence"],
+      "properties": {
+        "status": { "type": "string", "enum": ["found", "unsure", "none_found"] },
+        "commits": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sha", "version"],
+            "properties": {
+              "sha": { "$ref": "#/$defs/sha" },
+              "version": { "type": "string", "maxLength": 40 }
+            }
+          }
+        },
+        "evidence": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "introduced_by": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["sha", "version", "evidence"],
+      "properties": {
+        "sha": { "$ref": "#/$defs/sha" },
+        "version": { "type": "string", "maxLength": 40 },
+        "evidence": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "affected_versions": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 40 } },
+    "impact": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["effect", "reach", "level", "production_effect", "rationale"],
+      "properties": {
+        "effect": { "type": "string", "enum": ["corruption", "wrong_results", "crash", "error", "cosmetic"] },
+        "reach": { "type": "string", "enum": ["ordinary", "specific", "contrived"] },
+        "level": { "type": "string", "enum": ["high", "medium", "low"] },
+        "production_effect": { "type": "string", "maxLength": 4000 },
+        "rationale": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "hardening": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["is", "reason"],
+      "properties": {
+        "is": { "type": "boolean" },
+        "reason": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "regression": { "type": "boolean" },
+    "security": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["is_security", "attacker", "lacks", "gains", "reason"],
+      "properties": {
+        "is_security": { "type": "boolean" },
+        "attacker": { "type": "string", "maxLength": 4000 },
+        "lacks": { "type": "string", "maxLength": 4000 },
+        "gains": { "type": "string", "maxLength": 4000 },
+        "reason": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "related": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["topic_id", "relation", "evidence"],
+        "properties": {
+          "topic_id": { "type": "integer" },
+          "relation": { "type": "string", "enum": ["duplicate", "has_fix", "discussion", "same_area"] },
+          "evidence": { "type": "string", "maxLength": 4000 }
+        }
+      }
+    },
+    "same_as": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["topic_id", "evidence", "reason"],
+        "properties": {
+          "topic_id": { "type": "integer" },
+          "evidence": { "type": "string", "enum": ["same_test", "judged"] },
+          "reason": { "type": "string", "maxLength": 4000 }
+        }
+      }
+    },
+    "findings": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 500 } },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 4000 }
+  }
+}

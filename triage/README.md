@@ -87,6 +87,34 @@ is not configured yet. A change to the recipe or to `versions.toml` (such as
 `llvm = false`) reaches an existing build only after `build/<ver>/<flavor>`
 is removed by hand before the refresh.
 
+## Server side
+
+After migrating, run `rake triage:setup` once. It creates the bot user and
+the 15 triage tags. Without it the claim endpoint answers 503.
+
+The processor API is under `/api/triage`. It takes the token of
+`LINEAGE_API_TOKEN`.
+
+Publishing is off until `TRIAGE_PUBLISH=1` is set for the web process.
+Before that every run is held as `dry`: nothing is posted. Later,
+`rake triage:release_dry` publishes all of them, `rake triage:release_run[id]`
+one of them.
+
+Bundles are written under `TRIAGE_BUNDLES_ROOT` (default `tmp/triage_bundles`).
+The web process must be able to write there.
+
+Admin tasks:
+
+- `triage:requeue[topic_id]`: queue another run for a thread.
+- `triage:release[topic_id]`: decide a security hold as released and publish the current run.
+- `triage:clear[topic_id]`: clear a security hold, the thread is not held again by the agent.
+- `triage:release_dry`: publish all dry runs.
+- `triage:release_run[run_id]`: publish one dry run.
+- `triage:unlink[a,b]`: delete the same-bug link of two threads.
+- `triage:requeue_failed[topic_id]`: delete failed and timed out runs, so the queue offers the threads again. Without an id, all of them.
+
+`release`, `clear`, `release_dry` and `release_run` need `ADMIN=<admin username>`.
+
 ## Tests
 
 Python unit suite:

@@ -1023,7 +1023,7 @@ class TopicsController < ApplicationController
   end
 
   def load_commit_summary
-    commits = Commit.for_topic(@topic.id, sources: %w[trailer llm]).to_a
+    commits = Commit.for_topic(@topic.id, sources: CommitTopic::SOURCES).to_a
     @commit_summary = Topics::CommitSummary.new(commits, credit_sources: commit_credit_sources)
   end
 

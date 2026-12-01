@@ -97,6 +97,17 @@ Rails.application.routes.draw do
     get "queue", to: "queue#show"
   end
 
+  scope path: "api/triage", module: "triage_api", as: "api_triage", defaults: { format: :json } do
+    resources :claims, only: [ :create, :destroy ] do
+      member do
+        get :bundle
+        post :result
+        post :heartbeat
+      end
+    end
+    get "queue", to: "queue#show"
+  end
+
   namespace :api, defaults: { format: :json } do
     namespace :v1, format: false do
       get "me", to: "me#show"

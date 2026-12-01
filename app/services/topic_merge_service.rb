@@ -4,6 +4,7 @@ class TopicMergeService
   class Error < StandardError; end
 
   Result = Struct.new(:success?, :topic_merge, :error, keyword_init: true)
+  COMMIT_LINK_RANK = { "trailer" => 3, "triage" => 2, "llm" => 1 }.freeze
 
   def initialize(source_topic:, target_topic:, merged_by:, merge_reason: nil, automatic: false)
     @source_topic = source_topic
@@ -21,6 +22,7 @@ class TopicMergeService
       record_message_moves!(topic_merge)
       move_messages!
       source_bot_note_ids = Classify::TopicMerge.bot_note_ids(source_topic)
+      source_triage_note_ids = Triage::TopicMerge.bot_note_ids(source_topic)
       move_notes!
       merge_stars!
       merge_ignores!
@@ -30,6 +32,7 @@ class TopicMergeService
       move_drafts!
       move_commit_links!
       Classify::TopicMerge.call(source: source_topic, target: target_topic, source_bot_note_ids:)
+      Triage::TopicMerge.call(source: source_topic, target: target_topic, source_bot_note_ids: source_triage_note_ids)
       move_patch_branches!
       move_lineage!
       copy_mailing_lists!
@@ -170,7 +173,7 @@ class TopicMergeService
         next
       end
 
-      if link.source == "trailer" && kept.source != "trailer"
+      if COMMIT_LINK_RANK.fetch(link.source, 0) > COMMIT_LINK_RANK.fetch(kept.source, 0)
         kept.update_columns(source: link.source, external_message_id: link.external_message_id,
                             confidence: link.confidence)
       end

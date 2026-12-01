@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_11_29_140000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_01_100100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -1284,6 +1284,124 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_29_140000) do
     t.index ["title_tsv"], name: "index_topics_on_title_tsv", using: :gin
   end
 
+  create_table "triage_checks", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.bigint "triage_run_id", null: false
+    t.string "version", null: false
+    t.string "flavor", null: false
+    t.string "sha"
+    t.string "outcome", null: false
+    t.jsonb "signature"
+    t.string "source", default: "run", null: false
+    t.boolean "custom", default: false, null: false
+    t.boolean "at_commit", default: false, null: false
+    t.datetime "checked_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["topic_id", "version", "flavor", "checked_at"], name: "idx_on_topic_id_version_flavor_checked_at_81eadf4959"
+    t.index ["triage_run_id"], name: "index_triage_checks_on_triage_run_id"
+  end
+
+  create_table "triage_commits", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.bigint "triage_run_id", null: false
+    t.string "role", null: false
+    t.string "sha", null: false
+    t.string "version"
+    t.string "found_by", null: false
+    t.bigint "commit_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["commit_id"], name: "index_triage_commits_on_commit_id"
+    t.index ["sha"], name: "index_triage_commits_on_sha"
+    t.index ["topic_id", "role"], name: "index_triage_commits_on_topic_id_and_role"
+    t.index ["triage_run_id"], name: "index_triage_commits_on_triage_run_id"
+  end
+
+  create_table "triage_files", force: :cascade do |t|
+    t.bigint "triage_run_id", null: false
+    t.string "name", null: false
+    t.string "kind", null: false
+    t.binary "body", null: false
+    t.integer "byte_size", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["triage_run_id", "name"], name: "index_triage_files_on_triage_run_id_and_name", unique: true
+  end
+
+  create_table "triage_holds", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.string "reason", default: "security", null: false
+    t.bigint "triage_run_id"
+    t.string "decision"
+    t.datetime "decided_at"
+    t.bigint "decided_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["topic_id", "decision"], name: "index_triage_holds_on_topic_id_and_decision"
+    t.index ["topic_id"], name: "index_triage_holds_active_on_topic_id", unique: true, where: "(decided_at IS NULL)"
+  end
+
+  create_table "triage_links", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.bigint "other_topic_id", null: false
+    t.string "evidence", null: false
+    t.string "source", null: false
+    t.bigint "triage_run_id"
+    t.jsonb "details", default: {}, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["other_topic_id"], name: "index_triage_links_on_other_topic_id"
+    t.index ["topic_id", "other_topic_id"], name: "index_triage_links_on_topic_id_and_other_topic_id", unique: true
+    t.check_constraint "topic_id < other_topic_id", name: "triage_links_ordered"
+  end
+
+  create_table "triage_requests", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.bigint "requested_by_id"
+    t.bigint "triage_run_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["topic_id"], name: "index_triage_requests_open_on_topic_id", unique: true, where: "(triage_run_id IS NULL)"
+  end
+
+  create_table "triage_runs", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.string "status", null: false
+    t.string "phase"
+    t.string "worker"
+    t.datetime "claimed_at"
+    t.datetime "started_at"
+    t.datetime "finished_at"
+    t.float "duration_s"
+    t.integer "message_count"
+    t.bigint "through_message_id"
+    t.string "model"
+    t.string "effort"
+    t.string "prompt_version"
+    t.integer "input_tokens"
+    t.integer "cached_input_tokens"
+    t.integer "output_tokens"
+    t.jsonb "result"
+    t.text "error"
+    t.string "failure_kind"
+    t.string "held"
+    t.datetime "released_at"
+    t.bigint "released_by_id"
+    t.string "verdict"
+    t.string "repro_status"
+    t.string "impact"
+    t.boolean "hardening"
+    t.boolean "regression"
+    t.boolean "has_test"
+    t.bigint "test_topic_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["held"], name: "index_triage_runs_on_held", where: "(held IS NOT NULL)"
+    t.index ["status", "claimed_at"], name: "index_triage_runs_on_status_and_claimed_at"
+    t.index ["topic_id", "created_at"], name: "index_triage_runs_on_topic_id_and_created_at"
+  end
+
   create_table "user_features", force: :cascade do |t|
     t.bigint "user_id", null: false
     t.string "feature", null: false
@@ -1451,6 +1569,22 @@ ActiveRecord::Schema[8.0].define(version: 2026_11_29_140000) do
   add_foreign_key "topics", "people", column: "creator_person_id"
   add_foreign_key "topics", "people", column: "last_sender_person_id"
   add_foreign_key "topics", "topics", column: "merged_into_topic_id"
+  add_foreign_key "triage_checks", "topics"
+  add_foreign_key "triage_checks", "triage_runs", on_delete: :cascade
+  add_foreign_key "triage_commits", "commits", on_delete: :nullify
+  add_foreign_key "triage_commits", "topics"
+  add_foreign_key "triage_commits", "triage_runs", on_delete: :cascade
+  add_foreign_key "triage_files", "triage_runs", on_delete: :cascade
+  add_foreign_key "triage_holds", "topics"
+  add_foreign_key "triage_holds", "users", column: "decided_by_id", on_delete: :nullify
+  add_foreign_key "triage_links", "topics"
+  add_foreign_key "triage_links", "topics", column: "other_topic_id"
+  add_foreign_key "triage_requests", "topics"
+  add_foreign_key "triage_requests", "triage_runs", on_delete: :nullify
+  add_foreign_key "triage_requests", "users", column: "requested_by_id", on_delete: :nullify
+  add_foreign_key "triage_runs", "topics"
+  add_foreign_key "triage_runs", "topics", column: "test_topic_id", on_delete: :nullify
+  add_foreign_key "triage_runs", "users", column: "released_by_id", on_delete: :nullify
   add_foreign_key "user_features", "users"
   add_foreign_key "user_tokens", "users"
   add_foreign_key "users", "people"

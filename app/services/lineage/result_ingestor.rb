@@ -367,7 +367,7 @@ module Lineage
       backports = backport_ids(judged)
       judged.each do |v|
         commit_id = known[v["sha"]].id
-        next if CommitTopic.trailer.exists?(commit_id: commit_id, topic_id: @run.topic_id)
+        next if CommitTopic.where(source: %w[trailer triage], commit_id: commit_id, topic_id: @run.topic_id).exists?
 
         qualifies = CommitVerdict::COMMITTED.include?(v["verdict"]) && v["confidence"].to_f >= @threshold
         if qualifies
