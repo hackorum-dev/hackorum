@@ -240,7 +240,7 @@ tasks:
   lineage-processor:
     desc: 'Run the lineage processor on the host against a hackorum server (LINEAGE_SERVER and LINEAGE_API_TOKEN from .env.lineage, codex via mise shim, postgres checkout at ./postgres). Flags after --, e.g. task lineage-processor -- --phase trailer --limit 5, or -- --stats.'
     interactive: true
-    dotenv: ['.env.lineage']
+    dotenv: ['.env.lineage', '.env.triage']
     preconditions:
       - sh: '[ -n "$LINEAGE_SERVER" ]'
         msg: 'LINEAGE_SERVER is not set - put it in .env.lineage (see .env.lineage.example)'
@@ -282,6 +282,53 @@ tasks:
         msg: 'TRIAGE_ROOT is not set - put it in .env.triage (see .env.triage.example)'
     cmds:
       - 'mise exec -- ruby script/triage_box.rb matrix {{.CLI_ARGS}}'
+
+  triage-login:
+    desc: 'Log agy in inside the triage container (state in <root>/agy-home)'
+    dotenv: ['.env.triage']
+    preconditions:
+      - sh: '[ -n "$TRIAGE_ROOT" ]'
+        msg: 'TRIAGE_ROOT is not set - put it in .env.triage (see .env.triage.example)'
+    interactive: true
+    cmds:
+      - 'mise exec -- ruby script/triage_box.rb login'
+
+  triage-quota:
+    desc: 'Show the agy usage limits and what the processor would do'
+    dotenv: ['.env.triage']
+    preconditions:
+      - sh: '[ -n "$TRIAGE_ROOT" ]'
+        msg: 'TRIAGE_ROOT is not set - put it in .env.triage (see .env.triage.example)'
+    cmds:
+      - 'mise exec -- ruby script/triage_box.rb quota'
+
+  triage-nettest:
+    desc: 'Check that the agent container reaches only the allowed hosts'
+    dotenv: ['.env.triage']
+    preconditions:
+      - sh: '[ -n "$TRIAGE_ROOT" ]'
+        msg: 'TRIAGE_ROOT is not set - put it in .env.triage (see .env.triage.example)'
+    cmds:
+      - 'mise exec -- ruby script/triage_box.rb nettest'
+
+  triage-sandboxtest:
+    desc: "Check that agy's sandbox hides the login and the network from the agent's commands (one small model call)"
+    dotenv: ['.env.triage']
+    preconditions:
+      - sh: '[ -n "$TRIAGE_ROOT" ]'
+        msg: 'TRIAGE_ROOT is not set - put it in .env.triage (see .env.triage.example)'
+    cmds:
+      - 'mise exec -- ruby script/triage_box.rb sandboxtest'
+
+  triage-one:
+    desc: 'Run one thread through the triage pipeline, no upload: task triage-one -- --topic ID [--effort medium]'
+    dotenv: ['.env.triage']
+    preconditions:
+      - sh: '[ -n "$TRIAGE_ROOT" ]'
+        msg: 'TRIAGE_ROOT is not set - put it in .env.triage (see .env.triage.example)'
+    interactive: true
+    cmds:
+      - 'mise exec -- ruby script/triage_one.rb {{.CLI_ARGS}}'
 
   psql:
     desc: Open psql against the dev DB

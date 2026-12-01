@@ -51,3 +51,4 @@ CLAUDE.md
 infra/ansible/.vault_pass
 rendered/
 triage/**/__pycache__/
+/triage/agy

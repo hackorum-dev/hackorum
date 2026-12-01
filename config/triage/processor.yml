@@ -1,0 +1,64 @@
+model_prefix: claude-opus-5-5
+effort: high
+turn_timeout_s: 3600
+retry_turns: 1
+retry_timeout_s: 1200
+heartbeat_s: 300
+limit_retry_s: 900
+on_limit: wait
+quota_5h: 3p-5h
+quota_weekly: 3p-weekly
+min_5h: 0.15
+min_weekly: 0.03
+# hosts the agent container's proxy lets through. Telemetry, avatar and updater hosts are left out, agy works
+# without them.
+allow_hosts:
+  - daily-cloudcode-pa.googleapis.com # the model API
+  - cloudcode-pa.googleapis.com # the same on another release channel
+  - www.googleapis.com # the account check agy makes at start
+  - oauth2.googleapis.com # token refresh
+patch_remote: https://github.com/hackorum-dev/postgres.git
+# true runs agy with --dangerously-skip-permissions instead of its sandbox: commands then see the login token
+skip_permissions: false
+# check once per process, before the first claim, that agy's sandbox hides the token and the network
+sandbox_preflight: true
+# engine arguments for the agent container; agy's sandbox needs user namespaces (blocked by the default seccomp profile)
+# and a fresh /proc (refused while the engine masks paths under /proc); podman spells the second one unmask=ALL
+agent_container_args: [--security-opt, seccomp=unconfined, --security-opt, systempaths=unconfined]
+keep_jobs: false
+min_free_gb: 20
+parked_keep_s: 86400
+limits:
+  custom_builds: 3
+  build_timeout_s: 900
+  bisect_steps: 12
+verify_limits:
+  custom_builds: 40
+  build_timeout_s: 1800
+  bisect_steps: 12
+matrix_timeout_s: 7200
+points_timeout_s: 3600
+bisect_timeout_s: 7200
+verify_bisect: true
+max_log_files: 30
+patterns:
+  usage_limit:
+    - exhausted your quota
+    - quota
+    - credits balance is too low
+    - RESOURCE_EXHAUSTED
+  capacity:
+    - MODEL_CAPACITY_EXHAUSTED
+    - capacity
+    - overloaded
+    - UNAVAILABLE
+  auth:
+    - authentication failed or timed out
+    - URL to log in
+    - UNAUTHENTICATED
+    - invalid_grant
+  sandbox:
+    - sandbox is unavailable
+    - sandbox unavailable
+    - Auto mode can't run
+    - Auto mode is not available

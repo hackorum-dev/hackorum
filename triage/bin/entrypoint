@@ -2,4 +2,22 @@
 if ! id -un >/dev/null 2>&1; then
   echo "triage:x:$(id -u):$(id -g):triage:/tmp:/bin/sh" >> /etc/passwd
 fi
+if [ -n "$TRIAGE_PROXY_SOCK" ]; then
+  /opt/triage/bin/forward 3128 "$TRIAGE_PROXY_SOCK" &
+  fwd=$!
+  up=
+  i=0
+  while [ "$i" -lt 50 ] && kill -0 "$fwd" 2>/dev/null; do
+    if python3 -I -c 'import socket; socket.create_connection(("127.0.0.1", 3128), timeout=1).close()' 2>/dev/null; then
+      up=1
+      break
+    fi
+    i=$((i + 1))
+    sleep 0.1
+  done
+  if [ -z "$up" ] || ! kill -0 "$fwd" 2>/dev/null; then
+    echo "entrypoint: proxy forwarder did not come up on 127.0.0.1:3128" >&2
+    exit 1
+  fi
+fi
 exec "$@"

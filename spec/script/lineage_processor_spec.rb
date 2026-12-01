@@ -1,15 +1,109 @@
 require "rails_helper"
 require "open3"
+require "tmpdir"
 
 RSpec.describe "script/lineage_processor.rb" do
+  let(:script) { Rails.root.join("script/lineage_processor.rb").to_s }
+  let(:env) { { "LINEAGE_SERVER" => nil, "LINEAGE_API_TOKEN" => nil } }
+
   def run(*args)
-    env = { "LINEAGE_SERVER" => nil, "LINEAGE_API_TOKEN" => nil }
-    Open3.capture3(env, RbConfig.ruby, Rails.root.join("script/lineage_processor.rb").to_s,
-                   "--server", "http://127.0.0.1:9", "--token", "t", "--limit", "0", *args)
+    Open3.capture3(env, RbConfig.ruby, script, "--server", "http://127.0.0.1:9", "--token", "t", "--limit", "0", *args)
   end
 
   it "runs classify without --model and --effort" do
     _, err, = run("--work", "classify")
     expect(err).not_to include("--model")
+  end
+
+  [ %w[--drop-parked], %w[--on-limit wait], %w[--root /tmp/nowhere] ].each do |args|
+    it "refuses #{args.first} without --work triage" do
+      out, err, status = run(*args)
+      expect(status.exitstatus).to eq(1)
+      expect(err).to include("#{args.first} only with --work triage")
+      expect(out).to be_empty
+    end
+  end
+
+  describe "--work triage" do
+    it "refuses a concurrency other than 1" do
+      _, err, status = run("--work", "triage", "--concurrency", "2")
+      expect(status.success?).to be(false)
+      expect(err).to include("triage runs one job at a time")
+    end
+
+    it "refuses an unknown phase" do
+      _, err, status = run("--work", "triage", "--phase", "nosuch")
+      expect(status.success?).to be(false)
+      expect(err).to include("invalid phase: nosuch (valid: requeue, first)")
+    end
+
+    it "refuses a root without the built box before anything else" do
+      Dir.mktmpdir("unbuilt") do |root|
+        _, err, status = run("--work", "triage", "--root", root)
+        expect(status.exitstatus).to eq(1)
+        expect(err).to include("the triage box is not built: run task triage-refresh")
+      end
+    end
+
+    it "refuses an unknown --on-limit" do
+      _, err, status = run("--work", "triage", "--on-limit", "nosuch")
+      expect(status.success?).to be(false)
+      expect(err).to include("invalid argument: --on-limit nosuch")
+    end
+
+    describe "cleaning" do
+      let(:root) { File.realpath(Dir.mktmpdir("clean")) }
+      let(:runs) do
+        %w[1 2 3 local-1].to_h { |id| [ id, Triage::Processor::Paths.new(root:, topic_id: 7, run_id: id).create! ] }
+      end
+      let(:orphan) { Triage::Processor::Paths.new(root:, topic_id: 8, run_id: 4) }
+      let(:quota_dir) { File.join(root, "ctl", "quota") }
+
+      before do
+        FileUtils.touch(File.join(runs["1"].job_dir, "uploaded"))
+        FileUtils.touch(runs["3"].parked)
+        FileUtils.mkdir_p([ orphan.ctl_dir, File.join(quota_dir, "proxy") ])
+        File.write(File.join(quota_dir, "usage.json"), "{}")
+      end
+
+      after { FileUtils.rm_rf(root) }
+
+      def triage(*args) = Open3.capture3(env, RbConfig.ruby, script, "--work", "triage", "--root", root, *args)
+
+      def present?(paths) = [ paths.job_dir, paths.ctl_dir ].map { |d| File.directory?(d) }
+
+      it "--clean removes every queue run that is not parked, without the server options" do
+        out, err, status = triage("--clean")
+        expect(status.success?).to be(true), err
+        expect(out).to include("removed 3 run(s), left 1 parked")
+        expect(present?(runs["1"])).to eq([ false, false ])
+        expect(present?(runs["2"])).to eq([ false, false ])
+        expect(File.exist?(orphan.ctl_dir)).to be(false)
+        expect(present?(runs["3"])).to eq([ true, true ])
+        expect(present?(runs["local-1"])).to eq([ true, true ])
+        expect(File.file?(File.join(quota_dir, "usage.json"))).to be(true)
+      end
+
+      it "--drop-parked removes the parked jobs only" do
+        out, err, status = triage("--drop-parked")
+        expect(status.success?).to be(true), err
+        expect(out).to include("dropped 1 parked job(s)")
+        expect(present?(runs["3"])).to eq([ false, false ])
+        %w[1 2 local-1].each { |id| expect(present?(runs[id])).to eq([ true, true ]) }
+        expect(File.directory?(orphan.ctl_dir)).to be(true)
+      end
+
+      %w[--clean --drop-parked].each do |flag|
+        it "#{flag} refuses while the box lock is held" do
+          File.open(File.join(root, "lock"), File::RDWR | File::CREAT, 0o644) do |lock|
+            lock.flock(File::LOCK_EX)
+            _, err, status = triage(flag)
+            expect(status.success?).to be(false)
+            expect(err).to include("a job or a refresh is running")
+          end
+          %w[1 2 3 local-1].each { |id| expect(present?(runs[id])).to eq([ true, true ]) }
+        end
+      end
+    end
   end
 end

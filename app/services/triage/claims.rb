@@ -61,6 +61,21 @@ module Triage
       raise Conflict, "run #{run.id} bundle failed: #{error}"
     end
 
+    def self.preview_tar(topic)
+      FileUtils.mkdir_p(bundles_root)
+      token = SecureRandom.hex(8)
+      dir = bundles_root.join("preview-#{topic.id}-#{token}")
+      tmp = bundles_root.join("preview-#{topic.id}-#{token}.tar.gz.tmp")
+      final = bundles_root.join("preview-#{topic.id}.tar.gz")
+      BundleWriter.new(topic: topic, previous: nil).write(dir.to_s)
+      system("tar", "-czf", tmp.to_s, "-C", dir.to_s, ".", exception: true)
+      File.rename(tmp, final)
+      final
+    ensure
+      FileUtils.rm_rf(dir) if dir
+      FileUtils.rm_f(tmp) if tmp
+    end
+
     def self.heartbeat!(run)
       TriageRun.transaction do
         run.lock!
@@ -141,7 +156,13 @@ module Triage
       live = TriageRun.claimed.pluck(:id).to_set
       bundles_root.each_child do |path|
         id = path.basename.to_s[/\A(\d+)(\.tar\.gz)?\z/, 1]
-        FileUtils.rm_rf(path) if id && !live.include?(id.to_i)
+        if id
+          FileUtils.rm_rf(path) unless live.include?(id.to_i)
+        elsif path.basename.to_s.start_with?("preview-") && path.mtime < 1.hour.ago
+          FileUtils.rm_rf(path)
+        end
+      rescue Errno::ENOENT
+        next
       end
     end
 

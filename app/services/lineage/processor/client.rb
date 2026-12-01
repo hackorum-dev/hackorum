@@ -45,6 +45,8 @@ module Lineage
             http.request(authed(Net::HTTP::Get.new(path("/claims/#{run_id}/bundle")))) do |res|
               pending = res.code == "202"
               next if pending
+              f.truncate(0)
+              f.rewind
               check!(res, "200", conflict: %w[404 409])
               res.read_body { |chunk| f.write(chunk) }
             end
@@ -105,13 +107,19 @@ module Lineage
       def parse(res) = guard { JSON.parse(res.body) }
 
       def multipart_body(boundary, fields, file)
-        parts = fields.map do |k, v|
-          "Content-Disposition: form-data; name=\"#{k}\"\r\n\r\n#{v}"
-        end
-        if file
-          parts << "Content-Disposition: form-data; name=\"result\"; filename=\"result.json\"\r\n" \
-                   "Content-Type: application/json\r\n\r\n#{file}"
-        end
+        parts = fields.map { |k, v| field_part(k, v) }
+        parts << result_part(file) if file
+        join_parts(boundary, parts)
+      end
+
+      def field_part(key, value) = "Content-Disposition: form-data; name=\"#{key}\"\r\n\r\n#{value}"
+
+      def result_part(bytes)
+        "Content-Disposition: form-data; name=\"result\"; filename=\"result.json\"\r\n" \
+          "Content-Type: application/json\r\n\r\n#{bytes}"
+      end
+
+      def join_parts(boundary, parts)
         body = parts.map { |p| "--#{boundary}\r\n#{p}\r\n".b }.join
         body + "--#{boundary}--\r\n"
       end

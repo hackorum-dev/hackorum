@@ -29,6 +29,25 @@ module Triage
       KINDS.key?(name) || name.match?(LOG_NAME)
     end
 
+    # the checks of a schema-valid result that the schema can not express
+    def self.rule_errors(data)
+      verdict = data["verdict"]
+      multi = verdict == "multi_report"
+      sec = data["security"].is_a?(Hash) ? data["security"] : {}
+      errors = []
+      errors << "impact needed exactly with confirmed_bug" unless data["impact"].nil? == (verdict != "confirmed_bug")
+      errors << "repro must be null exactly with multi_report" unless data["repro"].nil? == multi
+      errors << "findings must be present exactly with multi_report" unless Array(data["findings"]).any? == multi
+      errors << "multi_report cannot have a test" if multi && data["test"]
+      if sec["is_security"] && %w[attacker lacks gains].any? { |k| sec[k].blank? }
+        errors << "security needs attacker, lacks and gains"
+      end
+      errors << "summary is blank" if data["summary"].to_s.strip.empty?
+      fix = data["fix"].is_a?(Hash) ? data["fix"] : {}
+      errors << "fix found needs a commit" if fix["status"] == "found" && Array(fix["commits"]).empty?
+      errors
+    end
+
     def self.tags_for(run)
       tags = [ REPRO_TAG[run.repro_status], run.verdict&.tr("_", "-") ]
       tags << "impact-#{run.impact}" if run.impact
@@ -98,19 +117,8 @@ module Triage
       errors = SCHEMA.validate(data).map { |e| e["error"] }
       raise Error, "schema: #{errors.first(3).join('; ')}" if errors.any?
 
-      verdict = data["verdict"]
-      multi = verdict == "multi_report"
-      raise Error, "impact needed exactly with confirmed_bug" unless data["impact"].nil? == (verdict != "confirmed_bug")
-      raise Error, "repro must be null exactly with multi_report" unless data["repro"].nil? == multi
-      raise Error, "findings must be present exactly with multi_report" unless data["findings"].any? == multi
-      raise Error, "multi_report cannot have a test" if multi && data["test"]
-
-      sec = data["security"]
-      if sec["is_security"] && %w[attacker lacks gains].any? { |k| sec[k].blank? }
-        raise Error, "security needs attacker, lacks and gains"
-      end
-      raise Error, "summary is blank" if data["summary"].strip.empty?
-      raise Error, "fix found needs a commit" if data.dig("fix", "status") == "found" && data.dig("fix", "commits").empty?
+      rules = self.class.rule_errors(data)
+      raise Error, rules.first if rules.any?
     end
 
     def resolve_test_owner(data)

@@ -127,8 +127,8 @@ module Lineage
 
       # -> the counted kind, or nil
       def count_failure(reply, fields)
-        kind = fields[:failure_kind] if COUNTED_FAILURE_KINDS.include?(fields[:failure_kind])
-        kind ||= reply["failure_kind"] if SERVER_FAILURE_KINDS.include?(reply["failure_kind"])
+        kind = fields[:failure_kind] if self.class::COUNTED_FAILURE_KINDS.include?(fields[:failure_kind])
+        kind ||= reply["failure_kind"] if self.class::SERVER_FAILURE_KINDS.include?(reply["failure_kind"])
         kind = nil unless %w[failed timeout].include?(reply["status"])
         @failures = kind ? @failures + 1 : 0
         kind

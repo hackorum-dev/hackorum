@@ -20,6 +20,14 @@ module Triage
       ENV["ENGINE"] || (on_path?("podman") ? "podman" : "docker")
     end
 
+    def self.agy_binary
+      explicit = ENV["TRIAGE_AGY_BIN"]
+      return (File.executable?(explicit) && !File.directory?(explicit) ? explicit : nil) if explicit && !explicit.empty?
+
+      ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).reject(&:empty?).map { |dir| File.join(dir, "agy") }
+         .find { |path| File.file?(path) && File.executable?(path) }
+    end
+
     def self.on_path?(name)
       ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).any? { |dir| File.executable?(File.join(dir, name)) }
     end

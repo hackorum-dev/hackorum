@@ -9,23 +9,33 @@
   "properties": {
     "verdict": { "type": "string", "enum": ["confirmed_bug", "already_fixed", "likely_not_a_bug", "needs_info", "multi_report"] },
     "repro": {
-      "type": ["object", "null"],
-      "additionalProperties": false,
-      "required": ["status", "how", "reason", "reporter_versions"],
-      "properties": {
-        "status": { "type": "string", "enum": ["reproduced", "not_reproduced", "unclear", "not_possible"] },
-        "how": { "type": "string", "maxLength": 4000 },
-        "reason": { "type": "string", "maxLength": 4000 },
-        "reporter_versions": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 40 } }
-      }
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "how", "reason", "reporter_versions"],
+          "properties": {
+            "status": { "type": "string", "enum": ["reproduced", "not_reproduced", "unclear", "not_possible"] },
+            "how": { "type": "string", "maxLength": 4000 },
+            "reason": { "type": "string", "maxLength": 4000 },
+            "reporter_versions": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 40 } }
+          }
+        },
+        { "type": "null" }
+      ]
     },
     "test": {
-      "type": ["object", "null"],
-      "additionalProperties": false,
-      "required": ["reused_from"],
-      "properties": {
-        "reused_from": { "type": ["integer", "null"] }
-      }
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["reused_from"],
+          "properties": {
+            "reused_from": { "anyOf": [ { "type": "integer" }, { "type": "null" } ] }
+          }
+        },
+        { "type": "null" }
+      ]
     },
     "fix": {
       "type": "object",
@@ -50,27 +60,37 @@
       }
     },
     "introduced_by": {
-      "type": ["object", "null"],
-      "additionalProperties": false,
-      "required": ["sha", "version", "evidence"],
-      "properties": {
-        "sha": { "$ref": "#/$defs/sha" },
-        "version": { "type": "string", "maxLength": 40 },
-        "evidence": { "type": "string", "maxLength": 4000 }
-      }
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sha", "version", "evidence"],
+          "properties": {
+            "sha": { "$ref": "#/$defs/sha" },
+            "version": { "type": "string", "maxLength": 40 },
+            "evidence": { "type": "string", "maxLength": 4000 }
+          }
+        },
+        { "type": "null" }
+      ]
     },
     "affected_versions": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 40 } },
     "impact": {
-      "type": ["object", "null"],
-      "additionalProperties": false,
-      "required": ["effect", "reach", "level", "production_effect", "rationale"],
-      "properties": {
-        "effect": { "type": "string", "enum": ["corruption", "wrong_results", "crash", "error", "cosmetic"] },
-        "reach": { "type": "string", "enum": ["ordinary", "specific", "contrived"] },
-        "level": { "type": "string", "enum": ["high", "medium", "low"] },
-        "production_effect": { "type": "string", "maxLength": 4000 },
-        "rationale": { "type": "string", "maxLength": 4000 }
-      }
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["effect", "reach", "level", "production_effect", "rationale"],
+          "properties": {
+            "effect": { "type": "string", "enum": ["corruption", "wrong_results", "crash", "error", "cosmetic"] },
+            "reach": { "type": "string", "enum": ["ordinary", "specific", "contrived"] },
+            "level": { "type": "string", "enum": ["high", "medium", "low"] },
+            "production_effect": { "type": "string", "maxLength": 4000 },
+            "rationale": { "type": "string", "maxLength": 4000 }
+          }
+        },
+        { "type": "null" }
+      ]
     },
     "hardening": {
       "type": "object",

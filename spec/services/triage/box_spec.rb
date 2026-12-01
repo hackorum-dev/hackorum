@@ -134,4 +134,57 @@ RSpec.describe Triage::Box do
       end
     end
   end
+
+  describe ".agy_binary" do
+    def exe(dir, name = "agy")
+      path = File.join(dir, name)
+      File.write(path, "#!/bin/sh\n")
+      File.chmod(0o755, path)
+      path
+    end
+
+    it "prefers TRIAGE_AGY_BIN" do
+      Dir.mktmpdir do |dir|
+        bin = exe(dir, "mine")
+        stub_const("ENV", ENV.to_hash.merge("TRIAGE_AGY_BIN" => bin, "PATH" => dir))
+        expect(described_class.agy_binary).to eq(bin)
+      end
+    end
+
+    it "ignores a non-executable TRIAGE_AGY_BIN" do
+      Dir.mktmpdir do |dir|
+        File.write("#{dir}/mine", "x")
+        stub_const("ENV", ENV.to_hash.merge("TRIAGE_AGY_BIN" => "#{dir}/mine", "PATH" => dir))
+        expect(described_class.agy_binary).to be_nil
+      end
+    end
+
+    it "takes the first executable agy on PATH" do
+      Dir.mktmpdir do |one|
+        Dir.mktmpdir do |two|
+          File.write("#{one}/agy", "x")
+          bin = exe(two)
+          stub_const("ENV", ENV.to_hash.except("TRIAGE_AGY_BIN").merge("PATH" => [ one, two ].join(":")))
+          expect(described_class.agy_binary).to eq(bin)
+        end
+      end
+    end
+
+    it "skips empty PATH entries" do
+      Dir.mktmpdir do |dir|
+        Dir.chdir(dir) do
+          exe(dir)
+          stub_const("ENV", ENV.to_hash.except("TRIAGE_AGY_BIN").merge("PATH" => ":"))
+          expect(described_class.agy_binary).to be_nil
+        end
+      end
+    end
+
+    it "returns nil when there is none" do
+      Dir.mktmpdir do |dir|
+        stub_const("ENV", ENV.to_hash.except("TRIAGE_AGY_BIN").merge("PATH" => dir))
+        expect(described_class.agy_binary).to be_nil
+      end
+    end
+  end
 end

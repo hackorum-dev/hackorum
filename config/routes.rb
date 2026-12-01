@@ -106,6 +106,7 @@ Rails.application.routes.draw do
       end
     end
     get "queue", to: "queue#show"
+    get "topics/:id/bundle", to: "topics#bundle", as: :topic_bundle
   end
 
   namespace :api, defaults: { format: :json } do

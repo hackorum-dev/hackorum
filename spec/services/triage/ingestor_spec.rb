@@ -315,6 +315,44 @@ RSpec.describe Triage::Ingestor do
       .to raise_error(described_class::Error, /fix/)
   end
 
+  it "raises the first broken cross rule with its message and stores nothing" do
+    result = triage_result("verdict" => "already_fixed", "summary" => " ")
+    expect { ingest(result) }.to raise_error(described_class::Error, "impact needed exactly with confirmed_bug")
+    expect(run.reload.status).to eq("claimed")
+    expect(run.files).to be_empty
+  end
+
+  describe ".rule_errors" do
+    let(:multi) do
+      triage_result("verdict" => "multi_report", "repro" => nil, "test" => nil, "impact" => nil, "findings" => [ "a in b" ])
+    end
+
+    it "is empty for a result that keeps the rules" do
+      expect(described_class.rule_errors(triage_result)).to eq([])
+      expect(described_class.rule_errors(multi)).to eq([])
+      expect(described_class.rule_errors(triage_result("verdict" => "already_fixed", "impact" => nil))).to eq([])
+    end
+
+    it "names every broken rule, in the order validate! checks them" do
+      {
+        triage_result("verdict" => "already_fixed") => [ "impact needed exactly with confirmed_bug" ],
+        triage_result("impact" => nil) => [ "impact needed exactly with confirmed_bug" ],
+        triage_result("repro" => nil) => [ "repro must be null exactly with multi_report" ],
+        triage_result("findings" => [ "x" ]) => [ "findings must be present exactly with multi_report" ],
+        multi.merge("findings" => []) => [ "findings must be present exactly with multi_report" ],
+        multi.merge("test" => { "reused_from" => nil }) => [ "multi_report cannot have a test" ],
+        triage_result("security" => { "is_security" => true, "attacker" => "a", "lacks" => "", "gains" => "g", "reason" => "" }) =>
+          [ "security needs attacker, lacks and gains" ],
+        triage_result("summary" => "  \n") => [ "summary is blank" ],
+        triage_result("fix" => { "status" => "found", "commits" => [], "evidence" => "e" }) => [ "fix found needs a commit" ],
+        triage_result("verdict" => "likely_not_a_bug", "summary" => "") =>
+          [ "impact needed exactly with confirmed_bug", "summary is blank" ]
+      }.each do |data, errors|
+        expect(described_class.rule_errors(data)).to eq(errors), data.inspect
+      end
+    end
+  end
+
   it "stores introduced_by as bisect when bisect.json agrees" do
     sha = "e" * 40
     files = triage_files(@dir, extra: { "bisect.json" => JSON.dump(bisect("regression", sha[0, 10])) })

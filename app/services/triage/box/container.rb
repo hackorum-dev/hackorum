@@ -5,27 +5,41 @@ module Triage
       RW_REFRESH = %w[src build inst ccache].freeze
       MECHANICAL_DIRS = %w[repo.git src build inst].freeze
 
-      def initialize(mode:, root:, image:, engine:, job_dir: nil, env: {})
+      PROXY_URL = "http://127.0.0.1:3128".freeze
+      NAME_PATTERN = /\A[a-zA-Z0-9][a-zA-Z0-9_.-]*\z/
+
+      # extra_args go to the engine after the fixed arguments, before the image
+      def initialize(mode:, root:, image:, engine:, job_dir: nil, env: {}, name: nil, home: nil, proxy_dir: nil, env_file: nil,
+                     extra_args: [])
         @mode = mode
-        @root = root
-        @job_dir = job_dir
+        @root = root.to_s
+        @job_dir = job_dir&.to_s
         @image = image
         @engine = engine
         @env = env
+        @name = name
+        @home = home&.to_s
+        @proxy_dir = proxy_dir&.to_s
+        @env_file = env_file&.to_s
+        @extra_args = extra_args
       end
 
       def argv(cmd)
-        mounts, env = layout
+        mounts, env, workdir = layout
+        check_names
         [
-          @engine, "run", "--rm", "--network", "none", "--security-opt", "label=disable",
+          @engine, "run", "--rm", *(@name ? [ "--name", @name ] : []),
+          *(@mode == :login ? [ "-it" ] : %w[--network none]),
+          "--security-opt", "label=disable",
           "--pids-limit", ENV.fetch("TRIAGE_PIDS", "8192"),
           "--memory", ENV.fetch("TRIAGE_MEMORY", "48g"),
           "--cpus", ENV.fetch("TRIAGE_CPUS", "32"),
           "--shm-size", "4g",
           *user_args,
-          *mounts.flat_map { |path, access| [ "-v", "#{path}:#{path}:#{access}" ] },
-          *(@job_dir ? [ "-w", @job_dir ] : []),
+          *mounts.map { |host, (target, access)| [ "-v", "#{host}:#{target}:#{access}" ] }.flatten,
+          *(workdir ? [ "-w", workdir ] : []),
           *env.merge(@env).flat_map { |key, value| [ "-e", "#{key}=#{value}" ] },
+          *@extra_args,
           @image, *cmd
         ]
       end
@@ -35,15 +49,67 @@ module Triage
       def layout
         case @mode
         when :refresh
-          mounts = REFRESH_DIRS.to_h { |dir| [ path(dir), RW_REFRESH.include?(dir) ? "rw" : "ro" ] }
-          [ mounts, { "PGT_ROOT" => @root, "PGT_ROLE" => "orchestrator", "PGT_CCACHE" => "rw" } ]
+          mounts = REFRESH_DIRS.to_h { |dir| [ path(dir), [ path(dir), RW_REFRESH.include?(dir) ? "rw" : "ro" ] ] }
+          [ mounts, { "PGT_ROOT" => @root, "PGT_ROLE" => "orchestrator", "PGT_CCACHE" => "rw" }, @job_dir ]
         when :mechanical
           raise ArgumentError, "mechanical mode needs a job_dir" unless @job_dir
-          mounts = MECHANICAL_DIRS.to_h { |dir| [ path(dir), "ro" ] }.merge(@job_dir => "rw")
-          [ mounts, { "PGT_ROOT" => @root, "PGT_JOB" => @job_dir, "PGT_ROLE" => "orchestrator", "PGT_CCACHE" => "off" } ]
+          mounts = readonly_mounts.merge(@job_dir => [ @job_dir, "rw" ])
+          mounts[@env_file] = [ "#{@job_dir}/env.json", "ro" ] if @env_file
+          [ mounts, { "PGT_ROOT" => @root, "PGT_JOB" => @job_dir, "PGT_ROLE" => "orchestrator", "PGT_CCACHE" => "off" }, @job_dir ]
+        when :agent
+          require_args(:job_dir, :home, :proxy_dir, :env_file)
+          mounts = readonly_mounts.merge(
+            @job_dir => [ @job_dir, "rw" ], @home => [ @home, "rw" ], @proxy_dir => [ @proxy_dir, "ro" ],
+            @env_file => [ "#{@job_dir}/env.json", "ro" ]
+          )
+          env = { "PGT_ROOT" => @root, "PGT_JOB" => @job_dir, "PGT_ROLE" => "agent", "PGT_CCACHE" => "off", "HOME" => @home }
+          # agy loads hooks from its start directory and runs them outside its sandbox: start it above the job dir
+          [ mounts, env.merge(proxy_env), File.dirname(@job_dir) ]
+        when :quota
+          require_args(:home, :proxy_dir)
+          mounts = { @home => [ @home, "rw" ], @proxy_dir => [ @proxy_dir, "ro" ] }
+          [ mounts, { "HOME" => @home }.merge(proxy_env), @home ]
+        when :login
+          require_args(:home)
+          [ { @home => [ @home, "rw" ] }, { "HOME" => @home }, @home ]
         else
           raise ArgumentError, "unknown container mode #{@mode.inspect}"
         end
+      end
+
+      def readonly_mounts
+        MECHANICAL_DIRS.to_h { |dir| [ path(dir), [ path(dir), "ro" ] ] }
+      end
+
+      def proxy_env
+        {
+          "TRIAGE_PROXY_SOCK" => "#{@proxy_dir}/proxy.sock",
+          "HTTPS_PROXY" => PROXY_URL, "HTTP_PROXY" => PROXY_URL, "https_proxy" => PROXY_URL, "http_proxy" => PROXY_URL,
+          "NO_PROXY" => "127.0.0.1,localhost", "no_proxy" => "127.0.0.1,localhost"
+        }
+      end
+
+      def require_args(*names)
+        names.each do |arg|
+          raise ArgumentError, "#{@mode} mode needs #{arg}" if instance_variable_get(:"@#{arg}").nil?
+        end
+      end
+
+      def check_names
+        unless @extra_args.is_a?(Array) && @extra_args.all? { |arg| arg.is_a?(String) && !arg.include?("\n") }
+          raise ArgumentError, "extra args must be strings without a newline: #{@extra_args.inspect}"
+        end
+        if @name && !NAME_PATTERN.match?(@name)
+          raise ArgumentError, "bad container name #{@name.inspect}"
+        end
+        given = { root: @root, job_dir: @job_dir, home: @home, proxy_dir: @proxy_dir, env_file: @env_file }.compact
+        given.each do |arg, value|
+          raise ArgumentError, "#{arg} must not contain ':' or newlines: #{value.inspect}" if value.match?(/[:\n]/)
+        end
+        mounted = given.except(:root).values
+        taken = mounted + MECHANICAL_DIRS.map { |dir| path(dir) }
+        dup = mounted.find { |value| taken.count(value) > 1 }
+        raise ArgumentError, "paths must be distinct mount sources: #{dup}" if dup
       end
 
       def path(dir)
