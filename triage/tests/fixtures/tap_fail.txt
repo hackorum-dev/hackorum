@@ -1,0 +1,9 @@
+t/001_x.pl ..
+# initializing database system by running initdb
+ok 1 - setup done
+not ok 2 - standby rejoins after rewind
+#   Failed test 'standby rejoins after rewind'
+    ok 1 - inner subtest
+ok 3 - cleanup # SKIP not needed
+1..3
+Dubious, test returned 1 (wstat 256, 0x100)

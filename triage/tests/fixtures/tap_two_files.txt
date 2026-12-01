@@ -1,0 +1,5 @@
+t/001_a.pl ..
+ok 1 - first
+1..1
+t/002_b.pl .. skipped: no injection points
+1..0 # SKIP no injection points

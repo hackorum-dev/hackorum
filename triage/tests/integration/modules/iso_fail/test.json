@@ -1,0 +1,6 @@
+{
+  "kind": "isolation",
+  "module": "hackorum_t7",
+  "tests": ["two_sessions"],
+  "bug_checks": ["two_sessions"]
+}

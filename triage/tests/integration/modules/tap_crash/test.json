@@ -1,0 +1,7 @@
+{
+  "kind": "tap",
+  "module": "hackorum_t4",
+  "tests": ["one"],
+  "bug_checks": [],
+  "bug_log": "terminated by signal 6"
+}

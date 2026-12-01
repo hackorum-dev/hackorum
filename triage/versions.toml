@@ -1,0 +1,41 @@
+[[version]]
+name = "15"
+branch = "REL_15_STABLE"
+build_system = "autoconf"
+injection_points = false
+llvm = true
+
+[[version]]
+name = "16"
+branch = "REL_16_STABLE"
+build_system = "meson"
+injection_points = false
+llvm = true
+
+[[version]]
+name = "17"
+branch = "REL_17_STABLE"
+build_system = "meson"
+injection_points = true
+llvm = true
+
+[[version]]
+name = "18"
+branch = "REL_18_STABLE"
+build_system = "meson"
+injection_points = true
+llvm = true
+
+[[version]]
+name = "19"
+branch = "REL_19_STABLE"
+build_system = "meson"
+injection_points = true
+llvm = true
+
+[[version]]
+name = "master"
+branch = "master"
+build_system = "meson"
+injection_points = true
+llvm = true

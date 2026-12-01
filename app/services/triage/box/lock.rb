@@ -1,0 +1,25 @@
+require "fileutils"
+
+module Triage
+  module Box
+    module Lock
+      class Busy < StandardError; end
+
+      def self.hold(root)
+        FileUtils.mkdir_p(root)
+        File.open(File.join(root, "lock"), File::RDWR | File::CREAT, 0o644) do |file|
+          raise Busy, "another triage job holds #{root}/lock" unless file.flock(File::LOCK_EX | File::LOCK_NB)
+          begin
+            yield
+          ensure
+            file.flock(File::LOCK_UN)
+          end
+        end
+      end
+
+      def self.parked(root)
+        Dir.glob(File.join(root, "jobs", "*", "*", "parked")).map { |path| File.dirname(path) }.sort
+      end
+    end
+  end
+end

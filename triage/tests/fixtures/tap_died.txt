@@ -1,0 +1,3 @@
+t/001_x.pl ..
+ok 1 - setup done
+# Tests were run but no plan was declared and done_testing() was not seen.

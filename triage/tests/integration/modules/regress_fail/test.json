@@ -1,0 +1,6 @@
+{
+  "kind": "regress",
+  "module": "hackorum_t6",
+  "tests": ["one"],
+  "bug_checks": ["one"]
+}

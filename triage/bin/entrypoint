@@ -1,0 +1,5 @@
+#!/bin/sh
+if ! id -un >/dev/null 2>&1; then
+  echo "triage:x:$(id -u):$(id -g):triage:/tmp:/bin/sh" >> /etc/passwd
+fi
+exec "$@"

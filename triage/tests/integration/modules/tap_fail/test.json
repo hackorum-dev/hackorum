@@ -1,0 +1,6 @@
+{
+  "kind": "tap",
+  "module": "hackorum_t2",
+  "tests": ["one"],
+  "bug_checks": ["bug shows"]
+}

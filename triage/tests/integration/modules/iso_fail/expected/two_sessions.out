@@ -1,0 +1,29 @@
+Parsed test spec with 2 sessions
+
+starting permutation: r1 r2
+step r1: SELECT id FROM t;
+id
+--
+ 2
+(1 row)
+
+step r2: SELECT id FROM t;
+id
+--
+ 1
+(1 row)
+
+
+starting permutation: r2 r1
+step r2: SELECT id FROM t;
+id
+--
+ 1
+(1 row)
+
+step r1: SELECT id FROM t;
+id
+--
+ 1
+(1 row)
+

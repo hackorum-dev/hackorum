@@ -1,0 +1,5 @@
+t/001_a.pl ..
+ok 1 - first
+1..1
+t/002_b.pl ..
+ok 1 - second

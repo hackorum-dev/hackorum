@@ -259,6 +259,30 @@ tasks:
     cmds:
       - 'mise exec -- bundle exec ruby script/lineage_processor.rb {{.CLI_ARGS}}'
 
+  triage-image:
+    desc: 'Build the triage image (PostgreSQL toolchain + pgt)'
+    dotenv: ['.env.triage']
+    cmds:
+      - 'mise exec -- ruby script/triage_box.rb image'
+
+  triage-refresh:
+    desc: 'Fetch upstream and rebuild the triage installs. Flags after --, e.g. -- --only master'
+    dotenv: ['.env.triage']
+    preconditions:
+      - sh: '[ -n "$TRIAGE_ROOT" ]'
+        msg: 'TRIAGE_ROOT is not set - put it in .env.triage (see .env.triage.example)'
+    cmds:
+      - 'mise exec -- ruby script/triage_box.rb refresh {{.CLI_ARGS}}'
+
+  triage-matrix:
+    desc: 'Run the test of a triage job dir on every install: task triage-matrix -- JOB_DIR'
+    dotenv: ['.env.triage']
+    preconditions:
+      - sh: '[ -n "$TRIAGE_ROOT" ]'
+        msg: 'TRIAGE_ROOT is not set - put it in .env.triage (see .env.triage.example)'
+    cmds:
+      - 'mise exec -- ruby script/triage_box.rb matrix {{.CLI_ARGS}}'
+
   psql:
     desc: Open psql against the dev DB
     interactive: true

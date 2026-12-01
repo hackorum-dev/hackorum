@@ -1,0 +1,15 @@
+{
+  "kind": "regress",
+  "module": "hackorum_t254423",
+  "tests": ["trgm_threshold"],
+  "bug_checks": ["trgm_threshold"],
+  "expected": {
+    "15/debug": "pass",
+    "16/debug": "fail",
+    "17/debug": "fail",
+    "18/debug": "fail",
+    "19/debug": "fail",
+    "master/debug": "fail"
+  },
+  "opts": {"extra_install": ["contrib/pg_trgm"]}
+}

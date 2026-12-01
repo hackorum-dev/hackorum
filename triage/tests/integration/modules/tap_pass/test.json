@@ -1,0 +1,10 @@
+{
+  "kind": "tap",
+  "module": "hackorum_t1",
+  "tests": [
+    "one"
+  ],
+  "bug_checks": [
+    "bug shows"
+  ]
+}

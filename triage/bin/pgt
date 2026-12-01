@@ -1,0 +1,3 @@
+#!/bin/sh
+HOME_DIR=$(dirname "$(dirname "$(readlink -f "$0")")")
+exec python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); from pgt.cli import main; sys.exit(main(sys.argv[2:]))' "$HOME_DIR" "$@"
