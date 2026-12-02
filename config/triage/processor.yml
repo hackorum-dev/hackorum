@@ -9,6 +9,10 @@ codex:
     - auth.openai.com # token refresh
   min_5h: 0.15
   min_weekly: 0.03
+  # OpenAI cyber access program of the login's account (standard, daybreak_blue, daybreak_red), passed to every
+  # codex turn; without it codex refuses work it flags as cybersecurity. Usually set in .env.triage instead:
+  # TRIAGE_CODEX_ACCESS_PROGRAM.
+  # access_program: daybreak_blue
   patterns:
     usage_limit:
       - usage limit

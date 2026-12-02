@@ -147,6 +147,17 @@ RSpec.describe Triage::CodexRunner do
       end
     end
 
+    it "asks for the configured cyber access program on every turn, and for none without one" do
+      blue = described_class.new(config: config.merge(access_program: "daybreak_blue"), agy_box: box, codex_home:)
+      blue.call(paths, turn: 1, timeout: 60)
+      blue.resume(paths, turn: 2, timeout: 60, conversation_id: thread_id, message: "Go on.")
+      box.calls.each do |call|
+        expect(call[:cmd].each_cons(2).to_a).to include([ "--cyber-access-program", "daybreak_blue" ])
+      end
+      outcome
+      expect(box.calls.last[:cmd]).not_to include("--cyber-access-program")
+    end
+
     it "takes the model and the effort of the config" do
       runner = described_class.new(config: config.merge(model: "gpt-other", effort: "low"), agy_box: box, codex_home:)
       expect(runner.call(paths, turn: 1, timeout: 60).command).to include("-m", "gpt-other", 'model_reasoning_effort="low"')

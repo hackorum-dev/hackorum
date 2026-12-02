@@ -8,6 +8,8 @@ module Triage
       DEFAULT_PATH = Rails.root.join("config/triage/processor.yml").to_s
       RUNNERS = %w[codex agy].freeze
       RUNNER_ENV = "TRIAGE_RUNNER".freeze
+      ACCESS_PROGRAM_ENV = "TRIAGE_CODEX_ACCESS_PROGRAM".freeze
+      ACCESS_PROGRAMS = %w[standard daybreak_blue daybreak_red].freeze
 
       COUNT = ->(v) { v.is_a?(Integer) && v > 0 }
       COUNT_OR_ZERO = ->(v) { v.is_a?(Integer) && v >= 0 }
@@ -27,7 +29,8 @@ module Triage
 
       SECTIONS = {
         "codex" => {
-          model: STRING, effort: EFFORT, allow_hosts: HOSTS, min_5h: FRACTION, min_weekly: FRACTION, patterns: PATTERNS
+          model: STRING, effort: EFFORT, allow_hosts: HOSTS, min_5h: FRACTION, min_weekly: FRACTION, patterns: PATTERNS,
+          access_program: ->(v) { v.nil? || ACCESS_PROGRAMS.include?(v) }
         },
         "agy" => {
           model_prefix: STRING, model: STRING, effort: EFFORT, allow_hosts: HOSTS, skip_permissions: BOOLEAN,
@@ -35,7 +38,7 @@ module Triage
         }
       }.freeze
       # agy's model is <model_prefix>-<effort> unless one is given
-      OPTIONAL = { "agy" => %i[model] }.freeze
+      OPTIONAL = { "agy" => %i[model], "codex" => %i[access_program] }.freeze
       SECTION_KEYS = SECTIONS.values.flat_map(&:keys).uniq.freeze
 
       CHECKS = {
@@ -64,7 +67,7 @@ module Triage
         end
         changes = overrides.compact
         changes = env_runner.merge(changes) unless changes.key?(:runner)
-        new(apply(data.transform_keys(&:to_sym), changes))
+        new(apply(env_access_program(data).transform_keys(&:to_sym), changes))
       rescue Psych::Exception, SystemCallError => e
         raise Error, "#{path}: #{e.message}"
       end
@@ -77,6 +80,17 @@ module Triage
         { runner: value }
       end
       private_class_method :env_runner
+
+      # the cyber access program belongs to the codex login's account, so it can come from the host's env
+      def self.env_access_program(data)
+        value = ENV[ACCESS_PROGRAM_ENV].to_s
+        return data if value.empty?
+        raise Error, "#{ACCESS_PROGRAM_ENV}: invalid value: #{value.inspect}" unless ACCESS_PROGRAMS.include?(value)
+        return data unless data["codex"].is_a?(Hash)
+
+        data.merge("codex" => data["codex"].merge("access_program" => value))
+      end
+      private_class_method :env_access_program
 
       # a change to a runner's setting goes to the section of the runner that is active after the changes
       def self.apply(values, changes)
@@ -109,6 +123,7 @@ module Triage
       def min_weekly = active["min_weekly"]
       def patterns = active["patterns"]
       def skip_permissions = active.fetch("skip_permissions", false)
+      def access_program = runner == "codex" ? codex["access_program"] : nil
 
       # agy's own settings, whatever the runner
       def model_prefix = agy["model_prefix"]

@@ -124,6 +124,38 @@ RSpec.describe Triage::Processor::Config do
     expect { described_class.load.merge(runner: "x") }.to raise_error(described_class::Error, /runner/)
   end
 
+  describe "the codex cyber access program" do
+    it "is unset by default and nil for agy" do
+      expect(described_class.load.access_program).to be_nil
+      with_env("TRIAGE_CODEX_ACCESS_PROGRAM" => "daybreak_blue") do
+        expect(described_class.load(described_class::DEFAULT_PATH, runner: "agy").access_program).to be_nil
+      end
+    end
+
+    it "comes from the codex section or from TRIAGE_CODEX_ACCESS_PROGRAM, which wins" do
+      with_codex = base.merge("codex" => base["codex"].merge("access_program" => "standard"))
+      expect(described_class.load(write(with_codex)).access_program).to eq("standard")
+      with_env("TRIAGE_CODEX_ACCESS_PROGRAM" => "daybreak_red") do
+        expect(described_class.load(write(with_codex)).access_program).to eq("daybreak_red")
+        expect(described_class.load.access_program).to eq("daybreak_red")
+      end
+      with_env("TRIAGE_CODEX_ACCESS_PROGRAM" => "") { expect(described_class.load.access_program).to be_nil }
+    end
+
+    it "refuses an unknown program, from the file or the env" do
+      bad = base.merge("codex" => base["codex"].merge("access_program" => "gold"))
+      expect { described_class.load(write(bad)) }.to raise_error(described_class::Error, /access_program/)
+      with_env("TRIAGE_CODEX_ACCESS_PROGRAM" => "gold") do
+        expect { described_class.load }.to raise_error(described_class::Error, 'TRIAGE_CODEX_ACCESS_PROGRAM: invalid value: "gold"')
+      end
+    end
+
+    it "is kept by merge" do
+      c = with_env("TRIAGE_CODEX_ACCESS_PROGRAM" => "daybreak_blue") { described_class.load }
+      expect(c.merge(effort: "low").access_program).to eq("daybreak_blue")
+    end
+  end
+
   describe "TRIAGE_RUNNER" do
     it "picks the runner like an override, and the overrides go to its section" do
       with_env("TRIAGE_RUNNER" => "agy") do

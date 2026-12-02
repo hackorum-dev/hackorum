@@ -101,7 +101,8 @@ module Triage
       options = [
         "--json", "--skip-git-repo-check", "--ignore-rules", "--output-schema", File.join(paths.job_dir, SCHEMA_FILE),
         "-m", model, "-c", "model_reasoning_effort=#{JSON.generate(effort)}",
-        *self.class.sandbox_options(*self.class.hidden_paths(@codex_home.path, paths.proxy_dir))
+        *self.class.sandbox_options(*self.class.hidden_paths(@codex_home.path, paths.proxy_dir)),
+        *([ "--cyber-access-program", @config.access_program ] if @config.access_program)
       ]
       return [ "codex", "exec", *options, argument ] unless conversation_id
 
