@@ -92,6 +92,12 @@ RSpec.describe Triage::Candidates do
     expect(described_class.new(me).call.map(&:topic)).to eq([ b, a ])
   end
 
+  it "matches titles with a question mark" do
+    me = thread(title: "Bug? pg_rewind produces unusable database")
+    other = triaged_thread(title: "Bug? pg_rewind produces unusable database again")
+    expect(described_class.new(me).call.map(&:topic)).to eq([ other ])
+  end
+
   it "matches the bug number as a whole number" do
     me = thread(title: "BUG #1993: planner crash")
     same = triaged_thread(title: "Re: BUG #1993: something else entirely")

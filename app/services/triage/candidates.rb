@@ -89,8 +89,9 @@ module Triage
     end
 
     def similar_title
-      similarity = Topic.sanitize_sql_array([ "similarity(topics.title, ?)", @topic.title.to_s ])
-      eligible.where("#{similarity} >= ?", MIN_SIMILARITY).pluck(:id, Arel.sql(similarity))
+      title = @topic.title.to_s
+      similarity = Topic.sanitize_sql_array([ "similarity(topics.title, ?)", title ])
+      eligible.where("similarity(topics.title, ?) >= ?", title, MIN_SIMILARITY).pluck(:id, Arel.sql(similarity))
               .map { |id, value| [ "similar title", id, (2 * value).round(2) ] }
     end
 
