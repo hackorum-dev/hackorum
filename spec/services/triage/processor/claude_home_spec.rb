@@ -108,6 +108,14 @@ RSpec.describe Triage::Processor::ClaudeHome do
       expect(File.directory?(File.join(home.path, "projects"))).to be true
     end
 
+    it "keeps an empty project dir it removed nothing from" do
+      transcript = touch("projects", "-c", "#{id}.jsonl")
+      peer = File.join(home.path, "projects", "-peer")
+      FileUtils.mkdir_p(peer)
+      expect(home.forget_conversation(id)).to eq([ transcript ])
+      expect(File.directory?(peer)).to be true
+    end
+
     it "unlinks a link and keeps its target" do
       target = File.join(root, "target")
       File.write(target, "x")
@@ -169,6 +177,15 @@ RSpec.describe Triage::Processor::ClaudeHome do
       expect(home.limits).to eq("seven_day" => entry(0.91, 1_796_619_600, "allowed_warning"),
                                 "five_hour" => entry(0.4, 1_796_600_000, "allowed"))
       expect(File.stat(file).mode & 0o777).to eq(0o600)
+    end
+
+    it "keeps every bucket recorded from 8 threads" do
+      types = Array.new(8) { |i| "bucket_#{i}" }
+      threads = types.map do |type|
+        Thread.new { home.record_limits([ { "rateLimitType" => type, "utilization" => 0.1, "resetsAt" => 1_796_600_000, "status" => "allowed" } ]) }
+      end
+      threads.each(&:join)
+      expect(home.limits.keys).to match_array(types)
     end
 
     it "keeps windows missing from later events" do

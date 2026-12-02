@@ -228,10 +228,30 @@ RSpec.describe Triage::Processor::Config do
     end
   end
 
-  it "accepts only the five overridable settings" do
+  describe "concurrency" do
+    def load_with(overrides) = described_class.load(described_class::DEFAULT_PATH, overrides)
+
+    it "is 1 in the shipped config" do
+      expect(described_class.load.concurrency).to eq(1)
+    end
+
+    it "takes an override" do
+      expect(load_with(concurrency: 3).concurrency).to eq(3)
+    end
+
+    it "refuses 0" do
+      expect { load_with(concurrency: 0) }.to raise_error(described_class::Error, /concurrency/)
+    end
+
+    it "allows every runner above 1" do
+      %w[codex claude agy].each { |runner| expect(load_with(runner: runner, concurrency: 4).concurrency).to eq(4) }
+    end
+  end
+
+  it "accepts only the six overridable settings" do
     expect { described_class.load(described_class::DEFAULT_PATH, allow_hosts: [ "a" ]) }.to raise_error(described_class::Error, /allow_hosts/)
     expect { described_class.load(described_class::DEFAULT_PATH, "limits" => {}) }.to raise_error(described_class::Error)
-    expect(described_class::OVERRIDABLE).to eq(%i[runner effort model turn_timeout_s on_limit])
+    expect(described_class::OVERRIDABLE).to eq(%i[runner effort model turn_timeout_s on_limit concurrency])
   end
 
   it "rejects a non-string key or a non-map file" do

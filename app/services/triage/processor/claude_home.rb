@@ -29,7 +29,11 @@ module Triage
         @path ||= begin
           dir = File.join(root, "claude-home")
           FileUtils.mkdir_p(root)
-          Dir.mkdir(dir, 0o700) unless File.symlink?(dir) || File.exist?(dir)
+          begin
+            Dir.mkdir(dir, 0o700) unless File.symlink?(dir) || File.exist?(dir)
+          rescue Errno::EEXIST
+            nil
+          end
           File.realpath(dir)
         end
       end
@@ -41,7 +45,7 @@ module Triage
         updates = limit_updates(infos)
         return true if updates.empty?
 
-        write_limits(limits.merge(updates))
+        HostFile.locked(limits_file) { write_limits(limits.merge(updates)) }
         true
       rescue SystemCallError, JSON::JSONError
         false
@@ -99,6 +103,7 @@ module Triage
             project = File.join(projects, name)
             next unless real_dir?(project)
 
+            before = removed.size
             [ "#{id}.jsonl", id ].each do |entry|
               target = File.join(project, entry)
               next unless File.exist?(target) || File.symlink?(target)
@@ -106,7 +111,7 @@ module Triage
               Turns.remove_entry(target)
               removed << target
             end
-            remove_if_empty(project)
+            remove_if_empty(project) if removed.size > before
           end
         end
         env = File.join(path, "session-env", id)
@@ -146,17 +151,8 @@ module Triage
       end
 
       def write_limits(data)
-        dir = File.dirname(limits_file)
-        FileUtils.mkdir_p(dir)
-        tmp = File.join(dir, ".#{LIMITS_FILE}.#{Process.pid}")
-        FileUtils.rm_f(tmp)
-        File.open(tmp, File::CREAT | File::EXCL | File::WRONLY | File::NOFOLLOW, 0o600) do |f|
-          f.write(JSON.generate(data))
-          f.fsync
-        end
-        File.rename(tmp, limits_file)
-      ensure
-        FileUtils.rm_f(tmp) if tmp
+        FileUtils.mkdir_p(File.dirname(limits_file))
+        HostFile.write(limits_file, JSON.generate(data))
       end
 
       def remove_if_empty(dir)

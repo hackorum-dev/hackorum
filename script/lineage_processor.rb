@@ -3,7 +3,7 @@
 
 # Lineage processor: claims topics from a hackorum server, completes the bundle
 # from the local postgres checkout, runs codex, uploads the result. No database.
-# --work triage runs the triage agent (codex, claude or agy) in containers under --root instead, one job at a time.
+# --work triage runs the triage agent (codex, claude or agy) in containers under --root instead, --concurrency jobs at a time.
 
 require "optparse"
 require "socket"
@@ -25,7 +25,7 @@ OptionParser.new do |o|
   o.on("--work KIND", %w[lineage classify triage], "lineage (default), classify or triage") { |v| options[:work] = v }
   o.on("--jobs-root PATH", "job dirs (default tmp/lineage_jobs, tmp/classify_jobs for classify)") { |v| options[:jobs_root] = v }
   o.on("--root PATH", "triage root (default $TRIAGE_ROOT)") { |v| options[:root] = v }
-  o.on("--concurrency N", Integer, "parallel codex processes (default 2, triage 1)") { |v| options[:concurrency] = v }
+  o.on("--concurrency N", Integer, "parallel codex processes (default 2; triage: concurrency in processor.yml)") { |v| options[:concurrency] = v }
   o.on("--phase NAME", "only claim from this phase, repeatable (lineage: #{LINEAGE_PHASES.join(' ')}; classify: new recheck backfill; triage: requeue first)") { |v| options[:phases] << v }
   o.on("--limit N", Integer, "stop after N jobs") { |v| options[:limit] = v }
   o.on("--runner NAME", "triage: codex, claude or agy (default from config)") { |v| options[:runner] = v }
@@ -46,7 +46,6 @@ end
 
 if options[:work] == "triage"
   warn "--jobs-root is ignored for triage, job dirs live under --root" if options[:jobs_root]
-  abort "triage runs one job at a time, --concurrency must be 1" if options[:concurrency] && options[:concurrency] != 1
   require_relative "../config/environment"
   bad = options[:phases] - Triage::Queue::PHASES
   abort "invalid phase: #{bad.join(', ')} (valid: #{Triage::Queue::PHASES.join(', ')})" if bad.any?
@@ -114,65 +113,53 @@ if options[:work] == "triage"
     Triage::Processor::Config.load(
       Triage::Processor::Config::DEFAULT_PATH,
       { runner: options[:runner], model: options[:model], effort: options[:effort], turn_timeout_s: options[:timeout],
-        on_limit: options[:on_limit] }
+        on_limit: options[:on_limit], concurrency: options[:concurrency] }
     )
   rescue Triage::Processor::Config::Error => e
     abort e.message
   end
+  abort "agy runs one job at a time, concurrency must be 1" if config.runner == "agy" && config.concurrency > 1
   missing = Triage::Processor::Wiring.not_built(root)
   abort missing if missing
 
-  stop = Lineage::Processor::StopFlag.new
-  signalled = false
-  mutex = Mutex.new
-  done = 0
-  say = ->(line) { mutex.synchronize { puts line } }
-  jobs = Triage::Processor::Wiring.per_job(config:, root:, server: options[:server], token: options[:token], stop:, say:)
   begin
-    jobs.set.runner.prepare_home!
-  rescue RuntimeError, SystemCallError => e
-    abort e.message
-  end
-
-  %w[INT TERM].each do |sig|
-    trap(sig) do
-      signalled = true
-      stop.set!
-      jobs.set.box.abort!
-    end
-  end
-
-  say.call("skip_permissions is set: the agent's commands run without agy's sandbox") if config.skip_permissions
-  sandbox_check = jobs.set.sandbox_check && -> { jobs.set.sandbox_check.call }
-  worker = Triage::Processor::Worker.new(
-    client: jobs.set.client, config:, root: jobs.set.root, runner: jobs.runner, quota: jobs.quota,
-    job_factory: jobs.job_factory, worker_name: options[:worker], stop:, say:, phases: options[:phases].presence,
-    sandbox_check:
-  )
-  begin
-    loop do
-      break if options[:limit] && done >= options[:limit]
-
-      outcome = worker.run_one
-      jobs.renew!
-      done += 1 if outcome.kind == :done
-      case outcome.kind
-      when :done
-        say.call(format("[%d] topic %d run %d: %s %s %s", done, outcome.claim.topic_id, outcome.claim.run_id, outcome.status,
-                        outcome.duration_s ? "#{outcome.duration_s.round}s" : "", outcome.error.to_s.lines.first.to_s.strip))
-      when :refused
-        say.call(format("refused topic %d run %d: %s", outcome.claim.topic_id, outcome.claim.run_id, outcome.error.to_s.lines.first.to_s.strip))
+    Triage::Box::Lock.hold(root) do
+      signalled = false
+      mutex = Mutex.new
+      say = ->(line) { mutex.synchronize { puts line } }
+      crew = Triage::Processor::Crew.new
+      build = lambda do |stop:, say:|
+        Triage::Processor::Wiring.per_job(config:, root:, server: options[:server], token: options[:token], stop:, say:)
       end
-      break unless %i[done refused].include?(outcome.kind)
-    end
-  rescue => e
-    stop.set!
-    say.call("worker: #{e.class}: #{e.message}")
-  end
+      lanes = Triage::Processor::Fleet.lanes(
+        count: config.concurrency, crew:, say:, worker_name: options[:worker], build:,
+        config:, lock: Triage::Box::Lock::Held, phases: options[:phases].presence
+      )
+      fleet = Triage::Processor::Fleet.new(lanes:, crew:, say:, limit: options[:limit])
+      begin
+        lanes.first.wiring.set.runner.prepare_home!
+      rescue RuntimeError, SystemCallError => e
+        abort e.message
+      end
 
-  say.call("#{done} jobs uploaded")
-  exit 130 if signalled
-  exit(stop.set? ? 2 : 0)
+      %w[INT TERM].each do |sig|
+        trap(sig) do
+          signalled = true
+          crew.drain.set!
+          crew.stop.set!
+          fleet.abort!
+        end
+      end
+
+      say.call("skip_permissions is set: the agent's commands run without agy's sandbox") if config.skip_permissions
+      done = fleet.run
+      say.call("#{done} jobs uploaded")
+      exit 130 if signalled
+      exit(crew.drain.set? ? 2 : 0)
+    end
+  rescue Triage::Box::Lock::Busy
+    abort "a job or a refresh is running"
+  end
 end
 
 options[:concurrency] ||= 2

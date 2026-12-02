@@ -1,5 +1,4 @@
 require "fileutils"
-require "set"
 
 module Triage
   module Processor
@@ -70,9 +69,12 @@ module Triage
       def initialize(client:, config:, root:, runner:, quota:, worker_name:, stop:, job_factory:, phases: nil,
                      say: ->(_) { }, lock: Triage::Box::Lock, sleeper: nil,
                      adopt: ->(paths, run_id) { Job.adopt!(paths, run_id:) }, free_space: FreeSpace.method(:gb),
-                     sandbox_check: nil, heartbeat_s: config.heartbeat_s, **retry_options)
+                     sandbox_check: nil, heartbeat_s: config.heartbeat_s, crew: nil, **retry_options)
+        raise ArgumentError, "crew.drain must be the stop flag" unless crew.nil? || crew.drain.equal?(stop)
+
         super(client:, runner:, jobs_root: File.join(root, "jobs"), worker_name:, stop:, phases:, say:,
               completer: ->(_) { }, **retry_options)
+        @crew = crew || Crew.new(drain: stop)
         @config = config
         @root = root.to_s
         @quota = quota
@@ -82,11 +84,7 @@ module Triage
         @adopt = adopt
         @free_space = free_space
         @sandbox_check = sandbox_check
-        @sandbox_holds = false
         @heartbeat_s = heartbeat_s
-        @missing_said = false
-        @parked_said = false
-        @waiting_said = Set.new
         @failed_runs = 0
         @refusals = 0
       end
@@ -102,10 +100,9 @@ module Triage
       private
 
       def tally(outcome)
-        @refusals = 0 if outcome.kind == :done
-        return outcome unless outcome.kind == :refused
+        return outcome unless %i[done refused].include?(outcome.kind)
 
-        @refusals += 1
+        @refusals = outcome.kind == :done ? @crew.reset(:refusals) : @crew.bump(:refusals)
         return outcome if @refusals < MAX_REFUSALS
 
         halt("#{@refusals} runs refused in a row, stopping", claim: outcome.claim, error: outcome.error)
@@ -137,6 +134,8 @@ module Triage
       ensure
         stop_heartbeat
         @beat = nil
+        @crew.release(@used) if @used
+        @used = nil
       end
 
       # -> nil to claim, or the Outcome that ends run_one
@@ -162,8 +161,7 @@ module Triage
       def quota_verdict
         buckets = @quota.read
         missing = @quota.missing(buckets)
-        if missing.any? && !@missing_said
-          @missing_said = true
+        if missing.any? && @crew.first?(:missing_buckets)
           @say.call("quota buckets #{missing.join(", ")} not reported, they are not gated")
         end
         @quota.decide(buckets)
@@ -179,20 +177,20 @@ module Triage
         free = @free_space.call(@root)
         return nil if free >= @config.min_free_gb
 
+        @crew.stop.set!
         halt("only #{free.floor} GB free under #{@root}, stopping", error: "only #{free.floor} GB free")
       rescue FreeSpace::Error, SystemCallError => e
         @say.call("free space under #{@root} not known, going on: #{e.message}")
         nil
       end
 
-      # once per process, before the first claim: -> nil, or the Outcome that stops
+      # once per crew, before the first claim: -> nil, or the Outcome that stops
       def unsandboxed
-        return nil if @sandbox_check.nil? || @sandbox_holds
+        return nil if @sandbox_check.nil?
 
-        result = @sandbox_check.call
+        result = @crew.once(:sandbox) { @sandbox_check.call }
         if result.ok?
-          @sandbox_holds = true
-          @say.call("#{@runner.name}'s sandbox holds: #{result.lines.join(" ")}")
+          @say.call("#{@runner.name}'s sandbox holds: #{result.lines.join(" ")}") if @crew.first?(:sandbox_holds)
           return nil
         end
         failing = [ result.failing.join(" "), result.error ].compact.join("; ")
@@ -215,9 +213,8 @@ module Triage
       end
 
       def empty
-        parked = @lock.parked(@root).size
-        if parked > 0 && !@parked_said
-          @parked_said = true
+        parked = @lock.parked(@root).count { |dir| !@crew.in_use?(dir) }
+        if parked > 0 && @crew.first?(:parked_notice)
           @say.call("queue is empty; #{parked} parked job(s) stay on disk and block triage-refresh: " \
                     "--drop-parked removes them")
         end
@@ -231,7 +228,7 @@ module Triage
       # -> [job, report], or the Outcome that ends the run
       def work(claim)
         adopted = take_over(claim)
-        paths = adopted || Paths.new(root: @root, topic_id: claim.topic_id, run_id: claim.run_id).create!
+        paths = adopted || use(Paths.new(root: @root, topic_id: claim.topic_id, run_id: claim.run_id).create!)
         tar = download(claim, paths) unless adopted
         return tar if tar.is_a?(Outcome)
         return lost(claim) if @beat.lost?
@@ -240,26 +237,41 @@ module Triage
         [ job, adopted ? job.resume : job.run(tar) ]
       end
 
-      # -> the Paths of the parked job taken over, or nil. A parked job of another thread stays until its marker is
-      # parked_keep_s old, it may wait for a claim hidden by a stale one; every other parked job is removed.
+      # -> the Paths of the parked job taken over, or nil. A dir in use by the crew is not touched. A parked job of
+      # another thread stays until its marker is parked_keep_s old, it may wait for a claim hidden by a stale one;
+      # every other parked job is removed.
       def take_over(claim)
-        mine = nil
-        @lock.parked(@root).each do |dir|
-          paths = parked_paths(dir) or next
-          state = Job.parked_state(paths)
-          if mine.nil? && same_thread?(paths, state, claim)
-            mine = paths
-          elsif state && paths.topic_id != claim.topic_id.to_s && young?(paths)
-            @say.call("a parked job of thread #{paths.topic_id} waits for its thread") if @waiting_said.add?(paths.topic_id)
-          else
-            @say.call("removing parked run #{paths.run_id} of topic #{paths.topic_id}")
-            remove_run(paths)
-          end
-        end
-        return unless mine
+        @crew.exclusively do
+          mine = nil
+          @lock.parked(@root).each do |dir|
+            next if @crew.in_use?(dir)
 
-        @say.call("taking over parked run #{mine.run_id} of topic #{mine.topic_id} as run #{claim.run_id}")
-        @adopt.call(mine, claim.run_id)
+            paths = parked_paths(dir) or next
+            state = Job.parked_state(paths)
+            if mine.nil? && same_thread?(paths, state, claim)
+              mine = [ paths, dir ]
+            elsif state && paths.topic_id != claim.topic_id.to_s && young?(paths)
+              waits = @crew.first?([ :waiting, paths.topic_id ])
+              @say.call("a parked job of thread #{paths.topic_id} waits for its thread") if waits
+            else
+              @say.call("removing parked run #{paths.run_id} of topic #{paths.topic_id}")
+              remove_run(paths)
+            end
+          end
+          adopt(claim, *mine) if mine
+        end
+      end
+
+      # registered as listed: Paths.from_job_dir resolves symlinks, peers check the listed form
+      def adopt(claim, paths, dir)
+        @say.call("taking over parked run #{paths.run_id} of topic #{paths.topic_id} as run #{claim.run_id}")
+        use(@adopt.call(paths, claim.run_id), dir)
+      end
+
+      def use(paths, dir = paths.job_dir)
+        @crew.use(dir)
+        @used = dir
+        paths
       end
 
       def young?(paths)
@@ -295,6 +307,10 @@ module Triage
         drop(claim, paths)
       rescue Client::Conflict => e
         halt("bundle of run #{claim.run_id} refused, stopping: #{e.message}", claim:, error: e.message)
+      rescue Client::Error
+        raise unless @stop.set?
+
+        drop(claim, paths)
       end
 
       # a stop between the claim and the job: the run gives back its claim and leaves nothing behind
@@ -337,7 +353,8 @@ module Triage
         # a refused thread says nothing about the processor: neither streak moves
         unless fields[:failure_kind] == "refused"
           kind = count_failure(reply, fields)
-          @failed_runs = FAILED_STATUSES.include?(reply["status"]) ? @failed_runs + 1 : 0
+          failed = FAILED_STATUSES.include?(reply["status"])
+          @failed_runs = failed ? @crew.bump(:failed_runs) : @crew.reset(:failed_runs)
         end
         return halt("#{@failures} #{kind} failures in a row, stopping", **done) if @failures >= @max_failures
         if @failed_runs >= MAX_FAILED_RUNS
@@ -356,6 +373,12 @@ module Triage
         @say.call("upload of run #{claim.run_id} failed (#{e.message}): the result is kept and goes out with the next " \
                   "claim of topic #{claim.topic_id} (the claim was released)")
         Outcome.new(kind: :stopped, claim:, error: e.message)
+      end
+
+      def count_failure(reply, fields)
+        kind = super
+        @failures = kind ? @crew.bump(:failures) : @crew.reset(:failures)
+        kind
       end
 
       def release(claim)

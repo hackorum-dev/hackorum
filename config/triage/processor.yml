@@ -113,6 +113,8 @@ retry_timeout_s: 1200
 heartbeat_s: 300
 limit_retry_s: 900
 on_limit: wait
+# parallel jobs; each gets its own containers, sized by TRIAGE_CPUS / TRIAGE_MEMORY
+concurrency: 1
 patch_remote: https://github.com/hackorum-dev/postgres.git
 # check once per process, before the first claim, that the agent's sandbox hides the token and the network
 sandbox_preflight: true

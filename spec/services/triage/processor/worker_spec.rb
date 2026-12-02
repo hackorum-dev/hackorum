@@ -372,6 +372,14 @@ RSpec.describe Triage::Processor::Worker do
                                            "--drop-parked removes them" ])
     end
 
+    it "does not count the parked jobs of its peers" do
+      crew = Triage::Processor::Crew.new(drain: stop)
+      crew.use(park(40).job_dir)
+      client.claims = [ nil ]
+      expect(worker(crew:).run_one.kind).to eq(:empty)
+      expect(said.grep(/parked/)).to be_empty
+    end
+
     it "says nothing about parked jobs when there are none" do
       expect(run_job(claims: [ nil ]).kind).to eq(:empty)
       expect(said).to be_empty
@@ -640,6 +648,15 @@ RSpec.describe Triage::Processor::Worker do
       expect(jobs).to be_empty
     end
 
+    it "releases the claim and removes the run when the flag is set during a failing download" do
+      client.download = ->(_) { stop.set!; raise Lineage::Processor::Client::Error, "boom" }
+      out = run_job
+      expect(out).to have_attributes(kind: :stopped, status: "aborted")
+      expect(client.released).to eq([ 42 ])
+      expect(gone?(paths_for(42))).to be(true)
+      expect(jobs).to be_empty
+    end
+
     it "releases the claim and removes the run when the flag is set during the download" do
       client.download = ->(to) { File.write(to, "tarball"); stop.set!; to }
       out = run_job
@@ -673,12 +690,19 @@ RSpec.describe Triage::Processor::Worker do
     end
 
     it "aborts the runner and refuses when the claim is lost, and the job cleans up its report" do
-      client.on_heartbeat = ->(_) { raise Lineage::Processor::Client::Conflict, "409: claim swept" }
-      out = run_job([ ->(_) { until_aborted; report } ], heartbeat_s: 0.01)
+      started = false
+      swept = nil
+      client.on_heartbeat = lambda do |_|
+        next unless started
+
+        swept = client.heartbeats
+        raise Lineage::Processor::Client::Conflict, "409: claim swept"
+      end
+      out = run_job([ ->(_) { started = true; until_aborted; report } ], heartbeat_s: 0.01)
       expect(out).to have_attributes(kind: :refused, error: "run 42 is no longer claimed")
       expect(jobs.first.calls.last).to eq([ :uploaded!, "refused" ])
       expect(runner.aborts).to eq(1)
-      expect(client.heartbeats).to eq(1)
+      expect(client.heartbeats).to eq(swept)
       expect(client.submitted).to be_empty
       expect(client.released).to be_empty
       expect(stop.set?).to be(false)
@@ -870,6 +894,123 @@ RSpec.describe Triage::Processor::Worker do
       expect(run_job.kind).to eq(:done)
       expect(events).to eq(%i[hold quota claim job submit unhold])
       expect(lock.roots.uniq).to eq([ root ])
+    end
+  end
+
+  describe "shared crew" do
+    let(:crew) { Triage::Processor::Crew.new(drain: stop) }
+
+    def pair(**opts) = Array.new(2) { worker(crew:, **opts) }
+
+    it "refuses a crew whose drain is not its stop flag" do
+      expect { worker(crew: Triage::Processor::Crew.new) }
+        .to raise_error(ArgumentError, "crew.drain must be the stop flag")
+    end
+
+    def enqueue(count, **report_opts)
+      client.claims = Array.new(count) { |i| claim_for(60 + i) }
+      steps.concat(Array.new(count) { report(**report_opts) })
+    end
+
+    it "counts refusals across workers" do
+      enqueue(3)
+      client.submit_error = Lineage::Processor::Client::Conflict.new("409: not claimed")
+      w1, w2 = pair
+      outs = [ w1, w2, w1 ].map(&:run_one)
+      expect(outs.map(&:kind)).to eq(%i[refused refused stopped])
+      expect(said).to include("3 runs refused in a row, stopping")
+      expect([ crew.drain.set?, crew.stop.set? ]).to eq([ true, false ])
+    end
+
+    it "counts failed runs across workers" do
+      enqueue(5, failure_kind: "verify")
+      client.reply = { "status" => "failed", "error" => "verify: x" }
+      w1, w2 = pair
+      outs = [ w1, w2, w1, w2, w1 ].map(&:run_one)
+      expect(outs.map(&:kind)).to eq(%i[done done done done stopped])
+      expect(said).to include("5 failed runs in a row, stopping: look at them before going on")
+      expect([ crew.drain.set?, crew.stop.set? ]).to eq([ true, false ])
+    end
+
+    it "counts failure kinds across workers" do
+      enqueue(3, failure_kind: "agent")
+      client.reply = { "status" => "failed", "error" => "agent: x" }
+      w1, w2 = pair
+      outs = [ w1, w2, w1 ].map(&:run_one)
+      expect(outs.map(&:kind)).to eq(%i[done done stopped])
+      expect(said).to include("3 agent failures in a row, stopping")
+      expect([ crew.drain.set?, crew.stop.set? ]).to eq([ true, false ])
+    end
+
+    it "checks the sandbox once for the crew and says it once" do
+      sandbox = Triage::Processor::SandboxCheck
+      result = sandbox::Result.new(facts: sandbox::WANTED.dup, answer: "", denied: 1, stderr: "")
+      enqueue(2)
+      check = -> { events << :sandbox; result }
+      pair(sandbox_check: check).each { |w| expect(w.run_one.kind).to eq(:done) }
+      expect(events.count(:sandbox)).to eq(1)
+      expect(said.grep(/sandbox holds/).size).to eq(1)
+    end
+
+    it "says missing buckets once for the crew" do
+      quota.missing_ids = [ "3p-weekly" ]
+      enqueue(2)
+      pair.each { |w| expect(w.run_one.kind).to eq(:done) }
+      expect(said.grep(/3p-weekly/).size).to eq(1)
+    end
+
+    it "says once for the crew that parked jobs stay on disk" do
+      park(40)
+      client.claims = [ nil, nil ]
+      pair.each { |w| expect(w.run_one.kind).to eq(:empty) }
+      expect(said.grep(/parked job\(s\) stay on disk/).size).to eq(1)
+    end
+
+    it "leaves a parked dir in use alone, also past parked_keep_s" do
+      busy = park(5, topic_id: 9, age: config.parked_keep_s + 10)
+      crew.use(busy.job_dir)
+      expect(run_job(crew:).kind).to eq(:done)
+      expect(File.file?(busy.parked)).to be(true)
+      expect(File.read(File.join(busy.job_dir, "work.txt"))).to eq("kept")
+      expect(said).to be_empty
+    end
+
+    it "marks its job dir in use while the job runs" do
+      seen = []
+      step = ->(job) { seen << crew.in_use?(job.paths.job_dir); report }
+      expect(run_job([ step ], crew:).kind).to eq(:done)
+      park(40)
+      expect(run_job([ step ], crew:).kind).to eq(:done)
+      expect(jobs.map { |job| job.calls.first.first }).to eq(%i[run resume])
+      expect(seen).to eq([ true, true ])
+      expect(jobs.map { |job| crew.in_use?(job.paths.job_dir) }).to eq([ false, false ])
+    end
+
+    context "under a symlinked root" do
+      let(:root) do
+        FileUtils.mkdir_p(File.join(tmp, "real"))
+        File.join(tmp, "link").tap { |link| File.symlink(File.join(tmp, "real"), link) }
+      end
+
+      it "marks an adopted dir in use as the parked list names it" do
+        old = park(40)
+        seen = nil
+        expect(run_job([ ->(_) { seen = crew.in_use?(old.job_dir); report } ], crew:).kind).to eq(:done)
+        expect(seen).to be(true)
+        expect(crew.in_use?(old.job_dir)).to be(false)
+      end
+    end
+
+    it "sets stop and drain on low free space" do
+      @free = 12.7
+      expect(run_job(crew:).kind).to eq(:stopped)
+      expect([ crew.drain.set?, crew.stop.set? ]).to eq([ true, true ])
+    end
+
+    it "sets only drain on a quota stop" do
+      quota.verdicts = [ [ :stop, "weekly limit: 1% left" ] ]
+      expect(run_job(crew:).kind).to eq(:stopped)
+      expect([ crew.drain.set?, crew.stop.set? ]).to eq([ true, false ])
     end
   end
 end

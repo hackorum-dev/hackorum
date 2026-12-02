@@ -112,6 +112,15 @@ RSpec.describe Triage::Processor::CodexHome do
       expect(File.read(target)).to eq("x = 1\n")
     end
 
+    it "writes the config from 2 threads at once" do
+      3.times do |round|
+        File.write(template, "round = #{round}\n")
+        threads = Array.new(2) { Thread.new { 10.times { home.write_config! } } }
+        expect { threads.each(&:join) }.not_to raise_error
+        expect(File.read(target)).to eq(File.read(template))
+      end
+    end
+
     it "repairs a tampered or symlinked config without following it" do
       victim = File.join(root, "victim")
       File.write(victim, "keep")
@@ -195,7 +204,19 @@ RSpec.describe Triage::Processor::CodexHome do
         expect(home.forget_conversation(other)).to eq([ own ])
         expect([ own, next_one ].map { |f| File.exist?(f) }).to eq([ false, true ])
         expect(listed).to eq([ other ])
-        expect(Dir.children(File.dirname(home.forget_list))).to eq([ "codex-forget" ])
+        expect(Dir.children(File.dirname(home.forget_list)) - [ ".codex-forget.lock" ]).to eq([ "codex-forget" ])
+      end
+
+      it "keeps every thread of concurrent forgets listed until its file goes" do
+        ids = Array.new(8) { |i| format("01a2337b-0000-7000-8000-%012d", i) }
+        ids.each_with_index { |id, i| session("2026/11/#{format("%02d", i + 1)}", id, mtime: now - 86_400 * (8 - i)) }
+        ids.each { |id| session("2026/11/30", id, mtime: now - 3600, name: "rollout-x-#{id}.jsonl") if id != ids[0] }
+        newest = session("2026/12/01", ids[0], mtime: now)
+        threads = ids.map { |id| Thread.new { home.forget_conversation(id) } }
+        expect { threads.each(&:join) }.not_to raise_error
+        expect(File.exist?(newest)).to be true
+        expect(Dir.glob(File.join(home.path, "sessions", "**", "*.jsonl")).select { |f| ids[1..].any? { |id| f.end_with?("-#{id}.jsonl") } }).to be_empty
+        expect(listed).to eq([ ids[0] ])
       end
 
       it "drops a listed thread whose files are gone" do

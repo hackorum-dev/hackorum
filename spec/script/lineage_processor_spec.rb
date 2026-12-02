@@ -25,10 +25,12 @@ RSpec.describe "script/lineage_processor.rb" do
   end
 
   describe "--work triage" do
-    it "refuses a concurrency other than 1" do
-      _, err, status = run("--work", "triage", "--concurrency", "2")
-      expect(status.success?).to be(false)
-      expect(err).to include("triage runs one job at a time")
+    it "refuses a concurrency below 1" do
+      Dir.mktmpdir("unbuilt") do |root|
+        _, err, status = run("--work", "triage", "--root", root, "--concurrency", "0")
+        expect(status.success?).to be(false)
+        expect(err).to match(/concurrency/)
+      end
     end
 
     it "refuses an unknown phase" do
@@ -58,6 +60,22 @@ RSpec.describe "script/lineage_processor.rb" do
           FileUtils.mkdir_p([ File.join(root, "repo.git"), File.join(root, "inst") ])
           File.write(File.join(root, "inst", "builds.json"), "{}")
           ex.run
+        end
+      end
+
+      it "refuses a concurrency above 1 with agy" do
+        _, err, status = run("--work", "triage", "--root", @root, "--runner", "agy", "--concurrency", "2")
+        expect(status.success?).to be(false)
+        expect(err).to include("agy runs one job at a time")
+      end
+
+      it "refuses to start while the box lock is held" do
+        File.open(File.join(@root, "lock"), File::RDWR | File::CREAT) do |f|
+          f.flock(File::LOCK_EX)
+          _, err, status = run("--work", "triage", "--root", @root)
+          expect(status.exitstatus).to eq(1)
+          expect(err).to include("a job or a refresh is running")
+          expect(err).not_to include("login")
         end
       end
 

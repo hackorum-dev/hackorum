@@ -31,7 +31,11 @@ module Triage
         @path ||= begin
           dir = File.join(root, "codex-home")
           FileUtils.mkdir_p(root)
-          Dir.mkdir(dir, 0o700) unless File.symlink?(dir) || File.exist?(dir)
+          begin
+            Dir.mkdir(dir, 0o700) unless File.symlink?(dir) || File.exist?(dir)
+          rescue Errno::EEXIST
+            nil
+          end
           File.realpath(dir)
         end
       end
@@ -48,14 +52,8 @@ module Triage
         target = File.join(path, CONFIG)
         return false if same?(target, wanted)
 
-        tmp = File.join(path, ".#{CONFIG}.#{Process.pid}")
-        File.open(tmp, File::CREAT | File::EXCL | File::WRONLY | File::NOFOLLOW, 0o600, binmode: true) do |f|
-          f.write(wanted)
-        end
-        File.rename(tmp, target)
+        HostFile.write(target, wanted)
         true
-      ensure
-        FileUtils.rm_f(tmp) if tmp
       end
 
       def secrets(_job_path = nil)
@@ -95,22 +93,24 @@ module Triage
       # file of all: the quota is read from it, and a job's own file usually is the newest when it ends. A thread
       # with a file left stays listed for a later call. -> the removed paths
       def forget_conversation(thread_id)
-        ids = read_forget_list
-        if thread_id.is_a?(String) && thread_id.match?(THREAD_ID) && !ids.include?(thread_id)
-          ids << thread_id
-          write_forget_list(ids)
+        HostFile.locked(forget_list) do
+          ids = read_forget_list
+          if thread_id.is_a?(String) && thread_id.match?(THREAD_ID) && !ids.include?(thread_id)
+            ids << thread_id
+            write_forget_list(ids)
+          end
+          keep = newest_session
+          files = day_dirs.flat_map { |day| session_files(day).map(&:first) }
+          removed = []
+          left = ids.select do |id|
+            mine = files.select { |file| file.end_with?("-#{id}.jsonl") }
+            (mine - [ keep ]).each { |file| File.unlink(file) }
+            removed.concat(mine - [ keep ])
+            mine.include?(keep)
+          end
+          write_forget_list(left) unless left == ids
+          removed
         end
-        keep = newest_session
-        files = day_dirs.flat_map { |day| session_files(day).map(&:first) }
-        removed = []
-        left = ids.select do |id|
-          mine = files.select { |file| file.end_with?("-#{id}.jsonl") }
-          (mine - [ keep ]).each { |file| File.unlink(file) }
-          removed.concat(mine - [ keep ])
-          mine.include?(keep)
-        end
-        write_forget_list(left) unless left == ids
-        removed
       end
 
       private
@@ -129,17 +129,8 @@ module Triage
 
       # replaces the list, or a link at its name, at once
       def write_forget_list(ids)
-        dir = File.dirname(forget_list)
-        FileUtils.mkdir_p(dir)
-        tmp = File.join(dir, ".#{FORGET_LIST}.#{Process.pid}")
-        FileUtils.rm_f(tmp)
-        File.open(tmp, File::CREAT | File::EXCL | File::WRONLY | File::NOFOLLOW, 0o600) do |f|
-          f.write(ids.map { |id| "#{id}\n" }.join)
-          f.fsync
-        end
-        File.rename(tmp, forget_list)
-      ensure
-        FileUtils.rm_f(tmp) if tmp
+        FileUtils.mkdir_p(File.dirname(forget_list))
+        HostFile.write(forget_list, ids.map { |id| "#{id}\n" }.join)
       end
 
       # sessions/YYYY/MM/DD, newest first

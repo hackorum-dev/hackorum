@@ -142,15 +142,19 @@ Admins see the same page with more: a banner when the shown run is held ("held: 
 
 ## Processor
 
-The processor claims a bug thread from the server, runs an agent CLI on it in a container, its commands in the CLI's own sandbox, and checks the agent's test mechanically in a second container. It then uploads the result, the test files, the matrix and the logs. It handles one job at a time and holds the box lock while it runs.
+The processor claims a bug thread from the server, runs an agent CLI on it in a container, its commands in the CLI's own sandbox, and checks the agent's test mechanically in a second container. It then uploads the result, the test files, the matrix and the logs. `--concurrency N` (or `concurrency:` in `processor.yml`) runs N jobs at once, each in its own containers, sharing the builds and the login home.
+The processor holds the box lock from start to exit, and refuses to start while it is held (a refresh, `--clean`, another processor).
+agy runs at concurrency 1.
+Every container gets `TRIAGE_CPUS` / `TRIAGE_MEMORY` (default 32 / 48g), so N jobs need N times that, or smaller values.
+When a worker stops (quota, failures, ...) the other jobs finish. Low free space and INT / TERM (Ctrl-C) park them.
 
 Directories under the root:
 
 - `jobs/<topic>/<run>`: the job directory. The agent works here.
 - `ctl/<topic>/<run>`: control files of the processor (events, state, result, the report to upload, proxy log). The agent has no access.
-- `codex-home`: the codex login (`auth.json`), the `config.toml` the processor writes before each turn, codex's sessions, logs and databases (see "What is removed when"). One home shared by all jobs and mounted into the agent container, not copied per job: codex rotates its refresh tokens, so a copy that refreshed would invalidate the login of the others. Jobs run one at a time. Commands of the agent can not see it (see the sandbox below).
+- `codex-home`: the codex login (`auth.json`), the `config.toml` the processor writes before each turn, codex's sessions, logs and databases (see "What is removed when"). One home shared by all jobs and mounted into the agent container, not copied per job: codex rotates its refresh tokens, so a copy that refreshed would invalidate the login of the others. Concurrent jobs share the one home: codex locks a file in it around a token refresh. Commands of the agent can not see it (see the sandbox below).
 - `agy-home`: the agy login, shared by all jobs. Each job gets a copy.
-- `claude-home`: the Claude login (`.credentials.json`), claude's transcripts (`projects/`, `session-env/`) and its other state (see "What is removed when"). One home shared by all jobs and mounted into the agent container at its real path, not copied per job: the login refreshes its tokens, and jobs run one at a time. Commands of the agent can not see it, nor can the CLI's file tools (see the sandbox below).
+- `claude-home`: the Claude login (`.credentials.json`), claude's transcripts (`projects/`, `session-env/`) and its other state (see "What is removed when"). One home shared by all jobs and mounted into the agent container at its real path, not copied per job: the login refreshes its tokens. Concurrent jobs share the one home: claude locks a directory in it around a refresh. Commands of the agent can not see it, nor can the CLI's file tools (see the sandbox below).
 
 Three runners are supported: `codex` (the default), `agy` and `claude`. agy's prompt caching drains its subscription at the moment, so codex is the default; agy and claude stay selectable. Choose in this order: `--runner` of the scripts, `TRIAGE_RUNNER` in the environment, `runner:` in `config/triage/processor.yml`. The `task` commands load `TRIAGE_RUNNER` from `.env.triage`; a script run directly (such as the `mise exec` line under "Running") sees it only when it is exported. Every setting of a runner is in its own section of that file (`codex:`, `agy:`, `claude:`), and the overrides (`--effort`, `--model`) apply to the runner in use. The login, quota, nettest and sandboxtest tasks follow the same choice.
 
@@ -180,6 +184,7 @@ This does not read `.env.triage`: export what it sets (`TRIAGE_ROOT`, `TRIAGE_RU
 Flags:
 
 - `--limit N`: stop after N uploaded jobs.
+- `--concurrency N`: run N jobs at once (codex and claude), over `concurrency:` in the config.
 - `--phase NAME`: claim only from this phase, `requeue` or `first`. Repeatable.
 - `--runner codex|agy|claude`: the runner for this run, over `TRIAGE_RUNNER` and the config. Also on `task triage-one`.
 - `--effort low|medium|high`, `--model NAME`: effort and model of the runner in use. Default from its section of the config.
@@ -219,7 +224,6 @@ The processor stops on:
 - a refused bundle;
 - the login rejected (`task triage-login` again), and model capacity errors;
 - `sandbox`: a failed turn whose error names the sandbox, a codex or claude turn in which every command failed with a sandbox error, an agy turn in which agy refused actions and ran no command of the agent; and a sandbox check before the first claim that fails: run `task triage-sandboxtest`;
-- the box lock held by `task triage-refresh`;
 - an upload that was given up: the result is kept, see above;
 - less than `min_free_gb` free on the filesystem of the root, checked before each claim.
 
@@ -238,6 +242,7 @@ The processor stops on:
 - `turn_timeout_s`: agent time per job. `retry_turns`, `retry_timeout_s`: correction turns. codex has no timeout of its own: its container is killed 120 s after the turn's limit.
 - `sandbox_preflight`: check the agent's sandbox once per process before the first claim, and in `task triage-one` (default true). With codex the check costs no model call; with agy and claude it is one small model call.
 - `agent_container_args`: extra engine arguments for the agent container, before the image. Default `["--security-opt", "seccomp=unconfined", "--security-opt", "systempaths=unconfined"]` (docker; podman spells the second `unmask=ALL`): the sandboxes of the CLIs are built on user namespaces, which the engines' default seccomp profile refuses, and mount a fresh `/proc`, which the kernel refuses while the engine masks paths under `/proc`. Only the agent container gets them, the verification containers keep the defaults. The agent's user is not root in the container, so the unmasked `/proc` files give it what that user could read on the host. Without them the sandbox check fails, with all script lines `missing` (and agy has no sandbox at all: every command needs a review that headless mode can not give). `task triage-sandboxtest` then prints the CLI's own stderr lines about its sandbox, and `sh triage/userns-probe.sh` shows what the image allows under the default options and the two loosened ones.
+- `concurrency`: jobs at once (default 1, `--concurrency` overrides). agy runs at concurrency 1 (the processor refuses more).
 - `on_limit`, `limit_retry_s`: wait or stop, and how often to look again.
 - `limits`, `verify_limits`: custom builds, build time and bisect steps for the agent and for verification.
 - `keep_jobs`: keep the directories of uploaded runs (default false, see below).
@@ -381,6 +386,18 @@ Do this after the first-time setup above (`task triage-image`, `task triage-refr
    ```
 
    The `mise` command runs on the host. One run is uploaded, with status `done`, held as `dry`.
+
+6. Run two at once, long enough to cross a token refresh, once per runner (codex and claude; agy runs at concurrency 1).
+
+   ```
+   for t in 254423 254424 254425 254426; do rake "triage:requeue[$t]"; done   # on the server: several threads, not one
+   mise exec -- ruby script/lineage_processor.rb --work triage --concurrency 2
+   ```
+
+   Do not use `--limit`: stop it with Ctrl-C once the refresh has happened. See the refresh in the login home: with codex `last_refresh` in `<root>/codex-home/auth.json`, with claude `expiresAt` (or the mtime) of `<root>/claude-home/.credentials.json`. Check that:
+
+   - both jobs keep going after the refresh, and no job fails with `auth`;
+   - the two jobs build and run their servers at the same time (their logs overlap) without a port, shared memory or build directory clash.
 
 What only a real run can confirm, in this order:
 

@@ -13,7 +13,7 @@ module Triage
 
       COUNT = ->(v) { v.is_a?(Integer) && v > 0 }
       COUNT_OR_ZERO = ->(v) { v.is_a?(Integer) && v >= 0 }
-      OVERRIDABLE = %i[runner effort model turn_timeout_s on_limit].freeze
+      OVERRIDABLE = %i[runner effort model turn_timeout_s on_limit concurrency].freeze
       FRACTION = ->(v) { v.is_a?(Numeric) && v >= 0 && v <= 1 }
       STRING = ->(v) { v.is_a?(String) && !v.empty? }
       EFFORT = ->(v) { %w[low medium high].include?(v) }
@@ -58,7 +58,7 @@ module Triage
         limits: LIMITS, verify_limits: LIMITS,
         matrix_timeout_s: COUNT, points_timeout_s: COUNT, bisect_timeout_s: COUNT,
         verify_bisect: BOOLEAN,
-        max_log_files: COUNT
+        max_log_files: COUNT, concurrency: COUNT
       }.freeze
 
       attr_reader(*CHECKS.keys)

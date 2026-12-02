@@ -20,6 +20,12 @@ module Triage
       def self.parked(root)
         Dir.glob(File.join(root, "jobs", "*", "*", "parked")).map { |path| File.dirname(path) }.sort
       end
+
+      # for workers of a process that holds the lock itself
+      module Held
+        def self.hold(_root) = yield
+        def self.parked(root) = Lock.parked(root)
+      end
     end
   end
 end
