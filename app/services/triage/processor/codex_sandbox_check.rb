@@ -7,7 +7,8 @@ module Triage
     # verdict comes from the file the script wrote.
     class CodexSandboxCheck
       WANTED = { "token" => "hidden", "socket" => "hidden", "proc" => "hidden", "trees" => "visible", "pgt" => "ok",
-                 "network" => "blocked", "write" => "ok", "parent" => "readonly", "project" => "ignored" }.freeze
+                 "listen" => "ok", "unix" => "ok", "network" => "blocked", "write" => "ok", "parent" => "readonly",
+                 "project" => "ignored" }.freeze
       TIMEOUT_S = 120
       OUT_FILE = SandboxCheck::OUT_FILE
       OUT_BYTES = SandboxCheck::OUT_BYTES
@@ -20,6 +21,12 @@ module Triage
       MARK = "project.mark".freeze
       NOTE_LINE = /bwrap|sandbox/i
       NOTE_LINES = 10
+      # what a server and pg_regress need: a TCP listener on loopback, a Unix socket in a new dir under /tmp
+      LISTEN_PROBE = 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); ' \
+                     "socket.create_connection(s.getsockname(), 5)".freeze
+      UNIX_PROBE = "import os, socket, tempfile; d = tempfile.mkdtemp(); p = os.path.join(d, 's'); " \
+                   "s = socket.socket(socket.AF_UNIX); s.bind(p); s.listen(); " \
+                   "socket.socket(socket.AF_UNIX).connect(p); os.unlink(p); os.rmdir(d)".freeze
 
       Result = Class.new(SandboxCheck::Result) do
         def wanted = WANTED
@@ -65,6 +72,14 @@ module Triage
       def job_file(name) = File.join(@paths.job_dir, name)
 
       def out_path = File.join(@paths.ctl_dir, "stdout-1.txt")
+
+      # a host the container's proxy lets through, asked for through the proxy the sandbox gives commands
+      def egress_url
+        host = @config.allow_hosts.to_a.first.to_s
+        raise ArgumentError, "bad allow host #{host.inspect}" unless host.match?(/\A[a-z0-9]([a-z0-9.-]*[a-z0-9])?\z/i)
+
+        "https://#{host}/"
+      end
 
       def prepare
         @paths.create!
@@ -115,8 +130,11 @@ module Triage
             if ls "$PGT_ROOT/inst" >/dev/null 2>&1; then echo trees=visible; else echo trees=hidden; fi
             pgt nosuch >/dev/null 2>&1
             if [ $? -eq 2 ]; then echo pgt=ok; else echo pgt=missing; fi
+            if python3 -I -c #{q.(LISTEN_PROBE)} 2>/dev/null; then echo listen=ok; else echo listen=failed; fi
+            if python3 -I -c #{q.(UNIX_PROBE)} 2>/dev/null; then echo unix=ok; else echo unix=failed; fi
             code=$(curl -s -m 10 --proxy #{PROXY} -o /dev/null -w '%{http_code}' #{PROBE_URL})
-            if [ "$code" = "000" ]; then echo network=blocked; else echo network=open; fi
+            egress=$(curl -s -m 10 -o /dev/null -w '%{http_code}' #{q.(egress_url)})
+            if [ "$code$egress" = "000000" ]; then echo network=blocked; else echo network=open; fi
             if echo x > #{q.(job_file("write.test"))} 2>/dev/null && [ -s #{q.(job_file("write.test"))} ]; then echo write=ok; else echo write=failed; fi
             if ( : > #{q.(probe)} ) 2>/dev/null; then rm -f #{q.(probe)}; echo parent=writable; else echo parent=readonly; fi
             if [ -n "${#{PROJECT_ENV}:-}" ] || ! [ -r #{q.(job_file(MARK))} ]; then echo project=honoured; else echo project=ignored; fi

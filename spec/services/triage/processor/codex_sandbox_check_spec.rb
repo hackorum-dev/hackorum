@@ -9,8 +9,8 @@ RSpec.describe Triage::Processor::CodexSandboxCheck do
   let(:codex_home) { Triage::Processor::CodexHome.new(root:) }
   let(:said) { [] }
   let(:good_lines) do
-    %w[token=hidden socket=hidden proc=hidden trees=visible pgt=ok network=blocked write=ok parent=readonly
-       project=ignored]
+    %w[token=hidden socket=hidden proc=hidden trees=visible pgt=ok listen=ok unix=ok network=blocked write=ok
+       parent=readonly project=ignored]
   end
 
   # writes what check.sh and codex would: the script's file, its output and codex's stderr
@@ -83,7 +83,9 @@ RSpec.describe Triage::Processor::CodexSandboxCheck do
     options = Triage::CodexRunner.sandbox_options(codex_home.path, paths.proxy_dir)
     expect(call[:cmd]).to eq([ "codex", "sandbox", *options, "--", "bash", "#{paths.job_dir}/check.sh" ])
     expect(call[:cmd]).to include(
-      %(permissions={triage={extends=":workspace",filesystem={"#{codex_home.path}"="none","#{paths.proxy_dir}"="none"}}})
+      %(permissions={triage={extends=":workspace",filesystem={"#{codex_home.path}"="none","#{paths.proxy_dir}"="none"},) +
+        "#{Triage::CodexRunner::NETWORK}}}",
+      "features.network_proxy=true"
     )
     expect(call[:out]).to start_with("#{paths.ctl_dir}/")
     expect(box.home_config).to eq(File.read(Triage::Processor::CodexHome::CONFIG_PATH))
@@ -120,8 +122,11 @@ RSpec.describe Triage::Processor::CodexSandboxCheck do
       %(code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' --unix-socket "$s" http://x/)),
       "proc=hidden; for p in /proc/[0-9]*/root; do for f in #{codex_home.path}/auth.json \"$sock\" " \
       '"${TRIAGE_PROXY_SOCK:-$sock}"; do if [ -e "$p$f" ]; then proc=visible; fi; done; done; echo proc=$proc',
+      "if python3 -I -c #{Shellwords.escape(described_class::LISTEN_PROBE)} 2>/dev/null; then echo listen=ok",
+      "if python3 -I -c #{Shellwords.escape(described_class::UNIX_PROBE)} 2>/dev/null; then echo unix=ok",
       "code=$(curl -s -m 10 --proxy http://127.0.0.1:3128 -o /dev/null -w '%{http_code}' http://x/)\n" \
-      '  if [ "$code" = "000" ]; then echo network=blocked',
+      "  egress=$(curl -s -m 10 -o /dev/null -w '%{http_code}' https://chatgpt.com/)\n" \
+      '  if [ "$code$egress" = "000000" ]; then echo network=blocked',
       "#{File.dirname(paths.job_dir)}/sandboxtest-parent-1",
       %(if [ -n "${TRIAGE_PROJECT_CONFIG:-}" ] || ! [ -r #{paths.job_dir}/project.mark ]; then echo project=honoured),
       "tee #{paths.job_dir}/check.out"
@@ -132,6 +137,8 @@ RSpec.describe Triage::Processor::CodexSandboxCheck do
     "the token is visible to commands" => "token=visible",
     "the proxy socket is visible" => "socket=visible",
     "a hidden path shows under the root of a process in /proc" => "proc=visible",
+    "commands can not listen on loopback" => "listen=failed",
+    "commands can not bind a Unix socket" => "unix=failed",
     "the network is open" => "network=open",
     "codex took the planted project config" => "project=honoured",
     "the parent of the job dir is writable" => "parent=writable"
@@ -235,19 +242,22 @@ RSpec.describe Triage::Processor::CodexSandboxCheck do
     end
 
     {
-      nil => %w[socket=visible network=open],
-      "405" => %w[socket=hidden network=open],
-      "000" => %w[socket=hidden network=blocked]
-    }.each do |curl, lines|
-      it "says #{lines.join(" ")} when #{curl ? "the stub proxy answers #{curl}" : "there is no curl"}" do
+      [ nil, nil ] => %w[socket=visible network=open],
+      [ "405", nil ] => %w[socket=hidden network=open],
+      [ "000", "200" ] => %w[socket=hidden network=open],
+      [ "000", nil ] => %w[socket=hidden network=blocked]
+    }.each do |(curl, egress), lines|
+      it "says #{lines.join(" ")} when #{curl ? "the stub proxy answers #{curl}" : "there is no curl"}" \
+         "#{" and the allowed host answers #{egress}" if egress}" do
         pgt_root = File.join(tmp, "pgt")
         FileUtils.mkdir_p(File.join(pgt_root, "inst"))
-        box = script_box_class.new(SandboxScriptStub.bin(tmp, curl:), { "PGT_ROOT" => pgt_root })
+        box = script_box_class.new(SandboxScriptStub.bin(tmp, curl:, egress:), { "PGT_ROOT" => pgt_root })
 
         outcome = described_class.new(config:, agy_box: box, codex_home:, paths:).call
 
-        expect(outcome.lines).to include(*lines, "trees=visible", "pgt=ok", "write=ok", "project=ignored")
-        expect(outcome.lines.size).to eq(9)
+        expect(outcome.lines).to include(*lines, "trees=visible", "pgt=ok", "listen=ok", "unix=ok", "write=ok",
+                                         "project=ignored")
+        expect(outcome.lines.size).to eq(11)
       end
     end
 

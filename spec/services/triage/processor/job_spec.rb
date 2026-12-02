@@ -2110,7 +2110,8 @@ RSpec.describe Triage::Processor::Job do
     end
 
     def profile
-      %(permissions={triage={extends=":workspace",filesystem={"#{codex_home.path}"="none","#{paths.proxy_dir}"="none"}}})
+      %(permissions={triage={extends=":workspace",filesystem={"#{codex_home.path}"="none","#{paths.proxy_dir}"="none"},) +
+        "#{Triage::CodexRunner::NETWORK}}}"
     end
 
     it "uploads the verified answer of the first turn with codex's usage, model and effort" do

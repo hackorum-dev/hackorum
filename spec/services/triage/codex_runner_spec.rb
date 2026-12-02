@@ -77,14 +77,16 @@ RSpec.describe Triage::CodexRunner do
   end
 
   def profile
-    %(permissions={triage={extends=":workspace",filesystem={"#{codex_home.path}"="none","#{paths.proxy_dir}"="none"}}})
+    %(permissions={triage={extends=":workspace",filesystem={"#{codex_home.path}"="none","#{paths.proxy_dir}"="none"},) +
+      "#{described_class::NETWORK}}}"
   end
 
   def options
     [
       "--json", "--skip-git-repo-check", "--ignore-rules", "--output-schema", "#{paths.job_dir}/result.schema.json",
       "-m", config.model, "-c", %(model_reasoning_effort="#{config.effort}"),
-      "-c", 'default_permissions="triage"', "-c", profile, "-c", 'approval_policy="never"'
+      "-c", 'default_permissions="triage"', "-c", profile, "-c", "features.network_proxy=true",
+      "-c", 'approval_policy="never"'
     ]
   end
 
@@ -165,17 +167,19 @@ RSpec.describe Triage::CodexRunner do
   end
 
   describe ".sandbox_options" do
-    it "hides both paths from commands and refuses escalation" do
+    it "hides both paths from commands, keeps them off the network but on loopback, and refuses escalation" do
       expect(described_class.sandbox_options("/srv/t/codex-home", "/srv/t/ctl/1/r/proxy")).to eq(
         [ "-c", 'default_permissions="triage"',
-          "-c", 'permissions={triage={extends=":workspace",filesystem={"/srv/t/codex-home"="none","/srv/t/ctl/1/r/proxy"="none"}}}',
+          "-c", 'permissions={triage={extends=":workspace",filesystem={"/srv/t/codex-home"="none","/srv/t/ctl/1/r/proxy"="none"},' \
+                'network={enabled=true,allow_local_binding=true,allowed_domains=[],dangerously_allow_all_unix_sockets=true}}}',
+          "-c", "features.network_proxy=true",
           "-c", 'approval_policy="never"' ]
       )
     end
 
     it "escapes quotes and backslashes as JSON, which a TOML basic string reads alike" do
       options = described_class.sandbox_options("/a\"b\\c", "/p q\u00e9")
-      expect(options[3]).to eq(%(permissions={triage={extends=":workspace",filesystem={"/a\\"b\\\\c"="none","/p q\u00e9"="none"}}}))
+      expect(options[3]).to start_with(%(permissions={triage={extends=":workspace",filesystem={"/a\\"b\\\\c"="none","/p q\u00e9"="none"},network={))
     end
 
     it "refuses a path with a control character, DEL included" do

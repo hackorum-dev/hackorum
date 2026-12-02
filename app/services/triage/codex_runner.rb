@@ -15,6 +15,11 @@ module Triage
     # directory; code run outside the sandbox (the verification) can write all of them
     READ_BY_CODEX = %w[AGENTS.md AGENTS.override.md .agents .codex .git].freeze
     PROFILE = "triage".freeze
+    # without it commands can not bind or listen on any socket (no server, no pg_regress): commands get a network
+    # namespace of their own with loopback and Unix sockets, the only way out is codex's proxy, which lets no host
+    # through. Without features.network_proxy the same table opens the container's network.
+    NETWORK = "network={enabled=true,allow_local_binding=true,allowed_domains=[]," \
+              "dangerously_allow_all_unix_sockets=true}".freeze
     HOME_ENV = "CODEX_HOME".freeze
     CONTAINER_GRACE_S = 120
     MAX_ARGUMENT_BYTES = 100_000
@@ -44,7 +49,8 @@ module Triage
       filesystem = hidden.map { |path| "#{JSON.generate(path)}=\"none\"" }.join(",")
       [
         "-c", %(default_permissions="#{PROFILE}"),
-        "-c", %(permissions={#{PROFILE}={extends=":workspace",filesystem={#{filesystem}}}}),
+        "-c", %(permissions={#{PROFILE}={extends=":workspace",filesystem={#{filesystem}},#{NETWORK}}}),
+        "-c", "features.network_proxy=true",
         "-c", %(approval_policy="never")
       ]
     end
