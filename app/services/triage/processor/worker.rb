@@ -334,8 +334,11 @@ module Triage
         end
         job.uploaded!(reply["status"])
         done = { claim:, status: reply["status"], duration_s: fields[:duration_s], error: reply["error"] }
-        kind = count_failure(reply, fields)
-        @failed_runs = FAILED_STATUSES.include?(reply["status"]) ? @failed_runs + 1 : 0
+        # a refused thread says nothing about the processor: neither streak moves
+        unless fields[:failure_kind] == "refused"
+          kind = count_failure(reply, fields)
+          @failed_runs = FAILED_STATUSES.include?(reply["status"]) ? @failed_runs + 1 : 0
+        end
         return halt("#{@failures} #{kind} failures in a row, stopping", **done) if @failures >= @max_failures
         if @failed_runs >= MAX_FAILED_RUNS
           return halt("#{@failed_runs} failed runs in a row, stopping: look at them before going on", **done)

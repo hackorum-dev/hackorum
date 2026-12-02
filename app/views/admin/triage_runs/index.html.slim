@@ -1,5 +1,5 @@
 - content_for :title, "Admin - Triage runs"
-- filters = { status: @status, phase: @phase, held: @held, sort: @sort }.compact
+- filters = { status: @status, phase: @phase, held: @held, kind: @kind, sort: @sort }.compact
 
 .settings-page
   h1 Triage runs
@@ -11,6 +11,9 @@
       span.commit-sidebar-meta = "#{status}: #{n}  "
     - @held_counts.sort.each do |held, n|
       span.commit-sidebar-meta = "held #{held}: #{n}  "
+    - @kind_counts.sort.each do |kind, n|
+      = link_to "kind #{kind}: #{n}", admin_triage_runs_path(filters.merge(kind:)), class: "commit-sidebar-meta"
+      = "  "
   - if @totals&.first
     p.commit-sidebar-meta
       = "Tokens in/cached/out: #{@totals[0]}/#{@totals[1]}/#{@totals[2]}, average #{@totals[3].to_f.round(1)}s per run"

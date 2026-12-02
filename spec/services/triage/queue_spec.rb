@@ -131,12 +131,48 @@ RSpec.describe Triage::Queue do
       expect(described_class.next).to eq([ topic, "requeue" ])
     end
 
-    it "brings back the first phase of a topic" do
-      topic = bug_thread
-      create(:triage_run, topic:, status: "failed", phase: "first")
-      described_class.requeue_failed!
+    it "queues the topics of failed runs of both phases as requests" do
+      first, again = create_list(:topic, 2)
+      create(:triage_run, topic: first, status: "failed", phase: "first")
+      run = create(:triage_run, topic: again, status: "timeout", phase: "requeue")
+      create(:triage_request, topic: again, triage_run: run)
+      expect(described_class.requeue_failed!).to eq(2)
+      expect(TriageRequest.open.pluck(:topic_id)).to contain_exactly(first.id, again.id)
+      expect(described_class.phase_scope("requeue").to_a).to contain_exactly(first, again)
+    end
+
+    it "takes only the runs of the given failure kind" do
+      refused, agent = create_list(:topic, 2)
+      create(:triage_run, topic: refused, status: "failed", failure_kind: "refused")
+      create(:triage_run, topic: agent, status: "failed", failure_kind: "agent")
+      timed_out = create(:triage_run, topic: agent, status: "timeout")
+      expect(described_class.requeue_failed!(kind: "refused")).to eq(1)
+      expect(TriageRun.where(topic: refused)).to be_empty
+      expect(TriageRequest.open.pluck(:topic_id)).to eq([ refused.id ])
+      expect(TriageRun.where(topic: agent).count).to eq(2)
+      expect(described_class.requeue_failed!(kind: "refuse")).to eq(0)
+      expect(described_class.requeue_failed!(agent.id)).to eq(2)
+      expect(TriageRun.exists?(timed_out.id)).to be(false)
+    end
+
+    it "does not queue a topic with a done or claimed run newer than its failed one" do
+      done_later, claimed_later, failed_later = create_list(:topic, 3)
+      create(:triage_run, topic: done_later, status: "failed", failure_kind: "refused", created_at: 2.days.ago)
+      create(:triage_run, topic: done_later, phase: "requeue", created_at: 1.day.ago)
+      create(:triage_run, topic: claimed_later, status: "failed", created_at: 2.days.ago)
+      create(:triage_run, topic: claimed_later, status: "claimed", claimed_at: Time.current, phase: "requeue")
+      create(:triage_run, topic: failed_later, created_at: 2.days.ago)
+      create(:triage_run, topic: failed_later, status: "failed", phase: "requeue", created_at: 1.day.ago)
+      expect(described_class.requeue_failed!).to eq(3)
+      expect(TriageRequest.open.pluck(:topic_id)).to eq([ failed_later.id ])
+    end
+
+    it "deletes the failed runs of a merged topic without queueing it" do
+      target = create(:topic)
+      merged = create(:topic, merged_into_topic_id: target.id)
+      create(:triage_run, topic: merged, status: "failed", failure_kind: "refused")
+      expect { expect(described_class.requeue_failed!).to eq(1) }.not_to raise_error
       expect(TriageRequest.count).to eq(0)
-      expect(described_class.next).to eq([ topic, "first" ])
     end
 
     it "does not raise next to a separate open request" do

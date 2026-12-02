@@ -366,5 +366,30 @@ RSpec.describe Triage::Processor::Config do
     it "raises KeyError for an unknown kind" do
       expect { described_class.load.pattern(:nope) }.to raise_error(KeyError)
     end
+
+    it "takes codex's cybersecurity flag for a refusal" do
+      text = "This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request."
+      expect(described_class.load.pattern(:refused)).to match(text)
+    end
+
+    it "loads a section without refusal patterns, whose refusal pattern matches nothing" do
+      patterns = base["codex"]["patterns"].except("refused")
+      c = described_class.load(write(with_section("codex", "patterns" => patterns)))
+      [ "", "flagged for possible cybersecurity risk", "anything" ].each { |text| expect(c.pattern(:refused)).not_to match(text) }
+    end
+
+    it "takes refusal patterns in any runner's section" do
+      patterns = base["agy"]["patterns"].merge("refused" => [ "declined" ])
+      expect(described_class.load(write(with_section("agy", "patterns" => patterns))).merge(runner: "agy").pattern(:refused))
+        .to match("Declined to answer")
+    end
+
+    it "rejects an unknown or empty pattern list" do
+      { "refusd" => [ "x" ], "refused" => [] }.each do |key, list|
+        patterns = base["codex"]["patterns"].merge(key => list)
+        expect { described_class.load(write(with_section("codex", "patterns" => patterns))) }
+          .to raise_error(described_class::Error, /invalid value for patterns/), key
+      end
+    end
   end
 end

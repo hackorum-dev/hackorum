@@ -316,6 +316,7 @@ module Triage
         text = "#{kind}: #{message}"
         say("turn #{@state["turn"]} failed, #{text}")
         return denied(message, result) if kind == "denied"
+        return failure("refused", message, exit_code: result.exit_code) if kind == "refused"
         return park(text) if kind == "usage_limit"
         return sandbox_stop(text, result) if kind == "sandbox"
         return stopped(text) if STOPPING.include?(kind)

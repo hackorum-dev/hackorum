@@ -16,11 +16,14 @@ class Admin::TriageRunsController < Admin::BaseController
     @status = TriageRun::STATUSES.include?(params[:status]) ? params[:status] : nil
     @phase = TriageRun::PHASES.include?(params[:phase]) ? params[:phase] : nil
     @held = HELD_FILTERS.include?(params[:held]) ? params[:held] : nil
+    @kind_counts = TriageRun.where.not(failure_kind: nil).group(:failure_kind).count
+    @kind = @kind_counts.key?(params[:kind]) ? params[:kind] : nil
 
     runs = TriageRun.without_result.includes(:topic)
     runs = runs.where(status: @status) if @status
     runs = runs.where(phase: @phase) if @phase
     runs = runs.where(held: @held == "none" ? nil : @held) if @held
+    runs = runs.where(failure_kind: @kind) if @kind
     @runs = runs.order(@sort ? Arel.sql(SORTS[@sort]) : { created_at: :desc, id: :desc }).page(params[:page]).per(PER_PAGE)
 
     @status_counts = TriageRun.group(:status).count

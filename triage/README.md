@@ -111,9 +111,11 @@ Admin tasks:
 - `triage:release_dry`: publish all dry runs, except those of threads under a security hold.
 - `triage:release_run[run_id]`: publish one dry run.
 - `triage:unlink[a,b]`: delete the same-bug link of two threads and keep it deleted (see "Dismissals"). A merged thread stands for the thread it was merged into. Without a link it records the dismissal and says so. `ADMIN` is optional here.
-- `triage:requeue_failed[topic_id]`: delete failed and timed out runs, so the queue offers the threads again. Without an id, all of them.
+- `triage:requeue_failed[topic_id,kind]`: delete failed and timed out runs and queue their threads again as requests (phase `requeue`), whatever phase the deleted runs had, unless a done or running run of the thread came after its failed one. Without an id, all threads; with a kind, only runs of that failure kind (`rake "triage:requeue_failed[,refused]"`). Merged threads are not queued.
 
 `release`, `clear`, `release_dry` and `release_run` need `ADMIN=<admin username>`.
+
+Failed threads with another runner: `rake "triage:requeue_failed[,refused]"` (or without the kind for every failed thread), then on the box `script/lineage_processor.rb --work triage --runner <runner> --phase requeue`: that processor takes only the requeued threads. A processor started without `--phase` serves requeued threads before new ones too, so start the one meant for them first.
 
 ### The triage page
 
@@ -131,7 +133,7 @@ Admins see the same page with more: a banner when the shown run is held ("held: 
 
 ### Admin pages
 
-- `/admin/triage_runs` ("Triage Runs" in the admin menu): all runs with queue counts, filters (status, phase, held) and sorting. A run page (`/admin/triage_runs/:id`) shows the run's checks, commits, links, all files, the tail of the agent logs and the result. Buttons: "Re-queue thread" (same as `triage:requeue`) and "Release" for a dry run (same as `triage:release_run`).
+- `/admin/triage_runs` ("Triage Runs" in the admin menu): all runs with queue counts, filters (status, phase, held, failure kind) and sorting. A run page (`/admin/triage_runs/:id`) shows the run's checks, commits, links, all files, the tail of the agent logs and the result. Buttons: "Re-queue thread" (same as `triage:requeue`) and "Release" for a dry run (same as `triage:release_run`).
 - `/admin/triage_holds` ("Triage Holds" in the admin menu): the threads with an active security hold, the reason and the held run. Buttons: "Release" (publish the current run) and "Clear" (same as `triage:release` and `triage:clear`). The current run is the one these publish; when it is not the held run (later runs of a held thread are held too), the row names it ("Release publishes run N", with its tags and security reason), and the confirmation of both buttons names the run. It also counts the unreleased dry runs that `triage:release_dry` would publish and links to the dry runs; publishing all of them stays `triage:release_dry`.
 
 ### Dismissals
@@ -200,6 +202,7 @@ Failure kinds of an uploaded failed run:
 
 - `timeout`: the agent ran out of time.
 - `agent`: the runner failed without a usable answer.
+- `refused`: the model refused the thread, such as codex's "flagged for possible cybersecurity risk" (the `refused` patterns of the runner's section). The run fails at once: it never parks, is never retried as a turn without model output, and counts toward neither stop below. `requeue_failed` can pick these runs alone, see "Server side".
 - `schema`: the result does not match `result.schema.json`, or breaks a rule the server checks (such as `impact` exactly with `confirmed_bug`), after the correction turn.
 - `verify`: the mechanical check does not confirm the agent's test or claims, or `affected_versions` or an `already_fixed` verdict disagree with the measured table after the correction turn.
 - `leak`: the login token was found in something that would be uploaded. Nothing of the run is uploaded.
@@ -208,7 +211,7 @@ Failure kinds of an uploaded failed run:
 The processor stops on:
 
 - three `processor`, `agent` or `schema` failures in a row, or `ingest` ones (the server could not take the result in);
-- five failed runs in a row of any kind, `verify`, `timeout` and `leak` included. A run with status `done` resets both counts;
+- five failed runs in a row of any kind, `verify`, `timeout` and `leak` included. A run with status `done` resets both counts; a `refused` run leaves both as they were;
 - three runs in a row that the server does not take: the claim was lost, or the upload was refused;
 - a refused bundle;
 - the login rejected (`task triage-login` again), and model capacity errors;

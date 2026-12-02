@@ -56,17 +56,23 @@ module Triage
       TriageRequest.open.find_by!(topic_id: topic.id)
     end
 
-    def self.requeue_failed!(topic_id = nil)
+    # every topic of a deleted run is queued again, so --phase requeue serves exactly them
+    def self.requeue_failed!(topic_id = nil, kind: nil)
       runs = TriageRun.where(status: %w[failed timeout])
       runs = runs.where(topic_id:) if topic_id.present?
+      runs = runs.where(failure_kind: kind) if kind.present?
       TriageRun.transaction do
-        rows = runs.pluck(:id, :topic_id, :phase)
+        rows = runs.pluck(:id, :topic_id, :created_at)
         ids = rows.map(&:first)
         TriageRequest.where(triage_run_id: ids).delete_all
         TriageLink.where(triage_run_id: ids).update_all(triage_run_id: nil)
         TriageHold.where(triage_run_id: ids).update_all(triage_run_id: nil)
         TriageRun.where(id: ids).delete_all
-        Topic.active.where(id: rows.select { |_, _, phase| phase == "requeue" }.map(&:second).uniq).find_each { |t| requeue!(t) }
+        failed_at = rows.group_by(&:second).transform_values { |r| r.map(&:third).max }
+        # a done or running run after the failure already answered the thread
+        answered = TriageRun.where(topic_id: failed_at.keys, status: %w[done claimed]).group(:topic_id).maximum(:created_at)
+        again = failed_at.keys.reject { |id| answered[id] && answered[id] > failed_at[id] }
+        Topic.active.where(id: again).find_each { |t| requeue!(t) }
         ids.size
       end
     end

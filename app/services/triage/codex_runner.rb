@@ -24,7 +24,7 @@ module Triage
     CONTAINER_GRACE_S = 120
     MAX_ARGUMENT_BYTES = 100_000
     # the first that matches a failed turn's error text wins
-    TEXT_KINDS = %i[sandbox auth usage_limit capacity].freeze
+    TEXT_KINDS = %i[refused sandbox auth usage_limit capacity].freeze
 
     Result = Processor::Turns::Result
     Parsed = Struct.new(

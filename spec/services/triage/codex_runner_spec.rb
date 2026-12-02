@@ -423,6 +423,14 @@ RSpec.describe Triage::CodexRunner do
       expect(result.error_message).to eq("model blew up")
     end
 
+    it "calls codex's cybersecurity flag refused, whatever else the text says" do
+      text = "This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request. " \
+             "Otherwise, confirm that the access_programs.cyber parameter is set to the appropriate tier, and note that " \
+             "some cybersecurity requests are still limited, even when Daybreak is on."
+      expect(turn(failed_turn(text), exit_code: 1).failure_kind).to eq("refused")
+      expect(turn(failed_turn("#{text} try again later, quota, unauthorized"), exit_code: 1).failure_kind).to eq("refused")
+    end
+
     it "checks sandbox, then auth, then the limit, then capacity" do
       expect(turn(failed_turn("sandbox: 401 Unauthorized"), exit_code: 1).failure_kind).to eq("sandbox")
       expect(turn(failed_turn("Unauthorized and usage limit"), exit_code: 1).failure_kind).to eq("auth")

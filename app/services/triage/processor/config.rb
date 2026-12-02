@@ -21,10 +21,13 @@ module Triage
       HOSTS = ->(v) { v.is_a?(Array) && v.all? { |h| h.is_a?(String) && h.match?(%r{\A[^\s/]+\z}) } }
       BOOLEAN = ->(v) { v == true || v == false }
       ARGS = ->(v) { v.is_a?(Array) && v.all? { |a| a.is_a?(String) && !a.empty? && !a.match?(/[\n\0]/) } }
+      PATTERN_KINDS = %w[auth capacity sandbox usage_limit].freeze
+      OPTIONAL_PATTERN_KINDS = %w[refused].freeze
       PATTERNS = lambda do |v|
-        v.is_a?(Hash) && v.keys.sort == %w[auth capacity sandbox usage_limit] &&
+        v.is_a?(Hash) && (PATTERN_KINDS - v.keys).empty? && (v.keys - PATTERN_KINDS - OPTIONAL_PATTERN_KINDS).empty? &&
           v.values.all? { |l| l.is_a?(Array) && l.any? && l.all?(&STRING) }
       end
+      NEVER = /(?!)/
       SECTION = ->(v) { v.is_a?(Hash) }
 
       SECTIONS = {
@@ -139,6 +142,8 @@ module Triage
       end
 
       def pattern(kind)
+        return NEVER if OPTIONAL_PATTERN_KINDS.include?(kind.to_s) && !patterns.key?(kind.to_s)
+
         list = patterns.fetch(kind.to_s)
         Regexp.new(Regexp.union(list).source, Regexp::IGNORECASE)
       end

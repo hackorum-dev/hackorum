@@ -242,6 +242,22 @@ RSpec.describe Triage::AgyRunner do
     end
   end
 
+  context "with a refusal the agy section names" do
+    let(:config) do
+      data = YAML.load_file(Triage::Processor::Config::DEFAULT_PATH)
+      data["agy"]["patterns"]["refused"] = [ "declined to help" ]
+      path = File.join(Dir.mktmpdir, "processor.yml")
+      File.write(path, data.to_yaml)
+      Triage::Processor::Config.load(path, runner: "agy")
+    end
+    let(:container) { { exit_code: 3, timed_out: false, aborted: false, duration_s: 1.0 } }
+    let(:out_text) { result_event(status: "ERROR", error: "The model declined to help, try again later: MODEL_CAPACITY_EXHAUSTED") }
+
+    it "is refused, before the other kinds" do
+      expect(outcome.failure_kind).to eq("refused")
+    end
+  end
+
   context "with empty output" do
     let(:container) { { exit_code: 1, timed_out: false, aborted: false, duration_s: 1.0 } }
 

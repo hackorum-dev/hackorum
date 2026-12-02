@@ -26,6 +26,8 @@ codex:
       # a bare status code would match the digits of request ids
       - "503 Service"
       - server is busy
+    refused:
+      - flagged for possible cybersecurity risk
     auth:
       - unauthorized
       - unauthorised

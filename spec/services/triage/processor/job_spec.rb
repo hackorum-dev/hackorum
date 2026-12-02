@@ -678,6 +678,25 @@ RSpec.describe Triage::Processor::Job do
       end
     end
 
+    describe "a refusal" do
+      [ true, false ].each do |output|
+        it "fails the job as refused after that one turn, #{output ? "with" : "without"} model output" do
+          runner.name = "codex"
+          runner.steps << failed("refused", "This content was flagged for possible cybersecurity risk.", output:)
+
+          report = job.run(bundle)
+
+          expect(report.kind).to eq(:upload)
+          expect(report.fields).to include(exit_code: 3, failure_kind: "refused",
+                                           error_message: "This content was flagged for possible cybersecurity risk.")
+          expect(runner.calls.size).to eq(1)
+          expect(slept).to be_empty
+          expect(state).to include("stage" => "upload", "parks" => 0, "unknown_failures" => 0)
+          expect(state["parked_reason"]).to eq("the report waits for its upload")
+        end
+      end
+    end
+
     describe "a failure without model output" do
       it "waits limit_retry_s once and tries again" do
         runner.steps << failed("agent", "agy failed (exit 3)", output: false, conversation: nil) << ok

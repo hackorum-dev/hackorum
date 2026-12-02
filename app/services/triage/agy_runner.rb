@@ -269,7 +269,8 @@ module Triage
 
         return "agent"
       end
-      if text.match?(@config.pattern(:sandbox)) then "sandbox"
+      if text.match?(@config.pattern(:refused)) then "refused"
+      elsif text.match?(@config.pattern(:sandbox)) then "sandbox"
       elsif text.match?(@config.pattern(:auth)) then "auth"
       elsif text.match?(@config.pattern(:usage_limit)) then "usage_limit"
       elsif text.match?(@config.pattern(:capacity)) then "capacity"

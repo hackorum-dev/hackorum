@@ -56,8 +56,8 @@ namespace :triage do
     puts linked ? "unlinked" : "no link, #{recorded ? 'dismissal recorded' : 'already dismissed'}"
   end
 
-  desc "Delete failed and timed out triage runs so the queue picks the topics again"
-  task :requeue_failed, [ :topic_id ] => :environment do |_, args|
-    puts Triage::Queue.requeue_failed!(args[:topic_id].presence)
+  desc "Delete failed and timed out triage runs (of one topic, of one failure kind) and queue their topics again"
+  task :requeue_failed, [ :topic_id, :kind ] => :environment do |_, args|
+    puts Triage::Queue.requeue_failed!(args[:topic_id].presence, kind: args[:kind].presence)
   end
 end

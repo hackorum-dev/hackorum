@@ -496,6 +496,28 @@ RSpec.describe Triage::Processor::Worker do
       expect(said).to include("5 failed runs in a row, stopping: look at them before going on")
     end
 
+    context "with refused runs" do
+      let(:echo) { ->(fields) { { "status" => fields[:failure_kind] ? "failed" : "done", "failure_kind" => fields[:failure_kind] } } }
+
+      it "goes on through any number of refused runs in a row" do
+        outs = failing([ "refused" ] * 6, reply: echo)
+        expect(outs.map(&:kind)).to all(eq(:done))
+        expect(stop.set?).to be(false)
+      end
+
+      it "neither counts nor resets a run of agent failures" do
+        outs = failing(%w[agent agent refused agent], reply: echo)
+        expect(outs.map(&:kind)).to eq(%i[done done done stopped])
+        expect(said).to include(a_string_including("3 agent failures in a row"))
+      end
+
+      it "neither counts nor resets a run of failed runs" do
+        outs = failing(%w[verify verify verify verify refused verify], reply: echo)
+        expect(outs.map(&:kind)).to eq(%i[done done done done done stopped])
+        expect(said).to include("5 failed runs in a row, stopping: look at them before going on")
+      end
+    end
+
     it "does not stop after four failed runs and a success" do
       outs = failing([ "verify", "verify", "verify", "verify", nil, "verify", "verify" ])
       expect(outs.map(&:kind)).to all(eq(:done))

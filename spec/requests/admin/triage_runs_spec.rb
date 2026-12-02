@@ -62,6 +62,17 @@ RSpec.describe "Admin::TriageRuns", type: :request do
       expect(response.body).not_to include("Crash in foo")
     end
 
+    it "filters by failure kind and counts the kinds" do
+      create(:triage_run, topic: create(:topic, title: "Refused one"), status: "failed", failure_kind: "refused")
+      get admin_triage_runs_path(kind: "refused")
+      expect(response.body).to include("Refused one", "kind refused: 1", "kind schema: 1")
+      expect(response.body).not_to include("Broken run", "Crash in foo")
+      expect(response.body).to include(admin_triage_runs_path(kind: "schema"))
+
+      get admin_triage_runs_path(kind: "nope")
+      expect(response.body).to include("Refused one", "Broken run", "Crash in foo")
+    end
+
     it "ignores unknown filters and sorts" do
       get admin_triage_runs_path(status: "x", held: "y", sort: "z; drop")
       expect(response).to have_http_status(:ok)
