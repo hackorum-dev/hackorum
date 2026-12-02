@@ -16,8 +16,8 @@ module Triage
       wanted = agent_links(run, result, test_topic_id) + fix_links(run) + signature_links(run)
       stored = wanted.map do |other_id, evidence, source, details|
         link = TriageLink.upsert_pair!(run.topic_id, other_id, evidence:, source:, run:, details:)
-        [ other_id, link.id ]
-      end
+        [ other_id, link&.id ]
+      end.select(&:last)
       mechanical = wanted.select { |_, evidence| MECHANICAL.include?(evidence) }.map(&:first)
       pairs = stored.uniq(&:first)
       rows = TriageLink.where(id: pairs.map(&:last)).index_by(&:id)

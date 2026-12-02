@@ -7,6 +7,31 @@ RSpec.describe Triage::TopicMerge do
     TriageLink.all.map { |l| [ l.topic_id, l.other_topic_id ] }
   end
 
+  describe "dismissals" do
+    let(:admin) { create(:user, admin: true) }
+
+    [ "target without triage", "target with triage" ].each do |kind|
+      it "move to the target when the #{kind}" do
+        source, target, x, y, z = create_list(:topic, 5)
+        create(:triage_run, topic: source)
+        create(:triage_run, topic: target) if kind == "target with triage"
+        commit = create(:commit)
+        Triage::Dismissals.dismiss_link!(source.id, x.id, by: admin)
+        Triage::Dismissals.dismiss_link!(y.id, source.id, by: admin)
+        Triage::Dismissals.dismiss_link!(source.id, target.id, by: admin)
+        Triage::Dismissals.dismiss_link!(target.id, z.id, by: admin)
+        Triage::Dismissals.dismiss_link!(source.id, z.id, by: admin)
+        TriageDismissal.create!(topic: source, commit: commit)
+        described_class.call(source:, target:)
+        expect(TriageDismissal.where.not(commit_id: nil).pluck(:topic_id, :commit_id)).to eq([ [ target.id, commit.id ] ])
+        expect(TriageDismissal.where(commit_id: nil).map { |d| [ d.topic_id, d.other_topic_id ] })
+          .to match_array([ [ target.id, x.id ].sort, [ target.id, y.id ].sort, [ target.id, z.id ].sort ])
+        expect(TriageDismissal.link_dismissed?(target.id, x.id)).to be(true)
+        expect(TriageDismissal.link_dismissed?(y.id, target.id)).to be(true)
+      end
+    end
+  end
+
   describe "target without triage" do
     it "moves runs, checks, commits and requests and re-points links" do
       source, target, third = create(:topic), create(:topic), create(:topic)

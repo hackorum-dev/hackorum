@@ -548,6 +548,18 @@ RSpec.describe Triage::Ingestor do
       expect(Triage::BotNote.new(topic).note).to be_nil
     end
 
+    it "holds a run that matches a held thread although their link was dismissed" do
+      held = create(:triage_run, result: triage_result)
+      create(:triage_check, triage_run: held, topic: held.topic, signature: { "checks" => [], "crash" => "assert: x", "diff_sha" => nil, "excerpt" => "" })
+      create(:triage_hold, topic: held.topic)
+      Triage::Dismissals.dismiss_link!(topic.id, held.topic_id, by: create(:user, admin: true))
+      with_env("TRIAGE_PUBLISH" => "1") { ingest(triage_result, triage_files(@dir, matrix: assert_matrix("assert: x"))) }
+      expect(run.reload.held).to eq("security")
+      expect(TriageLink.count).to eq(0)
+      expect(TriageHold.active.where(topic_id: topic.id).count).to eq(1)
+      expect(Triage::BotNote.new(topic).note).to be_nil
+    end
+
     it "does not hold a run that crashes with a plain signal" do
       held = create(:triage_run, result: triage_result)
       create(:triage_check, triage_run: held, topic: held.topic, signature: { "checks" => [], "crash" => "signal: 11", "diff_sha" => nil, "excerpt" => "" })

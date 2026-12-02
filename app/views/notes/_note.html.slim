@@ -9,6 +9,8 @@
     - if note.last_editor && note.last_editor_id != note.author_id
       span.note-edit-info = "edited by #{display_name_for_user(note.last_editor)}"
   .note-body = simple_format(h(note.body))
+  - if triage_bot_note?(note)
+    .note-triage-link = link_to "Triage details ›", topic_triage_path(note.topic)
 
   - if note.note_tags.any?
     .note-tags

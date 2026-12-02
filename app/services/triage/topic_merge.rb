@@ -10,6 +10,7 @@ module Triage
     end
 
     def self.call(source:, target:, source_bot_note_ids: [])
+      move_dismissals(source, target)
       target_held = TriageHold.active.exists?(topic_id: target.id)
       if TriageRun.done.exists?(topic_id: target.id)
         keep(source, target, source_bot_note_ids)
@@ -20,6 +21,24 @@ module Triage
         own_tests!(TriageRun.where(topic_id: target.id, test_topic_id: target.id))
       end
     end
+
+    def self.move_dismissals(source, target)
+      TriageDismissal.where(topic_id: source.id).or(TriageDismissal.where(other_topic_id: source.id)).to_a.each do |d|
+        if d.commit_id
+          d.update!(topic_id: target.id) unless TriageDismissal.commit_dismissed?(target.id, d.commit_id)
+        else
+          other = d.topic_id == source.id ? d.other_topic_id : d.topic_id
+          unless other == target.id || TriageDismissal.link_dismissed?(target.id, other)
+            low, high = TriageLink.pair(target.id, other)
+            d.update!(topic_id: low, other_topic_id: high)
+            next
+          end
+        end
+        d.destroy! if d.persisted? && (d.topic_id == source.id || d.other_topic_id == source.id)
+      end
+      Triage::Dismissals.apply!(target.id)
+    end
+    private_class_method :move_dismissals
 
     def self.keep(source, target, note_ids)
       Note.where(id: note_ids).destroy_all

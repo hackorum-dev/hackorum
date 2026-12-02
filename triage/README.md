@@ -108,12 +108,35 @@ Admin tasks:
 - `triage:requeue[topic_id]`: queue another run for a thread.
 - `triage:release[topic_id]`: decide a security hold as released and publish the current run.
 - `triage:clear[topic_id]`: clear a security hold, the thread is not held again by the agent.
-- `triage:release_dry`: publish all dry runs.
+- `triage:release_dry`: publish all dry runs, except those of threads under a security hold.
 - `triage:release_run[run_id]`: publish one dry run.
-- `triage:unlink[a,b]`: delete the same-bug link of two threads.
+- `triage:unlink[a,b]`: delete the same-bug link of two threads and keep it deleted (see "Dismissals"). A merged thread stands for the thread it was merged into. Without a link it records the dismissal and says so. `ADMIN` is optional here.
 - `triage:requeue_failed[topic_id]`: delete failed and timed out runs, so the queue offers the threads again. Without an id, all of them.
 
 `release`, `clear`, `release_dry` and `release_run` need `ADMIN=<admin username>`.
+
+### The triage page
+
+A thread with a published run has a page at `/topics/:topic_id/triage`: the verdict, the matrix of versions and flavors, the commits, the files, the prose of the result, same-bug and related threads, custom builds and the other published runs. The thread page links to it from the sidebar ("Details") and from the bot's note ("Triage details"). A merged thread redirects (301) to the page of the thread it was merged into.
+
+Non-admins get the latest published run, admins the latest done run (held included, with a banner). `?run=<id>` selects an earlier published run of the same thread. For non-admins, a thread without a published run answers 404, as does any run that is not visible to them. All text of a result is written by the agent, so it is shown as escaped text only.
+
+Files are downloads at `/topics/:topic_id/triage/files/:id`, always `text/plain` with `Content-Disposition: attachment`, never shown in the browser. The public files are `test.json`, `test.patch`, `debug.patch`, `custom_builds.json` and the logs under `logs/`, except the agent's own logs. The agent logs, `matrix.json`, `points.json` and `bisect.json` are for admins only.
+
+A thread under an active security hold keeps showing its older published run (text and matrix), but none of its files are served to non-admins, and its custom builds and same-bug links are not shown. The page then says only "Files are not available at the moment.", with no word about a hold. The same note and a 404 for the test files apply when a run reuses the test of another thread and that thread is under an active hold, or its latest done run with a `test.patch` is not published. Runs that are held or not published are 404 for non-admins, never 403.
+
+For non-admins, a same-bug link is shown only when the other thread has a public triage and no active hold, and the run that made the link is published; a thread under an active hold shows none. A related thread named by the agent is shown when it exists and is not under an active hold; it needs no triage of its own.
+
+Admins see the same page with more: a banner when the shown run is held ("held: security" or "held: dry run, not public"), any done run through `?run=`, a "not public" mark on files and threads the public does not get, and a bar with a link to the admin run page, "Re-queue thread" and, for an unreleased dry run, "Release dry run". Each commit link made by the triage has a "Remove" button and each same-bug link a "Remove link" button.
+
+### Admin pages
+
+- `/admin/triage_runs` ("Triage Runs" in the admin menu): all runs with queue counts, filters (status, phase, held) and sorting. A run page (`/admin/triage_runs/:id`) shows the run's checks, commits, links, all files, the tail of the agent logs and the result. Buttons: "Re-queue thread" (same as `triage:requeue`) and "Release" for a dry run (same as `triage:release_run`).
+- `/admin/triage_holds` ("Triage Holds" in the admin menu): the threads with an active security hold, the reason and the held run. Buttons: "Release" (publish the current run) and "Clear" (same as `triage:release` and `triage:clear`). The current run is the one these publish; when it is not the held run (later runs of a held thread are held too), the row names it ("Release publishes run N", with its tags and security reason), and the confirmation of both buttons names the run. It also counts the unreleased dry runs that `triage:release_dry` would publish and links to the dry runs; publishing all of them stays `triage:release_dry`.
+
+### Dismissals
+
+"Remove" and "Remove link" on the triage page, or `triage:unlink`, deletes a same-bug link or a commit link made by the triage and records a dismissal in `triage_dismissals`. A later run of either thread does not bring it back: the link is not made again and the commit is not linked again. Dismissals follow a topic merge: the dismissals of both threads apply to the merged thread, and the merge removes the triage commit links and same-bug links of the merged thread that one of them covers. A dismissal does not touch holds. Only commit links with source `triage` are removed, by "Remove" or by a merge; that includes an `llm` link the triage confirmed, which the publisher turned into a `triage` link. Trailer and other `llm` links are never removed this way.
 
 ## Processor
 

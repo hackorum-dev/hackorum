@@ -54,5 +54,11 @@
       = link_to admin_classification_runs_path, class: admin_nav_link_class(:classification_runs) do
         i.fas.fa-tags
         span Classification Runs
+      = link_to admin_triage_runs_path, class: admin_nav_link_class(:triage_runs) do
+        i.fas.fa-bug
+        span Triage Runs
+      = link_to admin_triage_holds_path, class: admin_nav_link_class(:triage_holds) do
+        i.fas.fa-user-shield
+        span Triage Holds
 
 = render template: 'layouts/application'

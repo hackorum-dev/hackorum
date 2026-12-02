@@ -1,0 +1,19 @@
+.triage-matrix-wrap
+  table.triage-matrix
+    thead
+      tr
+        th
+        - matrix[:versions].each do |version|
+          th = version
+    tbody
+      - matrix[:flavors].each do |flavor|
+        tr
+          th = flavor
+          - matrix[:versions].each do |version|
+            - check = matrix[:cells][[ version, flavor ]]
+            - if check
+              td class=triage_cell_class(check) title=([ triage_sha(check.sha).presence, check.checked_at&.strftime("%Y-%m-%d") ].compact.join(", ")) = triage_cell_text(check)
+            - else
+              td
+- if matrix[:cells].values.any?(&:custom)
+  p.triage-muted * custom build

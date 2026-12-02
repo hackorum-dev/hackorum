@@ -44,9 +44,12 @@ module Triage
       end
     end
 
+    def releasable_dry
+      TriageRun.where(held: "dry", released_at: nil).where.not(topic_id: TriageHold.active.select(:topic_id))
+    end
+
     def release_all_dry!(by:)
-      runs = TriageRun.where(held: "dry", released_at: nil).where.not(topic_id: TriageHold.active.select(:topic_id)).to_a
-      runs.count do |run|
+      releasable_dry.to_a.count do |run|
         release_dry!(run, by:)
         true
       rescue => e

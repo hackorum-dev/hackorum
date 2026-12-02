@@ -1,0 +1,98 @@
+- content_for :title, "Admin - Triage run #{@run.id}"
+
+.settings-page
+  h1 = "Run #{@run.id}: #{@topic.title}"
+  p
+    = link_to "open thread", topic_path(@topic)
+    - if @run.published?
+      |  /
+      = link_to "triage page", topic_triage_path(@topic, run: @run.id)
+    |  /
+    = link_to "all runs", admin_triage_runs_path
+  - if @hold
+    p
+      strong = link_to "Thread is under an active #{@hold.reason} hold", admin_triage_holds_path
+  table.email-table
+    tr
+      th Status
+      td = @run.failure_kind.present? ? "#{@run.status} (#{@run.failure_kind})" : @run.status
+    tr
+      th Phase / worker
+      td = "#{@run.phase} / #{@run.worker}"
+    tr
+      th Held
+      td
+        - if @run.held
+          = @run.held
+          - if @run.released_at
+            = " (released #{absolute_time_display(@run.released_at)}#{" by #{@run.released_by.username}" if @run.released_by})"
+        - else
+          | no
+    tr
+      th Model / effort / prompt
+      td = "#{@run.model} / #{@run.effort} / #{@run.prompt_version}"
+    tr
+      th Claimed / finished
+      td = [ @run.claimed_at, @run.finished_at ].map { |t| t ? absolute_time_display(t) : "-" }.join(" / ")
+    tr
+      th Messages seen
+      td = @run.message_count
+    tr
+      th Duration
+      td = @run.duration_s ? "#{@run.duration_s.round}s" : ""
+    tr
+      th Tokens in/cached/out
+      td = "#{@run.input_tokens}/#{@run.cached_input_tokens}/#{@run.output_tokens}"
+    tr
+      th Verdict
+      td = @tags.join(" - ")
+    - if @run.error.present?
+      tr
+        th Error
+        td
+          pre = @run.error
+  - unless @topic.merged_into_topic_id
+    = button_to "Re-queue thread", requeue_admin_triage_run_path(@run), method: :post, class: "button-secondary button-small", form: { data: { turbo_confirm: "Queue this thread for another triage run?" } }
+  - if @releasable
+    = button_to "Release", release_admin_triage_run_path(@run), method: :post, class: "button-secondary button-small", form: { data: { turbo_confirm: "Publish this run?" } }
+
+  - if (matrix = @page.matrix)
+    h2 Checks
+    = render "topic_triages/matrix", matrix: matrix
+
+  h2 Commits
+  - commits = @page.commits
+  - if commits.empty?
+    p none
+  - else
+    ul
+      - commits.each do |c|
+        li = [ c[:role], c[:sha], ("(#{c[:version]})" if c[:version]), ("found by #{c[:found_by]}" if c[:found_by]) ].compact.join(" ")
+
+  h2 Same-bug links
+  - links = @page.links
+  - if links.empty?
+    p none
+  - else
+    ul
+      - links.each do |l|
+        li
+          = link_to l[:topic].title, topic_path(l[:topic])
+          = " - #{l[:evidence]} (#{l[:source]})"
+
+  h2 Files
+  - if @files.empty?
+    p none
+  - else
+    ul
+      - @files.each do |file|
+        li
+          = link_to file.name, file_topic_triage_path(@topic, file), data: { turbo: false }
+          = " (#{file.byte_size} bytes)"
+
+  - @logs.each do |name, text|
+    h2 = name
+    pre = text
+
+  h2 Result
+  pre = JSON.pretty_generate(@run.result || {})

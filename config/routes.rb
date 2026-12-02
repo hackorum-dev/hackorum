@@ -8,6 +8,18 @@ Rails.application.routes.draw do
     resources :classification_runs, only: [ :index, :show ] do
       post :requeue, on: :member
     end
+    resources :triage_runs, only: [ :index, :show ] do
+      post :requeue, on: :member
+      post :release, on: :member
+    end
+    resources :triage_holds, only: :index, param: :topic_id do
+      post :release, on: :member
+      post :clear, on: :member
+    end
+    resources :triage_dismissals, only: [] do
+      post :link, on: :collection, action: :dismiss_link
+      post :commit, on: :collection, action: :remove_commit_link
+    end
     resources :users, only: [ :index ] do
       member do
         post :toggle_admin
@@ -231,6 +243,9 @@ Rails.application.routes.draw do
       get :messages, defaults: { format: :json }
     end
     resource :slug, only: [ :update, :destroy ], controller: "topic_slugs"
+    resource :triage, only: :show, controller: "topic_triages" do
+      get "files/:id", action: :file, as: :file
+    end
   end
   resources :activities, only: [ :index ] do
     post :mark_all_read, on: :collection

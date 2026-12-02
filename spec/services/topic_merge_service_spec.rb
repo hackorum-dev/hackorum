@@ -51,6 +51,63 @@ RSpec.describe TopicMergeService do
 
         expect(triage_notes(target_topic).count).to eq(0)
       end
+
+      describe "dismissals" do
+        let(:third) { create(:topic) }
+
+        def commit_pairs(commit)
+          TopicLink.where(kind: "commit", ref_id: commit.id).pluck(:topic_id, :other_topic_id)
+        end
+
+        it "drops a triage link of the source to a commit the target removed, and keeps trailer and llm links" do
+          removed, trailer, llm = create_list(:commit, 3)
+          create(:commit_topic, commit: removed, topic: source_topic, source: "triage", confidence: 1.0)
+          create(:commit_topic, commit: removed, topic: third, source: "trailer")
+          create(:commit_topic, commit: trailer, topic: source_topic, source: "trailer")
+          create(:commit_topic, commit: llm, topic: source_topic, source: "llm", confidence: 0.7)
+          [ removed, trailer, llm ].each { |c| TriageDismissal.create!(topic: target_topic, commit: c) }
+          TopicLinks.sync_commits!([ removed.id ])
+
+          service.call
+
+          expect(CommitTopic.where(topic_id: target_topic.id).pluck(:commit_id, :source))
+            .to contain_exactly([ trailer.id, "trailer" ], [ llm.id, "llm" ])
+          expect(TriageDismissal.commit_dismissed?(target_topic.id, removed.id)).to be(true)
+          expect(target_topic.reload.commit_count).to eq(2)
+          expect(commit_pairs(removed)).to be_empty
+        end
+
+        it "drops the target's own triage link to a commit the source removed" do
+          commit = create(:commit)
+          create(:commit_topic, commit: commit, topic: target_topic, source: "triage", confidence: 1.0)
+          create(:commit_topic, commit: commit, topic: third, source: "trailer")
+          TriageDismissal.create!(topic: source_topic, commit: commit)
+          TopicLinks.sync_commits!([ commit.id ])
+
+          service.call
+
+          expect(CommitTopic.where(commit: commit).pluck(:topic_id)).to eq([ third.id ])
+          expect(TriageDismissal.where(commit: commit).pluck(:topic_id)).to eq([ target_topic.id ])
+          expect(target_topic.reload.commit_count).to eq(0)
+          expect(commit_pairs(commit)).to be_empty
+        end
+
+        [ "with", "without" ].each do |kind|
+          it "drops the target's same-bug link to a thread the source unlinked, target #{kind} triage" do
+            create(:triage_run, topic: source_topic)
+            create(:triage_run, topic: target_topic) if kind == "with"
+            kept = create(:topic)
+            TriageLink.upsert_pair!(target_topic.id, third.id, evidence: "same_fix", source: "server")
+            TriageLink.upsert_pair!(target_topic.id, kept.id, evidence: "judged", source: "agent")
+            Triage::Dismissals.dismiss_link!(source_topic.id, third.id, by: admin_user)
+
+            service.call
+
+            expect(TriageLink.all.map { |l| l.other(target_topic.id) }).to eq([ kept.id ])
+            expect(TriageDismissal.link_dismissed?(target_topic.id, third.id)).to be(true)
+          end
+        end
+      end
     end
 
     describe "hidden_by_default" do

@@ -23,6 +23,8 @@ class TriageLink < ApplicationRecord
     raise ArgumentError, "unknown evidence #{evidence.inspect}" unless EVIDENCE.include?(evidence)
 
     low, high = pair(a, b)
+    return nil if TriageDismissal.link_dismissed?(low, high)
+
     attempts = 0
     begin
       transaction(requires_new: true) do

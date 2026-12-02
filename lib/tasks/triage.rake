@@ -43,9 +43,17 @@ namespace :triage do
     puts "released run ##{args[:run_id]}"
   end
 
-  desc "Delete the same-bug link of two topics"
+  desc "Delete the same-bug link of two topics and keep it deleted (ADMIN=username)"
   task :unlink, [ :topic_id, :other_topic_id ] => :environment do |_, args|
-    puts TriageLink.unlink!(args[:topic_id].to_i, args[:other_topic_id].to_i) ? "unlinked" : "no link"
+    admin = admin_from_env(required: false)
+    topic = Topic.find(args[:topic_id]).final_topic
+    other = Topic.find(args[:other_topic_id]).final_topic
+    abort "a thread cannot be unlinked from itself" if topic == other
+
+    low, high = TriageLink.pair(topic.id, other.id)
+    linked = TriageLink.exists?(topic_id: low, other_topic_id: high)
+    recorded = Triage::Dismissals.dismiss_link!(topic.id, other.id, by: admin)
+    puts linked ? "unlinked" : "no link, #{recorded ? 'dismissal recorded' : 'already dismissed'}"
   end
 
   desc "Delete failed and timed out triage runs so the queue picks the topics again"

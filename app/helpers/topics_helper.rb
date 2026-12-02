@@ -1,4 +1,11 @@
 module TopicsHelper
+  def triage_bot_note?(note)
+    return false unless note.global?
+
+    @triage_bot_id = Triage.bot_user_id unless defined?(@triage_bot_id)
+    @triage_bot_id.present? && note.author_id == @triage_bot_id
+  end
+
   MEMBERSHIP_ICONS = [
     [ "core_team", "fa-solid fa-people-group", "Core Team" ],
     [ "committer", "fa-solid fa-code-branch", "Committer" ],

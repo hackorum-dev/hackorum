@@ -33,6 +33,7 @@ module Triage
       fixes = @run.commits.where(role: "fix", found_by: "bisect").where.not(commit_id: nil).includes(:commit).map(&:commit)
       originals = Commit.where(sha: fixes.filter_map(&:cherry_picked_from_sha))
       wanted = (fixes + originals).map(&:id).uniq
+      wanted -= TriageDismissal.where(topic_id: @run.topic_id, commit_id: wanted).pluck(:commit_id)
       return if wanted.empty?
 
       rows = CommitTopic.where(topic_id: @run.topic_id, commit_id: wanted).index_by(&:commit_id)

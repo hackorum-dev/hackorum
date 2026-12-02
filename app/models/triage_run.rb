@@ -20,6 +20,7 @@ class TriageRun < ApplicationRecord
   scope :claimed, -> { where(status: "claimed") }
   scope :stale_claims, -> { claimed.where(claimed_at: ...CLAIM_TTL.ago) }
   scope :published, -> { done.where("triage_runs.held IS NULL OR triage_runs.released_at IS NOT NULL") }
+  scope :without_result, -> { select(column_names - %w[result]) }
 
   # newest run of each topic, any status
   def self.latest_for(topic_ids)

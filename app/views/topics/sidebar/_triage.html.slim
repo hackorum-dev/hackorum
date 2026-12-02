@@ -1,0 +1,11 @@
+section.sidebar-block
+  .sidebar-block-head
+    span.sidebar-block-label Triage
+    = link_to "Details ›", topic_triage_path(topic), class: "sidebar-block-more"
+  - line = triage_tag_line(Triage::Ingestor.tags_for(run))
+  - held = triage_held_label(run) if current_admin?
+  - if line.present? || held
+    .sidebar-line
+      = line
+      - if held
+        span.triage-admin-mark = held

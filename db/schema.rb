@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_01_100100) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_02_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -1318,6 +1318,23 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_01_100100) do
     t.index ["triage_run_id"], name: "index_triage_commits_on_triage_run_id"
   end
 
+  create_table "triage_dismissals", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.bigint "other_topic_id"
+    t.bigint "commit_id"
+    t.bigint "dismissed_by_id"
+    t.string "reason"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["commit_id"], name: "index_triage_dismissals_on_commit_id"
+    t.index ["dismissed_by_id"], name: "index_triage_dismissals_on_dismissed_by_id"
+    t.index ["other_topic_id"], name: "index_triage_dismissals_on_other_topic_id"
+    t.index ["topic_id", "commit_id"], name: "index_triage_dismissals_on_commit", unique: true, where: "(commit_id IS NOT NULL)"
+    t.index ["topic_id", "other_topic_id"], name: "index_triage_dismissals_on_pair", unique: true, where: "(other_topic_id IS NOT NULL)"
+    t.index ["topic_id"], name: "index_triage_dismissals_on_topic_id"
+    t.check_constraint "(other_topic_id IS NULL) <> (commit_id IS NULL)", name: "triage_dismissals_one_target"
+  end
+
   create_table "triage_files", force: :cascade do |t|
     t.bigint "triage_run_id", null: false
     t.string "name", null: false
@@ -1574,6 +1591,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_01_100100) do
   add_foreign_key "triage_commits", "commits", on_delete: :nullify
   add_foreign_key "triage_commits", "topics"
   add_foreign_key "triage_commits", "triage_runs", on_delete: :cascade
+  add_foreign_key "triage_dismissals", "commits"
+  add_foreign_key "triage_dismissals", "topics"
+  add_foreign_key "triage_dismissals", "topics", column: "other_topic_id"
+  add_foreign_key "triage_dismissals", "users", column: "dismissed_by_id"
   add_foreign_key "triage_files", "triage_runs", on_delete: :cascade
   add_foreign_key "triage_holds", "topics"
   add_foreign_key "triage_holds", "users", column: "decided_by_id", on_delete: :nullify

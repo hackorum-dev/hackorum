@@ -1,0 +1,57 @@
+- content_for :title, "Admin - Triage holds"
+
+.settings-page
+  h1 Triage holds
+  p
+    = link_to pluralize(@dry_count, "unreleased dry run"), admin_triage_runs_path(held: "dry")
+    - if @dry_count.positive?
+      | . Release them all with
+      = " "
+      code = "bin/rails triage:release_dry ADMIN=#{current_user.username}"
+
+  - if @holds.empty?
+    p No active holds.
+  - else
+    table.email-table
+      thead
+        tr
+          th Thread
+          th Reason
+          th Held run
+          th Since
+          th Actions
+      tbody
+        - @holds.each do |hold|
+          - run = hold.triage_run
+          - current = @current_runs[hold.topic_id]
+          - publishes = current ? " and publish run #{current.id}?" : "? The thread has no done run to publish."
+          tr
+            td
+              = link_to hold.topic.title, topic_path(hold.topic)
+              = " / "
+              = link_to "triage", topic_triage_path(hold.topic)
+            td
+              = hold.reason
+              - if (why = triage_security_reason(run))
+                div.commit-sidebar-meta = why
+            td
+              - if run
+                = link_to "run #{run.id}", admin_triage_run_path(run)
+                - if (tags = Triage::Ingestor.tags_for(run)).any?
+                  div.commit-sidebar-meta = tags.join(" - ")
+              - else
+                | -
+              - if current && current.id != run&.id
+                div
+                  strong
+                    | Release publishes
+                    = " "
+                    = link_to "run #{current.id}", admin_triage_run_path(current)
+                  - if (tags = Triage::Ingestor.tags_for(current)).any?
+                    div.commit-sidebar-meta = tags.join(" - ")
+                  - if (why = triage_security_reason(current))
+                    div.commit-sidebar-meta = why
+            td = hold.created_at.strftime("%Y-%m-%d %H:%M")
+            td
+              = button_to "Release", release_admin_triage_hold_path(hold.topic_id), method: :post, class: "button-secondary button-small", form: { data: { turbo_confirm: "End the hold#{publishes}" } }
+              = button_to "Clear", clear_admin_triage_hold_path(hold.topic_id), method: :post, class: "button-secondary button-small", form: { data: { turbo_confirm: "Not a security issue: end the hold#{publishes}" } }
