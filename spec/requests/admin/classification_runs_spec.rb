@@ -9,7 +9,7 @@ RSpec.describe "Admin::ClassificationRuns", type: :request do
       "feature_name" => "UPDATE/DELETE FOR PORTION OF", "evidence" => [ "[001] adds FOR PORTION OF" ], "confidence" => "high" }
   end
 
-  before { create(:release_tag, name: Classify::Scope::WINDOW_TAG, released_at: 3.years.ago) }
+  before { create(:release_tag, name: Classify::Scope.window_tag, released_at: 3.years.ago) }
 
   it "redirects non-admins" do
     sign_in_as(create(:user, admin: false))

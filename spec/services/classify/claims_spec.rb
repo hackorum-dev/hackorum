@@ -7,7 +7,7 @@ RSpec.describe Classify::Claims do
   before do
     Classify::Setup.call!
     travel_to(now)
-    create(:release_tag, name: "REL_16_BETA1", released_at: Time.zone.parse("2024-05-21"))
+    create(:release_tag, name: Classify::Scope.window_tag, released_at: Time.zone.parse("2024-05-21"))
   end
 
   after { travel_back }

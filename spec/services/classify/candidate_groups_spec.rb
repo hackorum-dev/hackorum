@@ -43,6 +43,18 @@ RSpec.describe Classify::CandidateGroups do
     expect(described_class.new(topic).call).to eq([ pick ])
   end
 
+  it "picks active groups around the topic's own time" do
+    topic.update_columns(last_message_at: Time.zone.parse("2018-06-01"))
+    member(create(:feature_group, name: "Now"), last_message_at: 2.days.ago)
+    early = create(:feature_group, name: "Early")
+    member(early, last_message_at: Time.zone.parse("2017-09-01"))
+    late = create(:feature_group, name: "Late")
+    member(late, last_message_at: Time.zone.parse("2018-08-01"))
+    member(create(:feature_group, name: "Too old"), last_message_at: Time.zone.parse("2016-01-01"))
+
+    expect(described_class.new(topic).call).to eq([ late, early ])
+  end
+
   it "respects the cap" do
     stub_const("Classify::CandidateGroups::CANDIDATE_CAP", 2)
     groups = 3.times.map { |i| create(:feature_group, name: "Active #{i}") }

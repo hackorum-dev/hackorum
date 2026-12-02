@@ -1,6 +1,6 @@
 module Classify
   module Scope
-    WINDOW_TAG = "REL_16_BETA1".freeze
+    def self.window_tag = ENV.fetch("CLASSIFY_WINDOW_TAG", "REL_10_BETA1")
 
     def self.topics
       Topic.active.where(id: TopicMailingList.joins(:mailing_list)
@@ -9,7 +9,7 @@ module Classify
     end
 
     def self.window_start
-      ReleaseTag.find_by!(name: WINDOW_TAG).released_at
+      ReleaseTag.find_by!(name: window_tag).released_at
     end
 
     def self.in_window

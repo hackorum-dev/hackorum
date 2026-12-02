@@ -247,7 +247,7 @@ tag:feature tag:major                # Big features
 tag:performance has:patch[waiting:any]  # Performance patches nobody reacted to
 ```
 
-Only threads on pgsql-hackers, pgsql-bugs and pgsql-docs have these tags, and only the ones with activity since the REL_16_BETA1 release (May 2023). Older threads and other lists have no classification, so a search for `-tag:bug` includes them. The classification is a model's guess, expect mistakes.
+Only threads on pgsql-hackers, pgsql-bugs and pgsql-docs have these tags, and only the ones with activity since the REL_10_BETA1 release (May 2017). Older threads and other lists have no classification, so a search for `-tag:bug` includes them. The classification is a model's guess, expect mistakes.
 
 ### Feature Groups
 

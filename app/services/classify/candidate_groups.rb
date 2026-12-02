@@ -38,11 +38,16 @@ module Classify
                   .limit(CANDIDATE_CAP).to_a
     end
 
+    # groups with threads near this thread's time, closest first
     def active
+      at = @topic.last_message_at || Time.current
+      closest = FeatureGroup.sanitize_sql_array(
+        [ "min(abs(extract(epoch FROM topics.last_message_at - ?::timestamptz)))", at ]
+      )
       FeatureGroup.live.joins(feature_group_topics: :topic)
-                  .where(topics: { last_message_at: ACTIVE_WINDOW.ago.. })
+                  .where(topics: { last_message_at: (at - ACTIVE_WINDOW)..(at + ACTIVE_WINDOW) })
                   .group("feature_groups.id")
-                  .order(Arel.sql("max(topics.last_message_at) DESC"), "feature_groups.id")
+                  .order(Arel.sql(closest), "feature_groups.id")
                   .limit(CANDIDATE_CAP).to_a
     end
   end

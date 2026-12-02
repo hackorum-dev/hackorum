@@ -9,7 +9,7 @@ RSpec.describe Classify::Scope do
     topic
   end
 
-  before { create(:release_tag, name: "REL_16_BETA1", released_at: Time.zone.parse("2024-05-21")) }
+  before { create(:release_tag, name: described_class.window_tag, released_at: Time.zone.parse("2024-05-21")) }
 
   it "keeps active topics on the three lists inside the window" do
     hackers = topic_on_list("pgsql-hackers", last_message_at: 1.month.ago)
@@ -23,5 +23,17 @@ RSpec.describe Classify::Scope do
 
   it "uses the release tag date as window start" do
     expect(described_class.window_start).to eq(Time.zone.parse("2024-05-21"))
+  end
+
+  it "starts the window at REL_10_BETA1 by default" do
+    expect(described_class.window_tag).to eq("REL_10_BETA1")
+  end
+
+  it "takes the window tag from CLASSIFY_WINDOW_TAG" do
+    allow(ENV).to receive(:fetch).and_call_original
+    allow(ENV).to receive(:fetch).with("CLASSIFY_WINDOW_TAG", anything).and_return("REL9_5_BETA1")
+    create(:release_tag, name: "REL9_5_BETA1", released_at: Time.zone.parse("2015-10-05"))
+
+    expect(described_class.window_start).to eq(Time.zone.parse("2015-10-05"))
   end
 end

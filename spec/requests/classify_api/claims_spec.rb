@@ -27,7 +27,7 @@ RSpec.describe "Classify API", type: :request do
 
   before do
     Classify::Setup.call!
-    create(:release_tag, name: "REL_16_BETA1", released_at: Time.zone.parse("2024-05-21"))
+    create(:release_tag, name: Classify::Scope.window_tag, released_at: Time.zone.parse("2024-05-21"))
   end
 
   let!(:topic) do

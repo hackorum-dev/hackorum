@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Classify::SeedExport do
   it "emits one row per window topic" do
-    create(:release_tag, name: "REL_16_BETA1", released_at: Time.zone.parse("2024-05-21"))
+    create(:release_tag, name: Classify::Scope.window_tag, released_at: Time.zone.parse("2024-05-21"))
     ml = create(:mailing_list, identifier: "pgsql-hackers")
     topic = create(:topic, title: "Add foo")
     other = create(:topic)
@@ -27,7 +27,7 @@ RSpec.describe Classify::SeedExport do
   describe "since and richer rows" do
     let!(:ml) { create(:mailing_list, identifier: "pgsql-hackers") }
 
-    before { create(:release_tag, name: "REL_16_BETA1", released_at: Time.zone.parse("2024-05-21")) }
+    before { create(:release_tag, name: Classify::Scope.window_tag, released_at: Time.zone.parse("2024-05-21")) }
 
     def scoped_topic(last_at)
       t = create(:topic)
