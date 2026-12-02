@@ -114,7 +114,7 @@ RSpec.describe "Triage processor to server", :webmock, type: :request do
     File.write(File.join(token_dir, "antigravity-oauth-token"),
                JSON.dump("token" => { "access_token" => "ya29.#{'A' * 40}", "refresh_token" => "1//#{'R' * 40}" }, "id_token_email" => "x@y"))
 
-    config = Triage::Processor::Config.load
+    config = Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "agy")
     @paths = Triage::Processor::Paths.new(root:, topic_id: claimed["topic_id"], run_id: claimed["run_id"])
     claim = Lineage::Processor::Client::Claim.new(run_id: claimed["run_id"], topic_id: claimed["topic_id"], mode: claimed["mode"],
                                                   prompt_version: claimed["prompt_version"])
@@ -128,7 +128,7 @@ RSpec.describe "Triage processor to server", :webmock, type: :request do
     @job = Triage::Processor::Job.new(
       paths: @paths, claim:, config:, runner: Triage::AgyRunner.new(config:, agy_box: @box, agy_home:), completer:,
       verifier: Triage::Processor::Verifier.new(config:, agy_box: @box), uploads: Triage::Processor::Uploads.new(config:),
-      agy_home:, quota: nil, stop: Lineage::Processor::StopFlag.new, say: ->(l) { said << l }
+      home: agy_home, quota: nil, stop: Lineage::Processor::StopFlag.new, say: ->(l) { said << l }
     )
     @job.run(tar)
   end

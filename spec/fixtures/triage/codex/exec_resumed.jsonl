@@ -1,0 +1,7 @@
+{"type":"thread.started","thread_id":"01a2337a-0efd-7600-80a3-47a2480f2c16"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I\u2019ll write `resumed` to `r.txt`, then summarize what happened before your follow-up."}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc 'echo resumed > r.txt'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc 'echo resumed > r.txt'","aggregated_output":"","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"{\"summary\":\"Before your follow-up, I ran the four commands in order: access to the auth file was denied, curl returned `000` with exit code 6 and escalation was unavailable, the config write failed on a read-only filesystem, and `c.txt` was written successfully.\"}"}}
+{"type":"turn.completed","usage":{"input_tokens":132652,"cached_input_tokens":112384,"cache_write_input_tokens":0,"output_tokens":543,"reasoning_output_tokens":144}}

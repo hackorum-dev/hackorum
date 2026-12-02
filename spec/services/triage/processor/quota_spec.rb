@@ -3,7 +3,7 @@ require "tmpdir"
 
 RSpec.describe Triage::Processor::Quota do
   let(:tmp) { Dir.mktmpdir }
-  let(:config) { Triage::Processor::Config.load }
+  let(:config) { Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "agy") }
   let(:agy_home) { Triage::Processor::AgyHome.new(root: tmp) }
   let(:fixture) { Rails.root.join("spec/fixtures/triage/agy/usage.json").read }
   let(:result) { Triage::Processor::ContainerRun::Result.new(exit_code: 0, timed_out: false, aborted: false, duration_s: 1.0) }

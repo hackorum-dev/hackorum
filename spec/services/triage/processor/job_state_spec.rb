@@ -33,6 +33,17 @@ RSpec.describe Triage::Processor::JobState do
     expect(File.exist?("#{paths.state}.tmp")).to be(false)
   end
 
+  it "names the runner it was saved with, agy for a state saved without one" do
+    state = described_class.fresh(paths, claim)
+    expect(state.runner).to eq("agy")
+    state["runner"] = "codex"
+    state.save
+    expect(described_class.read(paths).runner).to eq("codex")
+    File.write(paths.state, JSON.generate("stage" => "agent", "conversation_id" => "c1"))
+    expect(described_class.read(paths).runner).to eq("agy")
+    expect(described_class.read(paths).to_h).to include("runner" => nil)
+  end
+
   it "refuses an unknown field" do
     expect { described_class.fresh(paths, claim)["turns"] = 1 }.to raise_error(ArgumentError)
   end

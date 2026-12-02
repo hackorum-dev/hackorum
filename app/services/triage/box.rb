@@ -5,6 +5,8 @@ module Triage
   module Box
     class Parked < StandardError; end
 
+    CONFIG_PATH = File.expand_path("../../../config/triage/processor.yml", __dir__)
+
     def self.root
       value = ENV["TRIAGE_ROOT"].to_s
       raise ArgumentError, "TRIAGE_ROOT is not set: put it in .env.triage (see .env.triage.example)" if value.empty?
@@ -26,6 +28,63 @@ module Triage
 
       ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).reject(&:empty?).map { |dir| File.join(dir, "agy") }
          .find { |path| File.file?(path) && File.executable?(path) }
+    end
+
+    def self.configured_runner(path = CONFIG_PATH)
+      from_env = ENV["TRIAGE_RUNNER"].to_s
+      return from_env unless from_env.empty?
+
+      # not at load time: the scripts that load the app must let bundler pick the default gems first
+      require "yaml"
+      data = YAML.safe_load_file(path)
+      data.is_a?(Hash) && data["runner"].is_a?(String) ? data["runner"] : "codex"
+    rescue SystemCallError, Psych::Exception
+      "codex"
+    end
+
+    def self.tool_version(bin)
+      out, status = Open3.capture2(bin, "--version", err: File::NULL)
+      version = status.success? ? out.lines.first.to_s.strip.delete("^A-Za-z0-9._+-") : ""
+      version.empty? ? "unknown" : version
+    rescue SystemCallError
+      "unknown"
+    end
+
+    def self.clear_context(dir)
+      FileUtils.mkdir_p(dir)
+      Dir.children(dir).each { |name| FileUtils.rm_rf(File.join(dir, name)) unless name == ".keep" }
+      FileUtils.touch(File.join(dir, ".keep"))
+    end
+
+    CODEX_VERSION = /\A[0-9A-Za-z][0-9A-Za-z.+-]*\z/
+
+    # codex comes from npm inside the image; agy has no package, so the host's binary is copied in
+    def self.build_image(spawn, context:, out: $stdout)
+      agy = agy_binary
+      raise ArgumentError, "the configured runner is agy, but agy was not found: set TRIAGE_AGY_BIN" if configured_runner == "agy" && !agy
+
+      codex_version = ENV["TRIAGE_CODEX_VERSION"].to_s
+      unless codex_version.empty? || codex_version.match?(CODEX_VERSION)
+        raise ArgumentError, "TRIAGE_CODEX_VERSION is not a version: #{codex_version.inspect}"
+      end
+
+      legacy = File.join(context, "agy")
+      FileUtils.rm_f(legacy) if File.file?(legacy)
+      FileUtils.rm_rf(File.join(context, "codex"))
+      argv = [ engine, "build" ]
+
+      agy_dir = File.join(context, "agy-src")
+      clear_context(agy_dir)
+      if agy
+        FileUtils.cp(agy, File.join(agy_dir, "agy"), preserve: true)
+        File.chmod(0o755, File.join(agy_dir, "agy"))
+        argv += [ "--build-arg", "AGY_VERSION=#{tool_version(agy)}" ]
+      end
+      argv += [ "--build-arg", "CODEX_VERSION=#{codex_version}" ] unless codex_version.empty?
+
+      out.puts "agy: #{agy || "not found, not in the image"}"
+      out.puts "codex: npm @openai/codex@#{codex_version.empty? ? "<the Containerfile's CODEX_VERSION>" : codex_version}"
+      spawn.call(argv + [ "-t", image, "-f", File.join(context, "Containerfile"), context ])
     end
 
     def self.on_path?(name)

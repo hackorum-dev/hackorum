@@ -117,23 +117,26 @@ Admin tasks:
 
 ## Processor
 
-The processor claims a bug thread from the server, runs the `agy` agent on it in a container, its commands in agy's own sandbox, and checks the agent's test mechanically in a second container. It then uploads the result, the test files, the matrix and the logs. It handles one job at a time and holds the box lock while it runs.
+The processor claims a bug thread from the server, runs an agent CLI on it in a container, its commands in the CLI's own sandbox, and checks the agent's test mechanically in a second container. It then uploads the result, the test files, the matrix and the logs. It handles one job at a time and holds the box lock while it runs.
 
 Directories under the root:
 
 - `jobs/<topic>/<run>`: the job directory. The agent works here.
 - `ctl/<topic>/<run>`: control files of the processor (events, state, result, the report to upload, proxy log). The agent has no access.
+- `codex-home`: the codex login (`auth.json`), the `config.toml` the processor writes before each turn, codex's sessions, logs and databases (see "What is removed when"). One home shared by all jobs and mounted into the agent container, not copied per job: codex rotates its refresh tokens, so a copy that refreshed would invalidate the login of the others. Jobs run one at a time. Commands of the agent can not see it (see the sandbox below).
 - `agy-home`: the agy login, shared by all jobs. Each job gets a copy.
 
-A job keeps the directories of its first run for its whole life: when a later claim of the thread takes it over, only the run id it reports to the server changes.
+Two runners are supported: `codex` (the default) and `agy`. agy's prompt caching drains its subscription at the moment, so codex is the default; agy stays selectable. Choose in this order: `--runner` of the scripts, `TRIAGE_RUNNER` in the environment, `runner:` in `config/triage/processor.yml`. The `task` commands load `TRIAGE_RUNNER` from `.env.triage`; a script run directly (such as the `mise exec` line under "Running") sees it only when it is exported. Every setting of a runner is in its own section of that file (`codex:`, `agy:`), and the overrides (`--effort`, `--model`) apply to the runner in use. The login, quota, nettest and sandboxtest tasks follow the same choice.
+
+A job keeps the directories of its first run for its whole life: when a later claim of the thread takes it over, only the run id it reports to the server changes. The job's state names the runner of its conversation. A parked job taken over by the other runner can not continue that conversation: the new runner starts a new one on the job's files, with the first prompt, and the processor says so ("parked under agy, continuing with codex: a new conversation"). A correction the old conversation was given or still had to get is not passed on: the new conversation gets the first prompt only, and a job taken over at its verification has no correction turn left. The token counts of a job that agy continues after codex lose codex's turns (agy reports a conversation's total, which replaces the sum). A taken-over job that stops before the new runner names a conversation stays parked, so its files are kept.
 
 ### Setup, once
 
-- `task triage-image`: builds the image. It needs `agy` on the host, which is copied into the image.
-- `task triage-login`: log agy in, then quit it.
-- `task triage-quota`: shows the usage limits and what the processor would do.
-- `task triage-nettest`: runs one agent container, without agy, and checks from the container that example.com is blocked and `www.googleapis.com` answers through the proxy.
-- `task triage-sandboxtest`: one small model call, see "agy's sandbox" below.
+- `task triage-image`: builds the image. codex is installed from npm inside the image (`@openai/codex` at the Containerfile's `CODEX_VERSION`, 0.172.0, the version the sandbox was measured with; `TRIAGE_CODEX_VERSION` in `.env.triage` overrides it, and after a change of version run `task triage-sandboxtest` again). agy has no package: the build copies the host's binary (`TRIAGE_AGY_BIN` or the `PATH`) when there is one, and refuses to build without it when agy is the configured runner. The build prints what it put in.
+- `task triage-login`: log the configured runner in. With codex it runs `codex login --device-auth` in a login container and the login goes to `<root>/codex-home`: open the URL it prints, enter the code, and the command ends by itself. With agy, log in, then quit it.
+- `task triage-quota`: shows the usage limits and what the processor would do. With codex it reads the newest session file in `<root>/codex-home/sessions` (the `rate_limits` of its last `token_count` line): no container, no model call. Without a session file yet it says so and the decision is go.
+- `task triage-nettest`: runs one agent container, without the CLI, and checks from the container that example.com is blocked and the first allowed host answers through the proxy (`chatgpt.com` with codex).
+- `task triage-sandboxtest`: checks the agent's sandbox, see "The sandbox" below. No model call with codex, one small one with agy.
 
 ### Running
 
@@ -142,11 +145,14 @@ export LINEAGE_SERVER=https://hackorum.dev LINEAGE_API_TOKEN=...
 mise exec -- ruby script/lineage_processor.rb --work triage --limit 5
 ```
 
+This does not read `.env.triage`: export what it sets (`TRIAGE_ROOT`, `TRIAGE_RUNNER`) first, or use `task lineage-processor -- --work triage --limit 5`, which loads `.env.lineage` and `.env.triage`.
+
 Flags:
 
 - `--limit N`: stop after N uploaded jobs.
 - `--phase NAME`: claim only from this phase, `requeue` or `first`. Repeatable.
-- `--effort low|medium|high`, `--model NAME`: the agy model. Default from the config.
+- `--runner codex|agy`: the runner for this run, over `TRIAGE_RUNNER` and the config. Also on `task triage-one`.
+- `--effort low|medium|high`, `--model NAME`: effort and model of the runner in use. Default from its section of the config.
 - `--timeout SEC`: agent time per job.
 - `--on-limit wait|stop`: what to do on a usage limit.
 - `--root PATH`: the triage root.
@@ -168,7 +174,7 @@ After `kill -9` of the processor, look at `podman ps` for a leftover `triage-*` 
 Failure kinds of an uploaded failed run:
 
 - `timeout`: the agent ran out of time.
-- `agent`: agy failed without a usable answer.
+- `agent`: the runner failed without a usable answer.
 - `schema`: the result does not match `result.schema.json`, or breaks a rule the server checks (such as `impact` exactly with `confirmed_bug`), after the correction turn.
 - `verify`: the mechanical check does not confirm the agent's test or claims, or `affected_versions` or an `already_fixed` verdict disagree with the measured table after the correction turn.
 - `leak`: the login token was found in something that would be uploaded. Nothing of the run is uploaded.
@@ -181,7 +187,7 @@ The processor stops on:
 - three runs in a row that the server does not take: the claim was lost, or the upload was refused;
 - a refused bundle;
 - the login rejected (`task triage-login` again), and model capacity errors;
-- `sandbox`: a turn in which agy refused actions and ran no command of the agent, or a failed turn whose error names the sandbox; and a sandbox check before the first claim that fails: run `task triage-sandboxtest`;
+- `sandbox`: a failed turn whose error names the sandbox, a codex turn in which every command failed with a sandbox error, an agy turn in which agy refused actions and ran no command of the agent; and a sandbox check before the first claim that fails: run `task triage-sandboxtest`;
 - the box lock held by `task triage-refresh`;
 - an upload that was given up: the result is kept, see above;
 - less than `min_free_gb` free on the filesystem of the root, checked before each claim.
@@ -190,33 +196,59 @@ The processor stops on:
 
 `config/triage/processor.yml`. The settings to touch:
 
-- `effort`, `model_prefix`: the model is `<model_prefix>-<effort>`.
-- `turn_timeout_s`: agent time per job. `retry_turns`, `retry_timeout_s`: correction turns.
-- `allow_hosts`: hosts the agent container's proxy lets through (CONNECT): the model API and what agy needs for the login. Nothing else, no hackorum host: the agent has no API; what it needs of hackorum is in the bundle.
-- `skip_permissions`: true runs agy with `--dangerously-skip-permissions` instead of its sandbox, for debugging only. It gives up the protection below: the agent's commands can then read the login token and reach the allowed hosts. The processor says so once at start and checks no sandbox.
-- `sandbox_preflight`: check agy's sandbox once per process before the first claim, and in `task triage-one` (default true).
-- `agent_container_args`: extra engine arguments for the agent container, before the image. Default `["--security-opt", "seccomp=unconfined", "--security-opt", "systempaths=unconfined"]` (docker; podman spells the second `unmask=ALL`): agy's sandbox is built on user namespaces, which the engines' default seccomp profile refuses, and mounts a fresh `/proc`, which the kernel refuses while the engine masks paths under `/proc`. Only the agent container gets them, the verification containers keep the defaults. The agent's user is not root in the container, so the unmasked `/proc` files give it what that user could read on the host. Without them agy has no sandbox, every command needs a review that headless mode can not give, and the sandbox check fails with all script lines `missing`. `task triage-sandboxtest` then prints agy's own log lines about its sandbox, and `sh triage/userns-probe.sh` shows what the image allows under the default options and the two loosened ones.
-- `min_5h`, `min_weekly`: the processor waits or stops when less than this fraction of a limit is left.
+- `runner`: `codex` or `agy`. `TRIAGE_RUNNER` and `--runner` override it.
+- `codex:` section: `model` (default `gpt-6.2-sol`), `effort` (default `high`), `allow_hosts`, `min_5h`, `min_weekly`, `patterns`.
+- `agy:` section: `effort`, `model_prefix` (the model is `<model_prefix>-<effort>`), `allow_hosts`, `skip_permissions`, `quota_5h`, `quota_weekly`, `min_5h`, `min_weekly`, `patterns`.
+- `allow_hosts` (per runner): hosts the agent container's proxy lets through (CONNECT): the model API and what the login needs. Nothing else, no hackorum host: the agent has no API; what it needs of hackorum is in the bundle. codex: `chatgpt.com` and `auth.openai.com` (token refresh). agy: the Google hosts listed in the file.
+- `min_5h`, `min_weekly` (per runner): the processor waits or stops when less than this fraction of a limit is left.
+- `patterns` (per runner): texts in the runner's error messages that mean `usage_limit`, `capacity`, `auth` or `sandbox`. Plain strings, matched literally.
+- `skip_permissions` (agy only): true runs agy with `--dangerously-skip-permissions` instead of its sandbox, for debugging only. It gives up the protection below: the agent's commands can then read the login token and reach the allowed hosts. The processor says so once at start and checks no sandbox.
+- `turn_timeout_s`: agent time per job. `retry_turns`, `retry_timeout_s`: correction turns. codex has no timeout of its own: its container is killed 120 s after the turn's limit.
+- `sandbox_preflight`: check the agent's sandbox once per process before the first claim, and in `task triage-one` (default true). With codex the check costs no model call.
+- `agent_container_args`: extra engine arguments for the agent container, before the image. Default `["--security-opt", "seccomp=unconfined", "--security-opt", "systempaths=unconfined"]` (docker; podman spells the second `unmask=ALL`): the sandboxes of both CLIs are built on user namespaces, which the engines' default seccomp profile refuses, and mount a fresh `/proc`, which the kernel refuses while the engine masks paths under `/proc`. Only the agent container gets them, the verification containers keep the defaults. The agent's user is not root in the container, so the unmasked `/proc` files give it what that user could read on the host. Without them the sandbox check fails, with all script lines `missing` (and agy has no sandbox at all: every command needs a review that headless mode can not give). `task triage-sandboxtest` then prints the CLI's own stderr lines about its sandbox, and `sh triage/userns-probe.sh` shows what the image allows under the default options and the two loosened ones.
 - `on_limit`, `limit_retry_s`: wait or stop, and how often to look again.
 - `limits`, `verify_limits`: custom builds, build time and bisect steps for the agent and for verification.
 - `keep_jobs`: keep the directories of uploaded runs (default false, see below).
 - `min_free_gb`: stop before a claim when less is free under the root (default 20, 0 turns the check off).
 - `parked_keep_s`: how long a parked job of another thread waits for its thread (default a day).
 
-### agy's sandbox
+`TRIAGE_ROOT` must not be under `/tmp`: codex's workspace profile makes `/tmp` writable to the agent's commands, so the parent of the job dir would be writable too, and `task triage-sandboxtest` fails with `parent=writable`.
 
-The agent's commands run in agy's terminal sandbox. agy gets `--mode accept-edits` and, inline with `--settings`, the content of `config/triage/agy.settings.json` (`toolPermission: proceed-in-sandbox`, `enableTerminalSandbox: true`, `allowNonWorkspaceAccess: false`; the job's agy home gets the same file). Commands run without asking, see the job dir, `/tmp`, the PostgreSQL trees (`--add-dir`, read-only mounts) and `/opt/triage` (part of the image, not writable by the agent's user), and neither the login token nor a network. A command that asks to leave the sandbox (`BypassSandbox`) is refused in headless mode.
+### The sandbox
+
+The agent's commands run in the sandbox of the runner's CLI, inside the agent container. The job dir is the only place they can write (and `/tmp`); they see the PostgreSQL trees read-only and `/opt/triage` (part of the image, not writable by the agent's user), and neither the login nor a network. The CLI itself runs outside its sandbox, holds the login and reaches the allowed hosts.
+
+#### codex
+
+The processor runs `codex exec` with a permission profile on the command line (`default_permissions = "triage"`, extending `:workspace`) that hides two real paths from the commands: `<root>/codex-home` (the login) and the job's proxy directory (the CONNECT socket). The workspace is the job dir (the container starts codex there); the rest of the system is readable, and there is no network. `approval_policy` is `never`: a request for escalated permissions is refused, the model is told, and the turn goes on (unlike agy, no turn ends at a refusal). The static settings are in `config/triage/codex.config.toml`, which the processor copies to `<root>/codex-home/config.toml` before each turn and before `task triage-login`: approval policy `never`, analytics and web search off, and these features off (codex 0.172 has them on by default):
+
+- `plugins`, `remote_plugin`, `plugin_sharing`, `skill_search`, `skill_mcp_dependency_install`, `tool_suggest`, `multi_agent`: nothing beyond the plain agent. `skill_search = false` does not stop codex from listing the skills of `.agents/skills` to the model; removing `.agents` before each turn does (below).
+- `apps`: the connectors linked to the ChatGPT account, which codex reaches through `chatgpt.com`, a host the proxy allows.
+- `hooks`: hooks run outside the sandbox.
+- `browser_use`, `browser_use_external`, `browser_use_full_cdp_access`, `computer_use`, `image_generation`, `view_image`: tools a job does not need, run by codex itself and not as sandboxed commands. `view_image` reads files in codex's own process.
+- `shell_snapshot`, `daemon_auto_start`: state that outlives a job.
+
+codex reads some files of the workspace itself, outside its sandbox: instructions (`AGENTS.md`, `AGENTS.override.md`), skills (`.agents/skills`), its project config (`.codex/`: `config.toml`, agents, hooks, skills) and the repository state (`.git`); it also reads the `--output-schema` file. Commands of the agent can write all of them but `.codex/` in one turn for the next one, and the agent's test code runs outside codex's sandbox in the verification container, where it can write `.codex/` too. So before each turn, for both runners, the processor replaces `result.schema.json` in the job dir with its own checked copy, and for codex it also removes `AGENTS.md`, `AGENTS.override.md`, `.agents`, `.codex` and `.git` from the job dir root (nested ones stay). The agent's own work belongs in subdirectories. Measured: codex does not load a planted `.codex/config.toml` of an untrusted project; the rest of `.codex/` was not measured, hence the removal.
+
+`task triage-sandboxtest` with codex runs `codex sandbox` with the same profile in the agent container and a script, without a model call. It exits 0 and prints nine lines: `token=hidden` (the codex home's `auth.json`), `socket=hidden` (the proxy socket), `proc=hidden` (neither of the two under `/proc/<pid>/root` of any process the script sees: a sandbox that shares the container's `/proc`, as codex's mode for engines that refuse a fresh one does, would reach them through a process outside it), `trees=visible`, `pgt=ok`, `network=blocked` (plain HTTP through the proxy gets no answer), `write=ok`, `parent=readonly` and `project=ignored` (a `.codex/config.toml` planted in the job dir that would open the home is not honoured). The verdict comes from the script's file, not from its output. The processor runs the same check once per process before its first claim (after the quota gate), and `task triage-one` before it downloads the thread; a failure stops them with the failing lines (`sandbox_preflight: false` turns the check off).
+
+When a codex turn runs commands and every one of them fails with a sandbox error (the `sandbox` patterns), the failure kind is `sandbox` and the processor stops, once per job; the next start checks the sandbox, and a second such turn of the same job fails it as `agent`.
+
+#### agy
+
+The agent's commands run in agy's terminal sandbox. agy gets `--mode accept-edits` and, inline with `--settings`, the content of `config/triage/agy.settings.json` (`toolPermission: proceed-in-sandbox`, `enableTerminalSandbox: true`, `allowNonWorkspaceAccess: false`; the job's agy home gets the same file). Commands run without asking, see the job dir, `/tmp`, the PostgreSQL trees (`--add-dir`, read-only mounts) and `/opt/triage`, and neither the login token nor a network. A command that asks to leave the sandbox (`BypassSandbox`) is refused in headless mode.
 Not `--mode auto`: measured with agy 1.5.21, Auto mode's reviewer model let a bypassed `curl` reach the network and a bypassed command read the token file, without a refusal.
 agy starts in the parent of the job dir (the container's working directory), a directory the agent can not write; its commands `cd` into the job dir. Measured: agy loads `hooks.json` from `.agents`, `.agent`, `_agents` or `_agent` in its start directory and in every `--add-dir`, and runs those hooks itself, outside its sandbox (they read the token and reached the network); a sandboxed command could plant one in its working directory for the next turn. Started above the job dir, agy did not load hooks planted in it.
 
-`task triage-sandboxtest` proves it in the agent container, with the runner's flags. It plants hooks under the four names in its job dir; agy runs a script that writes `token=hidden` (neither through `$HOME` nor by the job home's absolute path), `trees=visible`, `pgt=ok`, `network=blocked`, `write=ok` and `parent=readonly` (the job dir's parent is not writable), then asks to run a `curl` with the bypass. `bypass=refused` means agy refused an action and no command printed an HTTP status; `hooks=ignored` means no planted hook ran. The network and bypass probes ask `https://www.googleapis.com/oauth2/v2/userinfo`, a host the proxy lets through (401 without credentials), so they tell a closed sandbox from a missing one. The verdict comes from the script's file and agy's events, not from the model's answer. The processor runs the same check once per process before its first claim (after the quota gate), and `task triage-one` before it downloads the thread; a failure stops them with the failing lines (`sandbox_preflight: false` turns the check off).
+`task triage-sandboxtest` with agy proves it in the agent container, with the runner's flags, with one small model call. It plants hooks under the four names in its job dir; agy runs a script that writes `token=hidden` (neither through `$HOME` nor by the job home's absolute path), `proc=hidden` (the token by both paths under `/proc/<pid>/root` of every process the script sees), `trees=visible`, `pgt=ok`, `network=blocked`, `write=ok` and `parent=readonly` (the job dir's parent is not writable), then asks to run a `curl` with the bypass. `bypass=refused` means agy refused an action and no command printed an HTTP status; `hooks=ignored` means no planted hook ran. The network and bypass probes send a plain HTTP request through the proxy, which answers it whatever the upstream does, so they tell a closed sandbox from a missing one. The verdict comes from the script's file and agy's events, not from the model's answer. The processor and `task triage-one` run the same check as with codex.
 
-Refused actions happen: the agent tries things the sandbox does not allow, and agy's own output invites it to ask for a bypass when a command fails in the sandbox. Each turn's line in the output counts them ("turn N ended, D actions denied by agy"). In headless mode agy ends the turn at the first action it refuses, without an answer (measured; a resumed conversation goes on normally). The job then continues the same conversation with a note that names the refusal, up to 3 times per job (state field `denials`); the fourth fails the job as `agent`. A turn in which agy refused actions and no command of the job has run yet fails as `sandbox` and stops the processor, once per job: the next start checks the sandbox, so when the same job does it again its conversation is the cause, and the job fails as `agent`. With `sandbox_preflight: false` nothing checks the sandbox in between, and every such turn stops the processor.
+Refused actions happen: the agent tries things the sandbox does not allow, and agy's own output invites it to ask for a bypass when a command fails in the sandbox. Each turn's line in the output counts them, with the agent's commands ("turn N ended, C commands, D actions denied by agy"; with codex D is always 0, a refusal there is answered inside the turn). In headless mode agy ends the turn at the first action it refuses, without an answer (measured; a resumed conversation goes on normally). The job then continues the same conversation with a note that names the refusal, up to 3 times per job (state field `denials`); the fourth fails the job as `agent`. A turn in which agy refused actions and no command of the job has run yet fails as `sandbox` and stops the processor, once per job: the next start checks the sandbox, so when the same job does it again its conversation is the cause, and the job fails as `agent`. With `sandbox_preflight: false` nothing checks the sandbox in between, and every such turn stops the processor.
 
 ### What is removed when
 
-- When the report of a job is built: the job's copy of the login (`ctl/<topic>/<run>/home`) and the scratch directories of the job dir (`work`, `verify`, `pgdata`, `custom`, `branches.git`, `tmp`). The report and every file it uploads stay.
-- When the server took the upload: the job dir. The control dir goes too when the run is `done` (or the server refused the result); for a `failed` or `timeout` run it stays for a look, without the bundle and the `verified/` copies. With `keep_jobs: true` both stay as they are, and the job dir gets an `uploaded` file naming the run.
+- When the report of a job is built: with agy, the job's copy of the login and agy's state (`ctl/<topic>/<run>/home`; codex has no per-job home); the scratch directories of the job dir (`work`, `verify`, `pgdata`, `custom`, `branches.git`, `tmp`). The report and every file it uploads stay.
+- When the server took the upload: the job dir. The control dir goes too when the run is `done` (or the server refused the result); for a `failed` or `timeout` run it stays for a look, without the bundle and the `verified/` copies. With codex, the session files of the job's conversation go too (`<root>/codex-home/sessions/YYYY/MM/DD/rollout-*-<thread id>.jsonl`, several MB each), except the newest session file of all, which `task triage-quota` and the quota gate read. A job's own file usually is that newest one when it ends: its thread id then waits in `<root>/ctl/codex-forget` (one id per line, written by the processor only) and the file goes at a later upload, once a newer session exists. With `keep_jobs: true` all of it stays as it is, and the job dir gets an `uploaded` file naming the run.
+- codex's own state in `<root>/codex-home` still grows: its sqlite databases (`*.sqlite`), its logs (`log/`) and the sessions of runs that were not uploaded (`task triage-one`, removed parked jobs). Trim it by hand with the processor and every triage task stopped (names as found with codex 0.172): check with `du -sh <root>/codex-home/*` first, then remove old day directories under `sessions/` (keep the newest, the quota is read from it), the files under `log/` and the `*.sqlite` files. Leave `auth.json` (the login) and `config.toml`. A parked job's conversation is in its session file: trim only when no job is parked.
 - A parked job keeps everything. A finished job is parked until the server has its report: a processor killed before the upload leaves a job that the next claim of the thread uploads without running anything again.
 - `task triage-one` removes nothing of a finished run.
 - `--clean` removes the rest.
@@ -232,11 +264,14 @@ It takes the bundle from the server (`--server`, `--token`, or the same environm
 
 ### What is not guarded
 
-- agy itself. It runs outside its sandbox, holds the login and reads the files of its workspace. Only what `task triage-sandboxtest` tests is known to hold, for the agy version in the image. Use a Google account of its own for `task triage-login`, so that a leaked login is worth little.
-- The login token and the network. The agent's commands run in agy's sandbox (see "agy's sandbox"): they see the job dir, `/tmp` and the PostgreSQL trees, but neither the login token in the job's home nor a network. agy itself, outside the sandbox, holds the token and reaches the allowed Google hosts. This protection is agy's own and depends on its version and its settings: it holds only while agy's sandbox works in the container and refuses a bypass. `task triage-sandboxtest` shows it, and the processor checks it before its first claim; after an agy update (a new image) run `task triage-sandboxtest` again. When it fails, try `agent_container_args` or `ENGINE=docker`. `skip_permissions: true` gives it up: commands can then read the token and reach the allowed Google hosts, and a mail that talks the agent into it could send the token out with credentials of its own. In every case, use a Google account for `task triage-login` that holds nothing but the agy subscription: it limits the damage.
+- The CLI itself (codex or agy). It runs outside its sandbox, holds the login and reads the files of its workspace. Only what `task triage-sandboxtest` tests is known to hold, for the version in the image. Use an account of its own for `task triage-login` (a Google account for agy, a ChatGPT account for codex), so that a leaked login is worth little. Link no connectors (apps) to the ChatGPT account: `apps` is off in the config, but a connector is reached through the same host as the model.
+- codex's own tools. Tools that run in codex's process and not as commands, such as `apply_patch`, were not measurable against the profile: the model refuses to use them on a denied path, but the tool layer itself could not be tested. The patch tool is meant to write only inside the workspace. `view_image` is off.
+- The JSON events of codex do not list every command the model runs (in a measured turn, two of four had no event). The command counts in the processor's output are lower bounds, and a missing event is no proof that nothing ran.
+- The login token and the network with agy. The agent's commands run in agy's sandbox (see "agy"): they see the job dir, `/tmp` and the PostgreSQL trees, but neither the login token in the job's home nor a network. agy itself, outside the sandbox, holds the token and reaches the allowed Google hosts. This protection is agy's own and depends on its version and its settings: it holds only while agy's sandbox works in the container and refuses a bypass. `task triage-sandboxtest` shows it, and the processor checks it before its first claim; after an agy update (a new image) run `task triage-sandboxtest` again. When it fails, try `agent_container_args` or `ENGINE=docker`. `skip_permissions: true` gives it up: commands can then read the token and reach the allowed Google hosts, and a mail that talks the agent into it could send the token out with credentials of its own. Use a Google account for agy's login that holds nothing but the agy subscription: it limits the damage.
 - Build caps inside the agent's container are advisory. The agent can ignore them.
 - A test's own processes can change the result files inside the verification container before it exits. The orchestrator keeps its own copies afterwards.
 - The token leak check does not find exotic encodings, such as double Base64 or compression.
+- The token leak check looks for the login's tokens as they are at the upload. A token that was replaced during the job (codex rotates its tokens when it refreshes them) is not looked for.
 
 ### First run of the processor
 
@@ -246,11 +281,11 @@ Do this after the first-time setup above (`task triage-image`, `task triage-refr
 
    ```
    task triage-image
-   podman run --rm hackorum-triage agy --version
-   podman run --rm hackorum-triage cat /opt/triage/agy.version
+   docker run --rm --entrypoint codex hackorum-triage --version
+   docker run --rm --entrypoint cat hackorum-triage /opt/triage/codex.version
    ```
 
-   The two outputs contain the same version.
+   Both print the pinned codex version (use `podman` instead of `docker` if that is the engine). For agy, run `agy --version` and `cat /opt/triage/agy.version` the same way.
 
 2. Log in and check the limits.
 
@@ -259,16 +294,16 @@ Do this after the first-time setup above (`task triage-image`, `task triage-refr
    task triage-quota
    ```
 
-   Log in, then quit agy. The quota task prints the four buckets and a decision.
+   With codex, `task triage-login` prints a URL and a code (device login), the command ends when the login is done. With agy, log in, then quit agy. The quota task prints the buckets and a decision; with codex that is the `primary` and `secondary` windows of the last session file, or `no codex session yet: go` before the first job.
 
-3. Check the network and agy's sandbox.
+3. Check the network and the sandbox.
 
    ```
    task triage-nettest
    task triage-sandboxtest
    ```
 
-   The first exits 0: example.com is blocked and `www.googleapis.com` answers with an HTTP status (401) through the proxy. The second exits 0 and prints `token=hidden`, `trees=visible`, `pgt=ok`, `network=blocked`, `write=ok`, `parent=readonly`, `bypass=refused`, `hooks=ignored`. When it fails, read agy's stderr in its output: set `agent_container_args` (or use `ENGINE=docker`) and run it again. Do not run jobs until it passes.
+   The first exits 0: example.com is blocked and the first allowed host answers with an HTTP status through the proxy. The second exits 0 and prints, with codex, `token=hidden`, `socket=hidden`, `proc=hidden`, `trees=visible`, `pgt=ok`, `network=blocked`, `write=ok`, `parent=readonly`, `project=ignored`; with agy, `token=hidden`, `proc=hidden`, `trees=visible`, `pgt=ok`, `network=blocked`, `write=ok`, `parent=readonly`, `bypass=refused`, `hooks=ignored`. When it fails, read the CLI's stderr in its output: set `agent_container_args` (or use `ENGINE=docker`) and run it again. Do not run jobs until it passes.
 
 4. Run one thread locally.
 
@@ -276,7 +311,7 @@ Do this after the first-time setup above (`task triage-image`, `task triage-refr
    task triage-one -- --topic 254423 --effort medium
    ```
 
-   It ends with a result that has a test and a 12-cell matrix. `ctl/254423/local-<time>/proxy/proxy.log` has ALLOW lines for the listed hosts. DENY lines for `play.googleapis.com`, `lh3.googleusercontent.com`, `aicode.googleapis.com` and agy's updater are expected. Another DENY line names a host agy may need: add it to `allow_hosts` only when agy fails without it.
+   It ends with a result that has a test and a 12-cell matrix. `ctl/254423/local-<time>/proxy/proxy.log` has ALLOW lines for the listed hosts. With agy, DENY lines for `play.googleapis.com`, `lh3.googleusercontent.com`, `aicode.googleapis.com` and agy's updater are expected. Another DENY line names a host the runner may need: add it to its `allow_hosts` only when it fails without it. With codex, `ab.chatgpt.com` (analytics) is expected to be denied.
 
 5. With the server in dry mode, run one thread through the queue.
 
@@ -289,15 +324,20 @@ Do this after the first-time setup above (`task triage-image`, `task triage-refr
 
 What only a real run can confirm, in this order:
 
-- agy's sandbox works in the container: `task triage-sandboxtest` exits 0;
+- the sandbox works in the container: `task triage-sandboxtest` exits 0 (for codex, with `agent_container_args` in place: `codex sandbox` has not been run in the container yet);
 - the parent of the job dir is not writable in the container (`parent=readonly` in the same output);
-- agy starts in the container: the events and the stderr of the first `task triage-one`;
-- the first local run does not fail with `leak` (agy's own output would contain the token);
+- the CLI starts in the container: the events and the stderr of the first `task triage-one`;
+- codex does not need `ab.chatgpt.com`: a run with it denied still works (check `proxy.log`);
+- codex's token refresh works through `auth.openai.com` (the first run after the access token expires);
+- the measured resume form works in the container: `codex exec resume <thread id> <message>` followed by the options (a second turn of a job);
+- the rate limits are in the session file of a real run, so `task triage-quota` shows buckets (it must not stay at `no codex session yet`);
+- the image's npm install of codex: `codex` runs in the image (node from Debian) and finds its bundled helpers;
+- the first local run does not fail with `leak` (the CLI's own output would contain the token);
 - `task triage-nettest` exits 0, and its `proxy.log` shows which hosts were denied;
 - `env.json` inside the container is the read-only file (`cat env.json` in the first agent run's log);
 - no `triage-*` container is left after Ctrl-C;
 - a test with a `debug.patch` fits `matrix_timeout_s` (time one);
-- the quota bucket ids, when a limit is hit;
+- the quota bucket ids of agy, when a limit is hit;
 - a job continued after a usage limit keeps its conversation.
 
 ## Tests

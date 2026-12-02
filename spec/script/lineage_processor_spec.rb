@@ -4,9 +4,9 @@ require "tmpdir"
 
 RSpec.describe "script/lineage_processor.rb" do
   let(:script) { Rails.root.join("script/lineage_processor.rb").to_s }
-  let(:env) { { "LINEAGE_SERVER" => nil, "LINEAGE_API_TOKEN" => nil } }
+  let(:env) { { "LINEAGE_SERVER" => nil, "LINEAGE_API_TOKEN" => nil, "TRIAGE_RUNNER" => nil } }
 
-  def run(*args)
+  def run(*args, env: self.env)
     Open3.capture3(env, RbConfig.ruby, script, "--server", "http://127.0.0.1:9", "--token", "t", "--limit", "0", *args)
   end
 
@@ -15,7 +15,7 @@ RSpec.describe "script/lineage_processor.rb" do
     expect(err).not_to include("--model")
   end
 
-  [ %w[--drop-parked], %w[--on-limit wait], %w[--root /tmp/nowhere] ].each do |args|
+  [ %w[--drop-parked], %w[--on-limit wait], %w[--root /tmp/nowhere], %w[--runner agy] ].each do |args|
     it "refuses #{args.first} without --work triage" do
       out, err, status = run(*args)
       expect(status.exitstatus).to eq(1)
@@ -49,6 +49,57 @@ RSpec.describe "script/lineage_processor.rb" do
       _, err, status = run("--work", "triage", "--on-limit", "nosuch")
       expect(status.success?).to be(false)
       expect(err).to include("invalid argument: --on-limit nosuch")
+    end
+
+    describe "--runner" do
+      around do |ex|
+        Dir.mktmpdir("built") do |root|
+          @root = root
+          FileUtils.mkdir_p([ File.join(root, "repo.git"), File.join(root, "inst") ])
+          File.write(File.join(root, "inst", "builds.json"), "{}")
+          ex.run
+        end
+      end
+
+      it "refuses an unknown runner" do
+        _, err, status = run("--work", "triage", "--root", @root, "--runner", "nosuch")
+        expect(status.exitstatus).to eq(1)
+        expect(err).to include('invalid value for runner: "nosuch"')
+      end
+
+      it "checks the login of the configured runner, or the one it names" do
+        _, err, status = run("--work", "triage", "--root", @root)
+        expect(status.exitstatus).to eq(1)
+        expect(err).to include("codex login auth.json is missing, run: task triage-login")
+
+        _, err, status = run("--work", "triage", "--root", @root, "--runner", "agy")
+        expect(status.exitstatus).to eq(1)
+        expect(err).to include("agy login token is missing, run: task triage-login")
+      end
+
+      it "says why the codex config could not be written, without a backtrace" do
+        home = File.join(@root, "codex-home")
+        FileUtils.mkdir_p(File.join(home, "config.toml"))
+        File.write(File.join(home, "auth.json"), JSON.generate(tokens: { access_token: "a" * 30 }))
+
+        out, err, status = run("--work", "triage", "--root", @root)
+
+        expect(status.exitstatus).to eq(1)
+        expect(err).to include("Is a directory")
+        expect(err).not_to include("Errno::", "lineage_processor.rb:")
+        expect(out).to be_empty
+      end
+
+      it "takes the runner from TRIAGE_RUNNER, --runner first" do
+        agy_env = env.merge("TRIAGE_RUNNER" => "agy")
+        _, err, status = run("--work", "triage", "--root", @root, env: agy_env)
+        expect(status.exitstatus).to eq(1)
+        expect(err).to include("agy login token is missing, run: task triage-login")
+
+        _, err, status = run("--work", "triage", "--root", @root, "--runner", "codex", env: agy_env)
+        expect(status.exitstatus).to eq(1)
+        expect(err).to include("codex login auth.json is missing, run: task triage-login")
+      end
     end
 
     describe "cleaning" do

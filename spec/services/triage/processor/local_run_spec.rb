@@ -25,6 +25,9 @@ RSpec.describe Triage::Processor::LocalRun do
 
   class FakeLocalRunner
     attr_accessor :error
+    attr_writer :name
+
+    def name = @name || "agy"
 
     def prepare_home!
       raise error if error
@@ -262,6 +265,13 @@ RSpec.describe Triage::Processor::LocalRun do
       expect(jobs).to be_empty
     end
 
+    it "prints the message of any runner's missing login" do
+      runner.error = Triage::Processor::NoLogin.new("login missing, run: task triage-login")
+      expect(call).to eq(1)
+      expect(out.string).to include("login missing, run: task triage-login")
+      expect(jobs).to be_empty
+    end
+
     %w[repo.git inst/builds.json].each do |part|
       it "refuses a box without #{part} before the download" do
         FileUtils.rm_rf(File.join(root, part))
@@ -286,6 +296,17 @@ RSpec.describe Triage::Processor::LocalRun do
                                       "run task triage-sandboxtest")
         expect(jobs).to be_empty
         expect(Dir.exist?(File.join(root, "jobs"))).to be(false)
+      end
+
+      it "names the runner whose sandbox does not hold" do
+        runner.name = "codex"
+        facts = Triage::Processor::CodexSandboxCheck::WANTED.merge("socket" => "visible")
+        wiring.sandbox_check = lambda do
+          Triage::Processor::CodexSandboxCheck::Result.new(facts:, answer: "", denied: 0, stderr: "")
+        end
+        expect(call).to eq(1)
+        expect(out.string).to include("codex's sandbox does not hold:\nsocket=visible\nrun task triage-sandboxtest")
+        expect(jobs).to be_empty
       end
 
       it "goes on when the sandbox holds" do

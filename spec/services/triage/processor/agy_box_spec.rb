@@ -83,6 +83,21 @@ RSpec.describe Triage::Processor::AgyBox do
     expect(argv.last(2)).to eq([ "img", "agy" ])
   end
 
+  it "sets HOME and starts above the job dir by default" do
+    box.run(**args)
+    argv = log.find { |e| e.first == :call }[1]
+    expect(argv).to include("HOME=/h/home")
+    expect(argv.each_cons(2)).to include(%w[-w /j])
+  end
+
+  it "passes the home variable and the working directory to the container" do
+    box.run(**args, home_env: "CODEX_HOME", workdir: "/j/job")
+    argv = log.find { |e| e.first == :call }[1]
+    expect(argv).to include("CODEX_HOME=/h/home")
+    expect(argv.grep(/\AHOME=/)).to be_empty
+    expect(argv.each_cons(2)).to include(%w[-w /j/job])
+  end
+
   context "when the proxy fails to start" do
     it "stops the proxy and does not run the container" do
       proxy_class.fail_start = true

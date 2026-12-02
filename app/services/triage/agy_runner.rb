@@ -8,7 +8,6 @@ module Triage
                    "command's working directory, and give file tools absolute paths under it. Your final answer is " \
                    "the result object the schema describes.".freeze
     COMMAND_TOOL = "run_command".freeze
-    STDERR_TAIL_BYTES = 4000
     MESSAGE_CHARS = 4000
     REFUSAL_CHARS = 300
     MAX_LINE_BYTES = 5 * 1024 * 1024
@@ -22,10 +21,7 @@ module Triage
     TREES = %w[src inst build repo.git].freeze
     IMAGE_DIR = "/opt/triage".freeze
 
-    Result = Struct.new(
-      :exit_code, :timed_out, :aborted, :usage, :command, :failure_kind, :error_message,
-      :conversation_id, :structured_output, :had_model_output, :duration_s, :denied, :commands, keyword_init: true
-    )
+    Result = Processor::Turns::Result
     Parsed = Struct.new(
       :conversation_id, :status, :error, :finished_reason, :structured_output, :usage, :had_model_output, :agy_error,
       :denied, :commands, :refusal, keyword_init: true
@@ -38,8 +34,12 @@ module Triage
       @settings = JSON.generate(JSON.parse(File.read(settings)))
     end
 
+    def name = "agy"
     def model = @config.model
     def effort = @config.effort
+
+    def cumulative_usage? = true
+    def refusal_ends_turn? = true
 
     def prepare_home!
       @agy_home.ensure_login!
@@ -49,8 +49,7 @@ module Triage
       @agy_box.abort!
     end
 
-    # the --add-dir trees can pass for the working directory, so every message names it
-    def self.where(job_dir) = "Your working directory is #{job_dir}."
+    def self.where(job_dir) = Processor::Turns.where(job_dir)
 
     def call(paths, turn:, timeout:)
       prompt = "#{self.class.where(paths.job_dir)} #{INSTRUCTIONS} This turn has #{self.class.minutes(timeout)} minutes."
@@ -87,13 +86,11 @@ module Triage
       cmd
     end
 
-    def self.minutes(seconds) = [ seconds.to_i / 60, 1 ].max
+    def self.minutes(seconds) = Processor::Turns.minutes(seconds)
 
-    def self.stderr_tail(path)
-      sanitize(read_tail(path, STDERR_TAIL_BYTES))
-    end
+    def self.stderr_tail(path) = Processor::Turns.stderr_tail(path)
 
-    def self.stderr_text(path) = sanitize(read_tail(path, MAX_STDERR_SCAN))
+    def self.stderr_text(path) = sanitize(Processor::Turns.read_tail(path, MAX_STDERR_SCAN))
 
     def self.parse(events_path, stderr_path)
       state = { conversation_id: nil, result: nil, steps: ZERO_USAGE.dup, output: false, commands: 0, refusal: nil }
@@ -112,20 +109,7 @@ module Triage
       )
     end
 
-    def self.sanitize(text)
-      text.to_s.dup.force_encoding(Encoding::UTF_8).scrub.delete("\0")
-    end
-
-    def self.read_tail(path, bytes)
-      return "" unless File.lstat(path).file?
-
-      File.open(path, File::RDONLY | File::NOFOLLOW) do |f|
-        f.seek([ f.size - bytes, 0 ].max)
-        f.read(bytes).to_s
-      end
-    rescue SystemCallError
-      ""
-    end
+    def self.sanitize(text) = Processor::Turns.sanitize(text)
 
     def self.each_event(path)
       File.open(path, File::RDONLY | File::NOFOLLOW) do |f|
@@ -220,7 +204,7 @@ module Triage
       nil
     end
 
-    private_class_method :read_tail, :decode, :absorb, :usage_from, :count,
+    private_class_method :decode, :absorb, :usage_from, :count,
                          :string, :conversation_id, :agy_error
 
     private
@@ -230,6 +214,7 @@ module Triage
       raise ArgumentError, "timeout must be at least 1 second" unless timeout.is_a?(Numeric) && timeout.to_i >= 1
 
       seconds = timeout.to_i
+      Processor::Turns.restore_schema(paths)
       cmd = command(paths.job_dir, argument, seconds, conversation_id:)
       events = paths.events(turn)
       stderr = paths.stderr(turn)

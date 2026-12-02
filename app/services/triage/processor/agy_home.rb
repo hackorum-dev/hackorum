@@ -4,7 +4,7 @@ require "json"
 module Triage
   module Processor
     class AgyHome
-      NoLogin = Class.new(RuntimeError)
+      NoLogin = Class.new(Processor::NoLogin)
       Invalid = Class.new(StandardError)
 
       TOKEN = ".gemini/antigravity-cli/antigravity-oauth-token".freeze
@@ -66,6 +66,9 @@ module Triage
       rescue Invalid, SystemCallError, IOError
         false
       end
+
+      # agy keeps a conversation in the job's home, which goes with the job
+      def forget_conversation(_conversation_id) = []
 
       private
 

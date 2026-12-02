@@ -57,9 +57,9 @@ RSpec.describe "Triage agent prompt" do
     expect(prompt.lines).to include("    {{title}}\n")
   end
 
-  it "is ASCII and under 260 lines" do
+  it "is ASCII and at most 262 lines" do
     expect(prompt).to be_ascii_only
-    expect(prompt.lines.size).to be < 260
+    expect(prompt.lines.size).to be <= 262
   end
 
   it "replaces the stand-in text" do

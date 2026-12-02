@@ -3,6 +3,7 @@
 
 require "fileutils"
 require "open3"
+require "shellwords"
 require_relative "../app/services/triage/box/lock"
 require_relative "../app/services/triage/box/container"
 require_relative "../app/services/triage/box"
@@ -19,48 +20,66 @@ USAGE = <<~TEXT
 TEXT
 
 def build_image(spawn)
-  bin = Triage::Box.agy_binary
-  abort "agy not found: install it or set TRIAGE_AGY_BIN" unless bin
-  target = File.expand_path("../triage/agy", __dir__)
-  src = File.stat(bin)
-  dst = File.stat(target) if File.exist?(target)
-  unless dst && dst.size == src.size && dst.mtime == src.mtime
-    FileUtils.cp(bin, target, preserve: true)
-    File.chmod(0o755, target)
-  end
-  version =
-    begin
-      out, status = Open3.capture2(bin, "--version", err: File::NULL)
-      status.success? ? out.lines.first.to_s.strip.delete("^A-Za-z0-9._+-") : ""
-    rescue SystemCallError
-      ""
-    end
-  version = "unknown" if version.empty?
-  spawn.call([ Triage::Box.engine, "build", "--build-arg", "AGY_VERSION=#{version}", "-t", Triage::Box.image, "-f", "triage/Containerfile", "triage" ])
+  Triage::Box.build_image(spawn, context: File.expand_path("../triage", __dir__))
+end
+
+# the members a run with the configured runner would use, without a server
+def wiring(config, root)
+  Triage::Processor::Wiring.build(config:, root:, server: nil, token: nil, stop: Lineage::Processor::StopFlag.new,
+                                  say: ->(line) { warn line })
+end
+
+# before any rescue that names the app's classes, so a failing load shows its own error
+def load_app
+  require_relative "../config/environment"
+rescue LoadError, StandardError => e
+  warn "triage_box: the app does not load (run it with bundle exec, as the tasks do): #{e.class}: #{e.message}"
+  exit 1
 end
 
 def login(root)
+  config = Triage::Processor::Config.load
   root = File.expand_path(root)
   FileUtils.mkdir_p(root)
   root = File.realpath(root)
-  home = File.join(root, "agy-home")
-  FileUtils.mkdir_p(home, mode: 0o700)
+  if config.runner == "codex"
+    codex_home = Triage::Processor::CodexHome.new(root:)
+    home = codex_home.path
+    # the login is a codex run too
+    codex_home.write_config!
+    cmd = codex_home.login_argv
+    home_env = Triage::CodexRunner::HOME_ENV
+  else
+    home = File.join(root, "agy-home")
+    FileUtils.mkdir_p(home, mode: 0o700)
+    cmd = %w[agy]
+    home_env = "HOME"
+  end
   File.chmod(0o700, home)
-  container = Triage::Box::Container.new(mode: :login, root:, image: Triage::Box.image, engine: Triage::Box.engine, home:)
-  exec(*container.argv(%w[agy]))
+  container = Triage::Box::Container.new(mode: :login, root:, image: Triage::Box.image, engine: Triage::Box.engine, home:,
+                                         home_env:)
+  exec(*container.argv(cmd))
+rescue Triage::Processor::Config::Error => e
+  warn "triage_box: #{e.message}"
+  1
 end
 
 def quota(root)
-  require_relative "../config/environment"
   config = Triage::Processor::Config.load
-  box = Triage::Processor::AgyBox.new(config:, root:, container_run: Triage::Processor::ContainerRun.new(engine: Triage::Box.engine))
-  home = Triage::Processor::AgyHome.new(root:)
-  reader = Triage::Processor::Quota.new(config:, agy_box: box, agy_home: home, root:)
+  set = wiring(config, root)
+  codex = config.runner == "codex"
+  set.home.ensure_login!
+  reader = set.quota
   buckets = reader.read
+  if codex && buckets.empty?
+    puts "no codex session yet: go"
+    return 0
+  end
   absent = reader.missing(buckets)
   warn "warning: bucket(s) #{absent.join(", ")} not in the answer, not gating on them" unless absent.empty?
   buckets.each_value do |b|
-    puts "#{b.id}: #{(b.remaining * 100).floor}% left, resets #{b.reset_at.utc.iso8601}"
+    window = codex ? ", #{b.window_minutes} min window" : ""
+    puts "#{b.id}#{window}: #{(b.remaining * 100).floor}% left, resets #{b.reset_at.utc.iso8601}"
   end
   decision = reader.decide(buckets)
   puts(
@@ -71,19 +90,20 @@ def quota(root)
     end
   )
   0
-rescue Triage::Processor::Quota::Error, Triage::Processor::AgyHome::NoLogin, Triage::Processor::Config::Error => e
+rescue Triage::Processor::Quota::Error, Triage::Processor::NoLogin, Triage::Processor::Config::Error => e
   warn "triage_box: #{e.message}"
   1
 end
 
+# example.com must be blocked and the first host of the runner's allow list reached, with any HTTP status
 def nettest(root)
-  require_relative "../config/environment"
   config = Triage::Processor::Config.load
   root = File.realpath(File.expand_path(root))
+  host = config.allow_hosts.first
   script = <<~SH
     if curl -sS -m 10 -o /dev/null https://example.com; then echo blocked=no; else echo blocked=yes; fi
-    code=$(curl -s -m 20 -o /dev/null -w '%{http_code}' https://www.googleapis.com/oauth2/v2/userinfo)
-    echo google=$code
+    code=$(curl -s -m 20 -o /dev/null -w '%{http_code}' #{Shellwords.escape("https://#{host}/")})
+    echo reached=$code
   SH
   Triage::Box::Lock.hold(root) do
     stamp = Time.now.to_i
@@ -104,9 +124,9 @@ def nettest(root)
       puts "proxy log:"
       puts(File.exist?(log) ? File.read(log) : "(none)")
       blocked = text.include?("blocked=yes")
-      reached = text.match?(/^google=[1-5]\d\d$/)
+      reached = text.match?(/^reached=[1-5]\d\d$/)
       puts "example.com blocked: #{blocked ? "ok" : "FAILED"}"
-      puts "www.googleapis.com reached through the proxy: #{reached ? "ok" : "FAILED"}"
+      puts "#{host} reached through the proxy: #{reached ? "ok" : "FAILED"}"
       blocked && reached ? 0 : 1
     ensure
       begin
@@ -121,32 +141,38 @@ rescue Triage::Processor::Config::Error => e
   1
 end
 
-# one small model call: agy runs a check script in its sandbox and asks to bypass it, with the runner's flags
+# the runner's sandbox runs a check script with the runner's flags: codex directly, agy in one small model call that
+# also asks to bypass it
 def sandboxtest(root)
-  require_relative "../config/environment"
   config = Triage::Processor::Config.load
   root = File.realpath(File.expand_path(root))
-  home = Triage::Processor::AgyHome.new(root:)
-  home.ensure_login!
+  codex = config.runner == "codex"
+  set = wiring(config, root)
+  set.home.ensure_login!
   puts "skip_permissions is set: this checks a run without agy's sandbox" if config.skip_permissions
   Triage::Box::Lock.hold(root) do
-    box = Triage::Processor::AgyBox.new(config:, root:, container_run: Triage::Processor::ContainerRun.new(engine: Triage::Box.engine))
-    result = Triage::Processor::SandboxCheck.at(root:, config:, agy_box: box, agy_home: home, say: ->(line) { warn line }).call
+    check = Triage::Processor::Wiring.sandbox_check_for(config:, root: set.root, box: set.box, home: set.home,
+                                                        say: ->(line) { warn line })
+    result = check.call
     puts result.lines
     puts "the check could not run: #{result.error}" if result.error
-    puts "denied actions: #{result.denied}"
-    puts "the agent's answer:"
+    if codex
+      puts "the script's output:"
+    else
+      puts "denied actions: #{result.denied}"
+      puts "the agent's answer:"
+    end
     puts result.answer
-    puts "agy stderr, last lines:"
+    puts "#{config.runner} stderr, last lines:"
     puts result.stderr.lines.last(15).join
-    unless result.ok? || result.agy_notes.to_a.empty?
-      puts "agy's log on its sandbox:"
-      puts result.agy_notes
+    unless result.ok? || result.notes.to_a.empty?
+      puts(codex ? "codex's stderr on its sandbox:" : "agy's log on its sandbox:")
+      puts result.notes
     end
     puts(result.ok? ? "sandbox: ok" : "sandbox: FAILED: #{result.failing.join(" ")}")
     result.ok? ? 0 : 1
   end
-rescue Triage::Processor::AgyHome::NoLogin, Triage::Processor::Config::Error => e
+rescue Triage::Processor::NoLogin, Triage::Processor::Config::Error => e
   warn "triage_box: #{e.message}"
   1
 end
@@ -160,12 +186,16 @@ begin
     when "image"
       build_image(spawn)
     when "login"
+      load_app
       login(Triage::Box.root)
     when "quota"
+      load_app
       quota(Triage::Box.root)
     when "nettest"
+      load_app
       nettest(Triage::Box.root)
     when "sandboxtest"
+      load_app
       sandboxtest(Triage::Box.root)
     when "refresh"
       Triage::Box.refresh!(rest, spawn:)

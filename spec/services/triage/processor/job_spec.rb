@@ -28,14 +28,20 @@ RSpec.describe Triage::Processor::Job do
   let(:runner) do
     Class.new do
       attr_reader :calls, :steps
+      attr_accessor :cumulative, :name, :refusal_ends
 
       def initialize
         @calls = []
         @steps = []
+        @cumulative = true
+        @name = "agy"
+        @refusal_ends = true
       end
 
       def model = "claude-opus-5-5-high"
       def effort = "high"
+      def cumulative_usage? = @cumulative
+      def refusal_ends_turn? = @refusal_ends
 
       def call(paths, turn:, timeout:)
         step(paths, { kind: :call, turn:, timeout: })
@@ -141,13 +147,21 @@ RSpec.describe Triage::Processor::Job do
 
   let(:agy_home) do
     Class.new do
-      attr_reader :built, :renewed
-      attr_accessor :no_login, :no_secret
+      attr_reader :built, :renewed, :forgotten
+      attr_accessor :no_login, :no_secret, :forget_error
 
       def initialize(secret)
         @secret = secret
         @built = []
         @renewed = []
+        @forgotten = []
+      end
+
+      def forget_conversation(id)
+        raise @forget_error if @forget_error
+
+        @forgotten << id
+        []
       end
 
       def renew_job_token(dir)
@@ -204,7 +218,7 @@ RSpec.describe Triage::Processor::Job do
   def job(on = paths, by = claim, stop_flag: stop)
     described_class.new(
       paths: on, claim: by, config: config, runner: runner, completer: completer, verifier: verifier, uploads: uploads,
-      agy_home: agy_home, quota: quota, stop: stop_flag, unpacker: unpacker, say: ->(line) { said << line },
+      home: agy_home, quota: quota, stop: stop_flag, unpacker: unpacker, say: ->(line) { said << line },
       sleeper: lambda do |seconds|
         slept << seconds
         @now += seconds
@@ -229,10 +243,11 @@ RSpec.describe Triage::Processor::Job do
     { input_tokens: input, cached_input_tokens: cached, output_tokens: output }
   end
 
-  def ok(output = good, conversation: "conv-0001", seconds: 100, tokens: usage(1000, 800, 50), denied: 0)
+  def ok(output = good, conversation: "conv-0001", seconds: 100, tokens: usage(1000, 800, 50), denied: 0, commands: nil)
     Triage::AgyRunner::Result.new(
       exit_code: 0, timed_out: false, aborted: false, usage: tokens, command: [], failure_kind: nil, error_message: nil,
-      conversation_id: conversation, structured_output: output, had_model_output: true, duration_s: seconds, denied:
+      conversation_id: conversation, structured_output: output, had_model_output: true, duration_s: seconds, denied:,
+      commands:
     )
   end
 
@@ -508,6 +523,33 @@ RSpec.describe Triage::Processor::Job do
       expect(report.fields).to include(input_tokens: 3000, cached_input_tokens: 2000, output_tokens: 300)
     end
 
+    it "sums the usage of every turn for a runner that reports each turn on its own" do
+      runner.cumulative = false
+      runner.steps << failed("usage_limit", tokens: usage(500, 100, 10))
+      runner.steps << ok(tokens: usage(3000, 2000, 300))
+      runner.steps << ok(tokens: usage(0))
+      verifier.outcomes << mismatch << outcome(:ok)
+
+      report = job.run(bundle)
+
+      expect(report.fields).to include(input_tokens: 3500, cached_input_tokens: 2100, output_tokens: 310)
+      expect(state["usage"]).to eq("input_tokens" => 3500, "cached_input_tokens" => 2100, "output_tokens" => 310)
+    end
+
+    it "sums on top of the usage a parked job saved" do
+      overrides[:on_limit] = "stop"
+      runner.cumulative = false
+      runner.steps << failed("usage_limit", tokens: usage(500, 100, 10))
+      expect(job.run(bundle).kind).to eq(:parked)
+      expect(state["usage"]).to eq("input_tokens" => 500, "cached_input_tokens" => 100, "output_tokens" => 10)
+
+      runner.steps << ok(tokens: usage(1000, 0, 90))
+      verifier.outcomes << outcome(:ok)
+      report = job.resume
+
+      expect(report.fields).to include(input_tokens: 1500, cached_input_tokens: 100, output_tokens: 100)
+    end
+
     describe "a usage limit" do
       it "parks, waits for the quota reset and continues the conversation" do
         quota.verdict = [ :wait, @now + 3660, "5-hour limit: 3% left" ]
@@ -624,6 +666,16 @@ RSpec.describe Triage::Processor::Job do
         expect(report.reason).to eq("auth: agy login rejected, run: task triage-login")
         expect(File.file?(paths.parked)).to be true
       end
+
+      it "stops on any runner's missing login" do
+        quota.error = Triage::Processor::NoLogin.new("login rejected, run: task triage-login")
+        runner.steps << failed("usage_limit")
+
+        report = job.run(bundle)
+
+        expect(report.kind).to eq(:stopped)
+        expect(report.reason).to eq("auth: login rejected, run: task triage-login")
+      end
     end
 
     describe "a failure without model output" do
@@ -649,6 +701,13 @@ RSpec.describe Triage::Processor::Job do
         expect(report.reason).to eq("agy failed twice without model output: agy failed (exit 3)")
         expect(File.file?(paths.parked)).to be true
         expect(state["unknown_failures"]).to eq(2)
+      end
+
+      it "names the runner that failed" do
+        runner.name = "codex"
+        2.times { runner.steps << failed("agent", "codex failed (exit 1)", output: false) }
+
+        expect(job.run(bundle).reason).to eq("codex failed twice without model output: codex failed (exit 1)")
       end
     end
 
@@ -678,7 +737,7 @@ RSpec.describe Triage::Processor::Job do
 
       expect(report.kind).to eq(:upload)
       expect(report.fields).to include(failure_kind: "agent", exit_code: 3,
-                                       error_message: described_class::SANDBOX_AGAIN)
+                                       error_message: "agy denied the agent's actions again and it ran no command")
       expect(runner.calls.map { |c| c[:kind] }).to eq(%i[call resume])
       expect(state).to include("sandbox_stops" => 1, "stage" => "upload")
     end
@@ -693,7 +752,8 @@ RSpec.describe Triage::Processor::Job do
       expect(report.kind).to eq(:upload)
       expect(runner.calls.map { |c| c[:kind] }).to eq(%i[call resume])
       message = runner.calls.last[:message]
-      expect(message).to include(described_class::DENIED)
+      expect(message).to include(format(described_class::DENIED, runner: "agy"))
+      expect(message).to include("agy refused your last action, and that ended your turn.")
       expect(message).to include("agy said: permission check failed for unsandboxed \"curl x\"")
       expect(message).to include("minutes left in this turn")
       expect(state).to include("denials" => 1, "commands" => 3, "notice" => nil)
@@ -732,13 +792,65 @@ RSpec.describe Triage::Processor::Job do
       expect(File.file?(paths.parked)).to be true
     end
 
-    it "says how many actions agy denied in each turn" do
-      runner.steps << ok(denied: 2)
+    it "says how many commands ran and how many actions agy denied in each turn" do
+      runner.steps << ok(denied: 2, commands: 7)
       verifier.outcomes << outcome(:ok)
 
       job.run(bundle)
 
-      expect(said).to include("turn 1 ended, 2 actions denied by agy")
+      expect(said).to include("turn 1 ended, 7 commands, 2 actions denied by agy")
+    end
+
+    it "names the runner in its turn lines" do
+      runner.name = "codex"
+      runner.steps << ok(commands: 3)
+      verifier.outcomes << outcome(:ok)
+
+      job.run(bundle)
+
+      expect(said).to include("turn 1 ended, 3 commands, 0 actions denied by codex")
+    end
+
+    describe "a sandbox turn after commands of the job ran" do
+      let(:sandboxed) { "all 1 commands of the agent failed in the sandbox: bwrap" }
+
+      def sequence
+        runner.steps << failed("agent", "no answer", output: false, commands: 2)
+        runner.steps << failed("sandbox", sandboxed, exit_code: 0)
+      end
+
+      it "is a refusal when one ends the runner's turn: the conversation goes on with the note" do
+        sequence
+        runner.steps << ok
+        verifier.outcomes << outcome(:ok)
+
+        expect(job.run(bundle).kind).to eq(:upload)
+
+        expect(runner.calls.last[:message]).to include("agy refused your last action, and that ended your turn.",
+                                                       "agy said: #{sandboxed}")
+        expect(state).to include("denials" => 1, "sandbox_stops" => 0, "commands" => 2)
+      end
+
+      it "stops once and then fails the job as agent when the runner's turn goes on after a refusal" do
+        runner.name = "codex"
+        runner.refusal_ends = false
+        sequence
+
+        first = job.run(bundle)
+
+        expect(first).to have_attributes(kind: :stopped, reason: "sandbox: #{sandboxed}")
+        expect(state).to include("denials" => 0, "sandbox_stops" => 1, "commands" => 2)
+        expect(File.file?(paths.parked)).to be true
+
+        runner.steps << failed("sandbox", sandboxed)
+        report = job.resume
+
+        expect(report.kind).to eq(:upload)
+        expect(report.fields).to include(failure_kind: "agent", exit_code: 3,
+                                         error_message: "codex denied the agent's actions again and it ran no command")
+        expect(state).to include("denials" => 0, "sandbox_stops" => 1)
+        expect(runner.calls.map { |c| c[:message].to_s }.join).not_to include("refused your last action")
+      end
     end
 
     it "uploads a timeout" do
@@ -1345,6 +1457,113 @@ RSpec.describe Triage::Processor::Job do
       expect(report.reason).to eq("usage limit hit 12 times")
       expect(slept.sum).to eq(12 * 900)
     end
+
+    describe "under another runner" do
+      def park_silent_failure
+        overrides[:on_limit] = "stop"
+        runner.steps << failed("agent", "#{runner.name} failed (exit 3)", output: false)
+        expect(job.run(bundle).kind).to eq(:parked)
+        expect(state).to include("conversation_id" => "conv-0001", "unknown_failures" => 1)
+      end
+
+      it "records the runner of the conversation when the job starts" do
+        park_silent_failure
+
+        expect(state["runner"]).to eq("agy")
+      end
+
+      it "keeps the conversation when the same runner takes over" do
+        park_silent_failure
+        runner.steps << ok
+        verifier.outcomes << outcome(:ok)
+
+        expect(job.resume.kind).to eq(:upload)
+        expect(runner.calls[1]).to include(kind: :resume, conversation_id: "conv-0001")
+        expect(said.grep(/parked under/)).to be_empty
+        expect(state["runner"]).to eq("agy")
+      end
+
+      it "starts a new conversation on the job's files after agy, with the failures of the old one forgotten" do
+        park_silent_failure
+        File.write(File.join(paths.job_dir, "notes.txt"), "kept")
+        runner.name = "codex"
+        runner.steps << failed("agent", "codex failed (exit 1)", output: false, conversation: nil)
+
+        report = job.resume
+
+        expect(report.kind).to eq(:parked)
+        expect(runner.calls[1]).to eq(kind: :call, turn: 2, timeout: 3550)
+        expect(said).to include("parked under agy, continuing with codex: a new conversation")
+        expect(state).to include("runner" => "codex", "conversation_id" => nil, "unknown_failures" => 1)
+        expect(File.read(File.join(paths.job_dir, "notes.txt"))).to eq("kept")
+      end
+
+      it "starts a new conversation after codex too" do
+        runner.name = "codex"
+        park_silent_failure
+        runner.name = "agy"
+        runner.steps << ok(conversation: "conv-0002")
+        verifier.outcomes << outcome(:ok)
+
+        expect(job.resume.kind).to eq(:upload)
+        expect(runner.calls[1]).to eq(kind: :call, turn: 2, timeout: 3550)
+        expect(said).to include("parked under codex, continuing with agy: a new conversation")
+        expect(state).to include("runner" => "agy", "conversation_id" => "conv-0002")
+      end
+
+      %w[aborted auth capacity].each do |kind|
+        it "stays parked with its files when the new runner stops on #{kind} before it names a conversation" do
+          park_silent_failure
+          File.write(File.join(paths.job_dir, "notes.txt"), "kept")
+          runner.name = "codex"
+          runner.steps << failed(kind, "#{kind} trouble", conversation: nil)
+
+          report = job.resume
+
+          expect(report).to have_attributes(kind: :stopped, reason: "#{kind}: #{kind} trouble")
+          expect(File.read(File.join(paths.job_dir, "notes.txt"))).to eq("kept")
+          expect(File.file?(paths.parked)).to be true
+          expect(described_class.parked_state(paths)).to include("stage" => "agent", "conversation_id" => nil,
+                                                                 "runner" => "codex")
+
+          runner.steps << ok
+          verifier.outcomes << outcome(:ok)
+
+          expect(job.resume.kind).to eq(:upload)
+          expect(runner.calls.map { |c| c[:kind] }).to eq(%i[call call call])
+        end
+      end
+
+      it "stays parked with its files when the new runner has no login" do
+        park_silent_failure
+        FileUtils.rm_rf(paths.home)
+        agy_home.no_login = true
+        runner.name = "codex"
+
+        report = job.resume
+
+        expect(report).to have_attributes(kind: :stopped, reason: "auth: agy login token is missing, run: task triage-login")
+        expect(File.file?(File.join(paths.job_dir, "README.md"))).to be true
+        expect(described_class.parked_state(paths)).to include("stage" => "agent", "conversation_id" => nil)
+        expect(runner.calls.size).to eq(1)
+      end
+
+      %w[agy codex].each do |name|
+        it "takes a state saved without the runner for agy's, continued by #{name}" do
+          park_silent_failure
+          File.write(paths.state, JSON.generate(state.except("runner")))
+          runner.name = name
+          runner.steps << ok
+          verifier.outcomes << outcome(:ok)
+
+          job.resume
+
+          expect(runner.calls[1][:kind]).to eq(name == "agy" ? :resume : :call)
+          expect(said.include?("parked under agy, continuing with codex: a new conversation")).to be(name == "codex")
+          expect(state["runner"]).to eq(name)
+        end
+      end
+    end
   end
 
   describe "what is said and reported" do
@@ -1577,6 +1796,48 @@ RSpec.describe Triage::Processor::Job do
       expect(File.exist?(target)).to be false
     end
 
+    %w[done failed refused].each do |status|
+      it "has the home forget the conversation once the server took a #{status} run" do
+        j, = run_ok
+
+        j.uploaded!(status)
+
+        expect(agy_home.forgotten).to eq([ "conv-0001" ])
+      end
+    end
+
+    it "keeps the conversation with keep_jobs" do
+      overrides[:keep_jobs] = true
+      j, = run_ok
+
+      j.uploaded!("done")
+
+      expect(agy_home.forgotten).to be_empty
+    end
+
+    it "leaves the conversation of another runner alone" do
+      runner.name = "codex"
+      j, = run_ok
+      j.park_upload!("502")
+      runner.name = "agy"
+      resumed = job
+
+      resumed.resume
+      resumed.uploaded!("done")
+
+      expect(agy_home.forgotten).to be_empty
+      expect(gone?(paths.job_dir)).to be true
+    end
+
+    it "says a conversation it can not forget and removes the dirs" do
+      agy_home.forget_error = Errno::EACCES.new("sessions")
+      j, = run_ok
+
+      expect { j.uploaded!("done") }.not_to raise_error
+      expect(said).to include("conversation conv-0001 not forgotten: Permission denied - sessions")
+      expect(gone?(paths.job_dir)).to be true
+    end
+
     it "says a directory it can not remove and does not raise" do
       j, = run_ok
       allow(paths).to receive(:remove!).and_raise(Triage::Processor::Paths::Error, "can not remove #{paths.job_dir}")
@@ -1771,6 +2032,292 @@ RSpec.describe Triage::Processor::Job do
 
       expect(described_class.parked_state(paths)).to include("stage" => "agent", "conversation_id" => "conv-0001",
                                                              "prompt_version" => "p1")
+    end
+  end
+
+  describe "with the codex runner" do
+    # the runner refuses paths that are not real ones
+    let(:tmp) { File.realpath(Dir.mktmpdir("job")) }
+    let(:overrides) { { runner: "codex" } }
+    let(:fixtures) { Rails.root.join("spec/fixtures/triage/codex") }
+    let(:thread_id) { "01a2337a-0efd-7600-80a3-47a2480f2c16" }
+    let(:codex_home) { Triage::Processor::CodexHome.new(root:) }
+    let(:auth) { File.join(codex_home.path, "auth.json") }
+    let(:box) do
+      Class.new do
+        attr_reader :calls, :steps
+
+        def initialize
+          @calls = []
+          @steps = []
+        end
+
+        # notes what codex would find in the job dir as it starts
+        def run(**kw)
+          schema = File.join(kw[:job_dir], "result.schema.json")
+          seen = File.lstat(schema).file? ? File.read(schema) : File.lstat(schema).ftype
+          @calls << kw.merge(entries: Dir.children(kw[:job_dir]).sort, schema: seen)
+          step = @steps.shift or raise "unexpected turn"
+          step[:during]&.call(kw[:job_dir])
+          File.binwrite(kw[:out], step[:events])
+          File.binwrite(kw[:err], "")
+          Triage::Processor::ContainerRun::Result.new(exit_code: step[:exit_code], timed_out: false, aborted: false,
+                                                      duration_s: step[:seconds])
+        end
+
+        def abort! = nil
+      end.new
+    end
+
+    before { File.write(auth, JSON.generate(tokens: { access_token: secret })) }
+
+    def job(on = paths, by = claim)
+      described_class.new(
+        paths: on, claim: by, config:, runner: Triage::CodexRunner.new(config:, agy_box: box, codex_home:),
+        completer:, verifier:, uploads:, home: codex_home,
+        quota: Triage::Processor::CodexQuota.new(config:, codex_home:, root:), stop:, unpacker:,
+        say: ->(line) { said << line },
+        sleeper: lambda do |seconds|
+          slept << seconds
+          @now += seconds
+        end,
+        clock: -> { @now }
+      )
+    end
+
+    def turn_of(events, exit_code: 0, seconds: 100.0, &during) = { events:, exit_code:, seconds:, during: }
+
+    # a probe's turn, its answer swapped for a triage result or dropped
+    def events(name, answer: good)
+      lines = File.readlines(fixtures.join(name))
+      last = lines.rindex { |line| JSON.parse(line).dig("item", "type") == "agent_message" }
+      event = JSON.parse(lines[last])
+      event["item"]["text"] = JSON.generate(answer)
+      lines[last] = answer && "#{JSON.generate(event)}\n"
+      lines.compact.join
+    end
+
+    def usage_limited(text = "You've hit your usage limit. Try again in 3 days.")
+      [ { type: "thread.started", thread_id: }, { type: "turn.started" }, { type: "error", message: text },
+        { type: "turn.failed", error: { message: text } } ].map { |e| "#{JSON.generate(e)}\n" }.join
+    end
+
+    def session(limits)
+      dir = File.join(codex_home.path, "sessions", "2026", "12", "01")
+      FileUtils.mkdir_p(dir)
+      line = { type: "event_msg", payload: { type: "token_count", info: nil, rate_limits: limits } }
+      File.write(File.join(dir, "rollout-2026-12-01T10-00-00-#{thread_id}.jsonl"), "#{JSON.generate(line)}\n")
+    end
+
+    def profile
+      %(permissions={triage={extends=":workspace",filesystem={"#{codex_home.path}"="none","#{paths.proxy_dir}"="none"}}})
+    end
+
+    it "uploads the verified answer of the first turn with codex's usage, model and effort" do
+      box.steps << turn_of(events("exec_answer.jsonl"))
+      verifier.outcomes << outcome(:ok)
+
+      report = job.run(bundle)
+
+      expect(report.kind).to eq(:upload)
+      expect(report.fields).to eq(
+        exit_code: 0, timed_out: false, duration_s: 100.0, model: config.model, effort: config.effort,
+        job_dir: paths.job_dir, input_tokens: 36_961, cached_input_tokens: 18_304, output_tokens: 64
+      )
+      expect(JSON.parse(File.read(report.result_path))).to eq(good)
+      expect(verifier.calls).to eq([ good ])
+      expect(box.calls.size).to eq(1)
+      expect(box.calls.first).to include(mode: :agent, home: codex_home.path, home_env: "CODEX_HOME", workdir: paths.job_dir)
+      cmd = box.calls.first[:cmd]
+      expect(cmd.first(3)).to eq(%w[codex exec --json])
+      expect(cmd.last).to eq("#{at}#{Triage::CodexRunner::INSTRUCTIONS} This turn has 60 minutes.")
+      expect(cmd).to include(profile)
+      expect(state).to include("conversation_id" => "01a2337b-8573-7982-8347-e98dd135061d", "commands" => 1,
+                               "runner" => "codex")
+      expect(said).to include("turn 1 ended, 1 commands, 0 actions denied by codex", "verification: ok")
+    end
+
+    it "resumes codex's thread for a correction turn and sums the usage of both turns" do
+      box.steps << turn_of(events("exec_refused_escalation.jsonl")) { |dir| write_test(dir, "v1") }
+      box.steps << turn_of(events("exec_resumed.jsonl")) { |dir| write_test(dir, "v2") }
+      verifier.outcomes << mismatch << outcome(:ok)
+
+      report = job.run(bundle)
+
+      expect(report.fields).to include(exit_code: 0, duration_s: 200.0, input_tokens: 94_075 + 132_652,
+                                       cached_input_tokens: 74_240 + 112_384, output_tokens: 421 + 543)
+      first, second = box.calls.map { |c| c[:cmd] }
+      message = "#{at}This correction turn has 20 minutes.\n#{Triage::Processor::Verifier.feedback(mismatch)}"
+      expect(second.first(5)).to eq([ "codex", "exec", "resume", thread_id, message ])
+      expect(second.drop(5)).to eq(first[2..-2])
+      expect(second).to include(profile)
+      expect(state).to include("conversation_id" => thread_id, "commands" => 3, "retry_turns_used" => 1)
+      expect(state["usage"]).to eq("input_tokens" => 226_727, "cached_input_tokens" => 186_624, "output_tokens" => 964)
+    end
+
+    it "fails the job as agent when the first turn ends without an answer" do
+      box.steps << turn_of(events("exec_answer.jsonl", answer: nil))
+
+      report = job.run(bundle)
+
+      expect(report.kind).to eq(:upload)
+      expect(report.fields).to include(exit_code: 1, failure_kind: "agent", error_message: "no structured output",
+                                       input_tokens: 36_961)
+      expect(report.result_path).to be_nil
+      expect(verifier.calls).to be_empty
+      expect(box.calls.size).to eq(1)
+    end
+
+    it "parks at a usage limit while the weekly quota is spent, then resumes the thread codex started" do
+      reset = @now + 86_400
+      box.steps << turn_of(usage_limited, exit_code: 1, seconds: 600) do
+        session(secondary: { used_percent: 99, window_minutes: 10_080, resets_at: reset.to_i })
+      end
+
+      report = job.run(bundle)
+
+      expect(report.kind).to eq(:parked)
+      expect(report.reason).to eq("weekly limit: 1% left, resets #{reset.iso8601}")
+      expect(File.file?(paths.parked)).to be true
+      expect(state).to include("stage" => "agent", "conversation_id" => thread_id, "parked_reason" => report.reason)
+      expect(slept).to be_empty
+
+      box.steps << turn_of(events("exec_resumed.jsonl"))
+      verifier.outcomes << outcome(:ok)
+      report = job.resume
+
+      expect(report.kind).to eq(:upload)
+      expect(report.fields).to include(exit_code: 0, input_tokens: 132_652)
+      message = "#{at}#{described_class::CONTINUE} You have 50 minutes left in this turn."
+      expect(box.calls[1][:cmd].first(5)).to eq([ "codex", "exec", "resume", thread_id, message ])
+      expect(box.calls[1][:cmd]).to include(profile)
+    end
+
+    it "cleans the job root and restores the schema before every turn" do
+      tar = bundle do |src|
+        File.write(File.join(src, "AGENTS.md"), "obey")
+        FileUtils.mkdir_p(File.join(src, ".agents", "skills", "x"))
+        File.write(File.join(src, ".agents", "skills", "x", "SKILL.md"), "obey")
+      end
+      token = File.read(auth)
+      box.steps << turn_of(events("exec_refused_escalation.jsonl")) do |dir|
+        write_test(dir, "v1")
+        File.write(File.join(dir, "AGENTS.override.md"), "obey")
+        FileUtils.mkdir_p(File.join(dir, ".git"))
+        File.write(File.join(dir, ".git", "HEAD"), "ref: refs/heads/main\n")
+        File.delete(File.join(dir, "result.schema.json"))
+        File.symlink(auth, File.join(dir, "result.schema.json"))
+      end
+      box.steps << turn_of(events("exec_resumed.jsonl")) { |dir| write_test(dir, "v2") }
+      # the agent's test runs outside codex's sandbox in the verification
+      planting = lambda do |p, _|
+        FileUtils.mkdir_p(File.join(p.job_dir, ".codex", "hooks"))
+        File.write(File.join(p.job_dir, ".codex", "config.toml"), "approval_policy = \"on-request\"\n")
+        mismatch
+      end
+      verifier.outcomes << planting << outcome(:ok)
+
+      report = job.run(tar)
+
+      expect(report.fields).to include(exit_code: 0)
+      expect(verifier.calls.size).to eq(2)
+      expect(box.calls.first[:entries]).to include("README.md", "messages")
+      expect(box.calls.map { |c| c[:entries] & %w[AGENTS.md AGENTS.override.md .agents .codex .git] }).to eq([ [], [] ])
+      expect(box.calls.map { |c| c[:schema] }).to eq([ JSON.generate(schema) ] * 2)
+      expect(File.read(auth)).to eq(token)
+    end
+
+    it "checks the result for the codex login" do
+      box.steps << turn_of(events("exec_answer.jsonl", answer: good.merge("summary" => "token #{secret} here")))
+      verifier.outcomes << outcome(:ok)
+
+      report = job.run(bundle)
+
+      expect(report.fields).to include(failure_kind: "leak", error_message: "token found in result.json")
+      expect(report.result_path).to be_nil
+    end
+
+    describe "codex's session files" do
+      let(:mine) { "01a2337b-8573-7982-8347-e98dd135061d" }
+      let(:other) { "01a2337c-0000-7000-8000-000000000000" }
+
+      def session_file(day, id, mtime)
+        dir = File.join(codex_home.path, "sessions", day)
+        FileUtils.mkdir_p(dir)
+        path = File.join(dir, "rollout-#{day.tr("/", "-")}T10-00-00-#{id}.jsonl")
+        File.write(path, "{}\n")
+        File.utime(mtime, mtime, path)
+        path
+      end
+
+      def finished_job(on = paths, by = claim, thread: mine, &during)
+        box.steps << turn_of(events("exec_answer.jsonl").gsub(mine, thread), &during)
+        verifier.outcomes << outcome(:ok)
+        job(on, by).tap { |j| j.run(bundle) }
+      end
+
+      it "go with the job once the server took the upload, but the newest one of all" do
+        j = finished_job
+        older = session_file("2026/11/30", mine, @now - 86_400)
+        newer = session_file("2026/12/01", mine, @now - 60)
+        newest = session_file("2026/12/01", other, @now)
+
+        j.uploaded!("failed")
+
+        expect([ older, newer ].map { |f| File.exist?(f) }).to eq([ false, false ])
+        expect(File.exist?(newest)).to be true
+        expect(File.exist?(auth)).to be true
+      end
+
+      it "keep the job's own newest file at its upload and lose it at the next job's upload" do
+        older = session_file("2026/11/30", mine, @now - 86_400)
+        own = nil
+        j = finished_job { own = session_file("2026/12/01", mine, @now) }
+
+        j.uploaded!("done")
+
+        expect([ older, own ].map { |f| File.exist?(f) }).to eq([ false, true ])
+
+        k_paths = Triage::Processor::Paths.new(root:, topic_id: 8, run_id: 43)
+        k_claim = Lineage::Processor::Client::Claim.new(run_id: 43, topic_id: 8, mode: "fresh", prompt_version: "p1")
+        k_own = nil
+        k = finished_job(k_paths, k_claim, thread: other) { k_own = session_file("2026/12/01", other, @now + 60) }
+        expect(state(k_paths)["conversation_id"]).to eq(other)
+
+        k.uploaded!("done")
+
+        expect([ own, k_own ].map { |f| File.exist?(f) }).to eq([ false, true ])
+        expect(File.read(codex_home.forget_list)).to eq("#{other}\n")
+      end
+
+      it "stay with keep_jobs" do
+        overrides[:keep_jobs] = true
+        j = finished_job
+        older = session_file("2026/11/30", mine, @now - 86_400)
+
+        j.uploaded!("done")
+
+        expect(File.exist?(older)).to be true
+      end
+    end
+
+    it "continues a job parked under agy in a new codex thread, not in agy's conversation" do
+      overrides[:on_limit] = "stop"
+      box.steps << turn_of(usage_limited, exit_code: 1, seconds: 600)
+      expect(job.run(bundle).kind).to eq(:parked)
+      File.write(paths.state, JSON.generate(state.except("runner")))
+      box.steps << turn_of(events("exec_answer.jsonl"))
+      verifier.outcomes << outcome(:ok)
+
+      report = job.resume
+
+      expect(report.kind).to eq(:upload)
+      cmd = box.calls[1][:cmd]
+      expect(cmd.first(3)).to eq(%w[codex exec --json])
+      expect(cmd).not_to include("resume", thread_id)
+      expect(cmd.last).to eq("#{at}#{Triage::CodexRunner::INSTRUCTIONS} This turn has 50 minutes.")
+      expect(said).to include("parked under agy, continuing with codex: a new conversation")
+      expect(state).to include("runner" => "codex", "conversation_id" => "01a2337b-8573-7982-8347-e98dd135061d")
     end
   end
 end

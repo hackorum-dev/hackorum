@@ -3,7 +3,7 @@
 
 # Lineage processor: claims topics from a hackorum server, completes the bundle
 # from the local postgres checkout, runs codex, uploads the result. No database.
-# --work triage runs agy in containers under --root instead, one job at a time.
+# --work triage runs the triage agent (codex or agy) in containers under --root instead, one job at a time.
 
 require "optparse"
 require "socket"
@@ -28,7 +28,8 @@ OptionParser.new do |o|
   o.on("--concurrency N", Integer, "parallel codex processes (default 2, triage 1)") { |v| options[:concurrency] = v }
   o.on("--phase NAME", "only claim from this phase, repeatable (lineage: #{LINEAGE_PHASES.join(' ')}; classify: new recheck backfill; triage: requeue first)") { |v| options[:phases] << v }
   o.on("--limit N", Integer, "stop after N jobs") { |v| options[:limit] = v }
-  o.on("--model NAME", "codex model (classify default: Classify::MODEL; triage: agy model)") { |v| options[:model] = v }
+  o.on("--runner NAME", "triage: codex or agy (default from config)") { |v| options[:runner] = v }
+  o.on("--model NAME", "codex model (classify default: Classify::MODEL; triage: the runner's model)") { |v| options[:model] = v }
   o.on("--effort LEVEL", "codex reasoning effort (classify default: Classify::EFFORT; triage: low medium high)") { |v| options[:effort] = v }
   o.on("--timeout SEC", Integer, "per-topic codex timeout (default 1200, classify 600; triage: agent time per job)") { |v| options[:timeout] = v }
   o.on("--on-limit MODE", %w[wait stop], "triage: wait for the 5-hour limit or stop (default from config)") { |v| options[:on_limit] = v }
@@ -37,7 +38,8 @@ OptionParser.new do |o|
   o.on("--stats", "print queue counts and exit") { options[:stats] = true }
 end.parse!
 
-triage_only = { drop_parked: "--drop-parked", on_limit: "--on-limit", root: "--root" }.select { |key, _| options.key?(key) }
+triage_only = { drop_parked: "--drop-parked", on_limit: "--on-limit", root: "--root", runner: "--runner" }
+  .select { |key, _| options.key?(key) }
 if options[:work] != "triage" && triage_only.any?
   abort "#{triage_only.values.join(', ')} only with --work triage"
 end
@@ -111,7 +113,8 @@ if options[:work] == "triage"
   config = begin
     Triage::Processor::Config.load(
       Triage::Processor::Config::DEFAULT_PATH,
-      { model: options[:model], effort: options[:effort], turn_timeout_s: options[:timeout], on_limit: options[:on_limit] }
+      { runner: options[:runner], model: options[:model], effort: options[:effort], turn_timeout_s: options[:timeout],
+        on_limit: options[:on_limit] }
     )
   rescue Triage::Processor::Config::Error => e
     abort e.message
@@ -127,7 +130,7 @@ if options[:work] == "triage"
   jobs = Triage::Processor::Wiring.per_job(config:, root:, server: options[:server], token: options[:token], stop:, say:)
   begin
     jobs.set.runner.prepare_home!
-  rescue RuntimeError => e
+  rescue RuntimeError, SystemCallError => e
     abort e.message
   end
 
@@ -135,7 +138,7 @@ if options[:work] == "triage"
     trap(sig) do
       signalled = true
       stop.set!
-      jobs.set.agy_box.abort!
+      jobs.set.box.abort!
     end
   end
 

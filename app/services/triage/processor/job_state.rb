@@ -6,7 +6,7 @@ module Triage
       RESUMABLE = %w[agent verify upload].freeze
       DEFAULTS = {
         "topic_id" => nil, "run_id" => nil, "server_run_id" => nil, "prompt_version" => nil, "stage" => "agent",
-        "conversation_id" => nil,
+        "conversation_id" => nil, "runner" => nil,
         "turn" => 0, "agent_seconds" => 0.0, "correction_seconds" => 0.0, "verify_seconds" => 0.0, "parks" => 0,
         "retry_turns_used" => 0, "unknown_failures" => 0, "sandbox_stops" => 0, "usage" => nil, "pending_message" => nil,
         "parked_reason" => nil, "commands" => 0, "denials" => 0, "notice" => nil
@@ -38,6 +38,9 @@ module Triage
       end
 
       def resumable? = RESUMABLE.include?(@data["stage"])
+
+      # a state saved before the runner was recorded comes from agy, the only runner then
+      def runner = @data["runner"] || "agy"
 
       def to_h = @data.dup
 

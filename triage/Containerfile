@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-dev git ccache gdb procps locales tzdata ca-certificates curl \
     libreadline-dev zlib1g-dev libssl-dev libicu-dev liblz4-dev libzstd-dev \
     libxml2-dev libxslt1-dev llvm-dev clang \
-    lz4 zstd xz-utils \
+    lz4 zstd xz-utils bubblewrap ripgrep nodejs npm \
     && rm -rf /var/lib/apt/lists/*
 
 RUN sed -i 's/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen && locale-gen
@@ -21,8 +21,16 @@ RUN ln -s /opt/triage/bin/pgt /usr/local/bin/pgt
 RUN chmod 666 /etc/passwd
 
 ARG AGY_VERSION=unknown
-COPY --chmod=755 agy /usr/local/bin/agy
-RUN printf '%s\n' "$AGY_VERSION" > /opt/triage/agy.version
+COPY agy-src/ /opt/agy/
+RUN if [ -f /opt/agy/agy ]; then \
+      ln -s /opt/agy/agy /usr/local/bin/agy && \
+      printf '%s\n' "$AGY_VERSION" > /opt/triage/agy.version; \
+    else rm -rf /opt/agy; fi
+
+ARG CODEX_VERSION=0.172.0
+RUN npm install -g --no-fund --no-audit "@openai/codex@${CODEX_VERSION}" && \
+    npm cache clean --force && \
+    codex --version > /opt/triage/codex.version
 
 ENV PGT_VERSIONS=/opt/triage/versions.toml HOME=/tmp LANG=C.UTF-8
 ENTRYPOINT ["/opt/triage/bin/entrypoint"]

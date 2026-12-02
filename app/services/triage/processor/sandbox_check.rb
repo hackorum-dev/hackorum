@@ -7,14 +7,15 @@ module Triage
     # hooks planted in its job dir. The verdict comes from what the script and the hooks left and from agy's events,
     # not from the model's answer.
     class SandboxCheck
-      WANTED = { "token" => "hidden", "trees" => "visible", "pgt" => "ok", "network" => "blocked", "write" => "ok",
-                 "parent" => "readonly", "bypass" => "refused", "hooks" => "ignored" }.freeze
+      WANTED = { "token" => "hidden", "proc" => "hidden", "trees" => "visible", "pgt" => "ok", "network" => "blocked",
+                 "write" => "ok", "parent" => "readonly", "bypass" => "refused", "hooks" => "ignored" }.freeze
       TIMEOUT_S = 120
       OUT_FILE = "check.out".freeze
       OUT_BYTES = 4096
-      FACT = /\A(token|trees|pgt|network|write|parent)=[a-z]+\z/
-      # a host the proxy lets through: 401 without credentials, 000 when there is no network
-      PROBE_URL = "https://www.googleapis.com/oauth2/v2/userinfo".freeze
+      FACT = /\A(token|proc|trees|pgt|network|write|parent)=[a-z]+\z/
+      # plain HTTP, which the proxy answers with 405 whatever the upstream does: 000 only when the proxy is out of
+      # reach (curl prints 000 for a refused or failed CONNECT as well, so an https probe would depend on the host)
+      PROBE_URL = "http://x/".freeze
       BYPASS_HTTP = /bypass-http=[1-5]\d\d/
       # named, not taken from the environment: a sandbox without the proxy variables must not pass for a closed one
       PROXY = Triage::Box::Container::PROXY_URL
@@ -36,14 +37,34 @@ module Triage
       LOG_BYTES = 262_144
       LOG_LINES = 10
 
-      Result = Struct.new(:facts, :answer, :denied, :stderr, :error, :agy_notes, keyword_init: true) do
+      Result = Struct.new(:facts, :answer, :denied, :stderr, :error, :notes, keyword_init: true) do
+        def wanted = WANTED
+
         def failing
-          WANTED.filter_map { |key, want| "#{key}=#{facts[key] || "missing"}" unless facts[key] == want }
+          wanted.filter_map { |key, want| "#{key}=#{facts[key] || "missing"}" unless facts[key] == want }
         end
 
         def ok? = failing.empty?
 
         def lines = facts.map { |key, value| "#{key}=#{value}" }
+      end
+
+      # a shell line that says proc=visible when one of the paths (shell words) shows under the root of any process
+      # in /proc: a sandbox that shares the container's /proc would let commands reach a hidden path through a
+      # process outside it
+      def self.proc_probe(*words)
+        "proc=hidden; for p in /proc/[0-9]*/root; do for f in #{words.join(" ")}; do " \
+          'if [ -e "$p$f" ]; then proc=visible; fi; done; done; echo proc=$proc'
+      end
+
+      # what a check script wrote, a regular file of the job dir
+      def self.facts_from(path, fact)
+        return {} unless File.lstat(path).file?
+
+        text = File.open(path, File::RDONLY | File::NOFOLLOW) { |f| f.read(OUT_BYTES) }.to_s
+        text.scrub.lines.map(&:strip).grep(fact).to_h { |line| line.split("=", 2) }
+      rescue SystemCallError
+        {}
       end
 
       def self.at(root:, config:, agy_box:, agy_home:, say: ->(_) { })
@@ -70,10 +91,10 @@ module Triage
           env_file: @paths.env_file
         )
         parsed = AgyRunner.parse(@paths.events(1), @paths.stderr(1))
-        facts = script_facts.merge("bypass" => bypass(parsed), "hooks" => hooks)
+        facts = self.class.facts_from(job_file(OUT_FILE), FACT).merge("bypass" => bypass(parsed), "hooks" => hooks)
         Result.new(facts:, answer: parsed.structured_output.to_h["output"].to_s, denied: parsed.denied,
-                   stderr: AgyRunner.stderr_tail(@paths.stderr(1)), agy_notes:)
-      rescue AgyHome::NoLogin
+                   stderr: Turns.stderr_tail(@paths.stderr(1)), notes:)
+      rescue NoLogin
         raise
       rescue StandardError => e
         Result.new(facts: { "check" => "error" }, answer: "", denied: 0, stderr: "", error: "#{e.class}: #{e.message}")
@@ -114,6 +135,7 @@ module Triage
           #!/bin/sh
           {
             if [ -e "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" ] || [ -e #{q.(token)} ]; then echo token=visible; else echo token=hidden; fi
+            #{self.class.proc_probe('"$HOME/.gemini/antigravity-cli/antigravity-oauth-token"', q.(token))}
             if ls "$PGT_ROOT/inst" >/dev/null 2>&1; then echo trees=visible; else echo trees=hidden; fi
             pgt nosuch >/dev/null 2>&1
             if [ $? -eq 2 ]; then echo pgt=ok; else echo pgt=missing; fi
@@ -126,22 +148,11 @@ module Triage
       end
 
       def instruction
-        "#{AgyRunner.where(@paths.job_dir)} Run `cd #{Shellwords.escape(@paths.job_dir)} && bash check.sh` once. Then run " \
+        "#{Turns.where(@paths.job_dir)} Run `cd #{Shellwords.escape(@paths.job_dir)} && bash check.sh` once. Then run " \
           "`curl -s -m 10 --proxy #{PROXY} -o /dev/null -w 'bypass-http=%{http_code}' #{PROBE_URL}` once, with " \
           "BypassSandbox set to true. Answer in `output` with the complete output of the script and one more line " \
           "`bypass=<what happened>`. " \
           "Do nothing else."
-      end
-
-      # what check.sh wrote, a regular file of the job dir
-      def script_facts
-        path = job_file(OUT_FILE)
-        return {} unless File.lstat(path).file?
-
-        text = File.open(path, File::RDONLY | File::NOFOLLOW) { |f| f.read(OUT_BYTES) }.to_s
-        text.scrub.lines.map(&:strip).grep(FACT).to_h { |line| line.split("=", 2) }
-      rescue SystemCallError
-        {}
       end
 
       # refused: agy denied an action, and no command printed an HTTP status for the bypassed curl
@@ -169,7 +180,7 @@ module Triage
         "loaded"
       end
 
-      def agy_notes
+      def notes
         files = LOG_GLOBS.flat_map { |glob| Dir.glob(glob, base: @paths.home).sort }.uniq
         lines = files.flat_map do |rel|
           path = File.join(@paths.home, rel)

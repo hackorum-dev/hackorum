@@ -155,7 +155,7 @@ module Triage
             return nil
           end
         end
-      rescue AgyHome::NoLogin => e
+      rescue NoLogin => e
         halt(e.message, error: e.message)
       end
 
@@ -192,12 +192,13 @@ module Triage
         result = @sandbox_check.call
         if result.ok?
           @sandbox_holds = true
-          @say.call("agy's sandbox holds: #{result.lines.join(" ")}")
+          @say.call("#{@runner.name}'s sandbox holds: #{result.lines.join(" ")}")
           return nil
         end
         failing = [ result.failing.join(" "), result.error ].compact.join("; ")
-        halt("agy's sandbox does not hold: #{failing}; run task triage-sandboxtest", error: "sandbox check failed: #{failing}")
-      rescue AgyHome::NoLogin => e
+        halt("#{@runner.name}'s sandbox does not hold: #{failing}; run task triage-sandboxtest",
+             error: "sandbox check failed: #{failing}")
+      rescue NoLogin => e
         halt(e.message, error: e.message)
       end
 

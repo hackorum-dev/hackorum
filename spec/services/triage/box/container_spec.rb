@@ -80,6 +80,32 @@ RSpec.describe Triage::Box::Container do
       expect(argv.last(2)).to eq(%w[img agy])
     end
 
+    it "points another variable at the home and leaves HOME to the image" do
+      argv = build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, home_env: "CODEX_HOME").argv(%w[codex])
+      expect(envs(argv)).to include("CODEX_HOME=#{home}")
+      expect(envs(argv).grep(/\AHOME=/)).to be_empty
+      expect(mounts(argv)).to include("#{home}:#{home}:rw")
+      expect(argv.each_cons(2)).to include([ "-w", "#{root}/jobs/1" ])
+      expect(envs(build(:login, home:, home_env: "CODEX_HOME").argv([]))).to eq([ "CODEX_HOME=#{home}" ])
+    end
+
+    it "rejects a home variable that is not a home" do
+      [ "PGT_ROOT", "home", "HOME\nX", "XHOME", "", nil ].each do |bad|
+        expect { build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, home_env: bad).argv([]) }
+          .to raise_error(ArgumentError, /home variable/), bad.inspect
+      end
+    end
+
+    it "starts in the given working directory" do
+      argv = build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, workdir: job).argv(%w[codex])
+      expect(argv.each_cons(2)).to include([ "-w", job ])
+      expect(argv.count("-w")).to eq(1)
+      argv = build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, workdir: Pathname.new(job)).argv([])
+      expect(argv.each_cons(2)).to include([ "-w", job ])
+      expect { build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, workdir: "jobs/1").argv([]) }
+        .to raise_error(ArgumentError, /absolute/)
+    end
+
     it "puts extra args after the fixed arguments and before the image" do
       extra = [ "--security-opt", "seccomp=unconfined" ]
       argv = build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, extra_args: extra).argv(%w[agy -p x])

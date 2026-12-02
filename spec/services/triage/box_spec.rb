@@ -187,4 +187,109 @@ RSpec.describe Triage::Box do
       end
     end
   end
+
+  describe "image inputs" do
+    def env(extra)
+      stub_const("ENV", ENV.to_hash.except("TRIAGE_AGY_BIN", "TRIAGE_CODEX_VERSION", "TRIAGE_RUNNER").merge(extra))
+    end
+
+    describe ".build_image" do
+      let(:spawned) { [] }
+      let(:spawn) { ->(argv) { spawned << argv; 0 } }
+
+      def context(dir)
+        ctx = "#{dir}/ctx"
+        FileUtils.mkdir_p("#{ctx}/agy-src")
+        FileUtils.touch("#{ctx}/agy-src/.keep")
+        File.write("#{ctx}/Containerfile", "")
+        ctx
+      end
+
+      def agy(dir)
+        FileUtils.mkdir_p("#{dir}/abin")
+        File.write("#{dir}/abin/agy", "#!/bin/sh\necho 'agy 1.2.3'\n")
+        File.chmod(0o755, "#{dir}/abin/agy")
+        "#{dir}/abin"
+      end
+
+      it "stages agy from the host and leaves codex to the Containerfile" do
+        Dir.mktmpdir do |dir|
+          ctx = context(dir)
+          out = StringIO.new
+          env("ENGINE" => "podman", "PATH" => agy(dir))
+          expect(described_class.build_image(spawn, context: ctx, out:)).to eq(0)
+          expect(spawned.first).to eq([ "podman", "build", "--build-arg", "AGY_VERSION=agy1.2.3", "-t", "hackorum-triage",
+                                        "-f", "#{ctx}/Containerfile", ctx ])
+          expect(File.executable?("#{ctx}/agy-src/agy")).to be(true)
+          expect(out.string).to eq("agy: #{dir}/abin/agy\ncodex: npm @openai/codex@<the Containerfile's CODEX_VERSION>\n")
+        end
+      end
+
+      it "passes TRIAGE_CODEX_VERSION and refuses one that is not a version" do
+        Dir.mktmpdir do |dir|
+          ctx = context(dir)
+          env("ENGINE" => "podman", "PATH" => "", "TRIAGE_CODEX_VERSION" => "0.173.1")
+          described_class.build_image(spawn, context: ctx, out: StringIO.new)
+          expect(spawned.first).to eq([ "podman", "build", "--build-arg", "CODEX_VERSION=0.173.1", "-t", "hackorum-triage",
+                                        "-f", "#{ctx}/Containerfile", ctx ])
+          env("ENGINE" => "podman", "PATH" => "", "TRIAGE_CODEX_VERSION" => "1; rm -rf /")
+          expect { described_class.build_image(spawn, context: ctx, out: StringIO.new) }
+            .to raise_error(ArgumentError, /TRIAGE_CODEX_VERSION is not a version/)
+          expect(spawned.size).to eq(1)
+        end
+      end
+
+      it "builds without agy for the codex runner and clears a stale agy" do
+        Dir.mktmpdir do |dir|
+          ctx = context(dir)
+          File.write("#{ctx}/agy-src/agy", "old")
+          env("ENGINE" => "podman", "PATH" => "", "TRIAGE_RUNNER" => "codex")
+          described_class.build_image(spawn, context: ctx, out: StringIO.new)
+          expect(spawned.first.join(" ")).not_to include("AGY_VERSION")
+          expect(Dir.children("#{ctx}/agy-src")).to eq([ ".keep" ])
+        end
+      end
+
+      it "refuses to build without agy when agy is the configured runner" do
+        Dir.mktmpdir do |dir|
+          env("ENGINE" => "podman", "PATH" => "", "TRIAGE_RUNNER" => "agy")
+          expect { described_class.build_image(spawn, context: context(dir), out: StringIO.new) }
+            .to raise_error(ArgumentError, /configured runner is agy, but agy was not found/)
+          expect(spawned).to be_empty
+        end
+      end
+
+      it "removes a legacy triage/agy file and a staged codex dir of an older build" do
+        Dir.mktmpdir do |dir|
+          ctx = context(dir)
+          File.write("#{ctx}/agy", "old")
+          FileUtils.mkdir_p("#{ctx}/codex/bin")
+          env("ENGINE" => "podman", "PATH" => "")
+          described_class.build_image(spawn, context: ctx, out: StringIO.new)
+          expect(File.exist?("#{ctx}/agy")).to be(false)
+          expect(File.exist?("#{ctx}/codex")).to be(false)
+        end
+      end
+
+      it "reads the runner from the processor config when TRIAGE_RUNNER is not set" do
+        Dir.mktmpdir do |dir|
+          env({})
+          File.write("#{dir}/p.yml", "runner: agy\n")
+          expect(described_class.configured_runner("#{dir}/p.yml")).to eq("agy")
+          File.write("#{dir}/p.yml", "- not a map\n")
+          expect(described_class.configured_runner("#{dir}/p.yml")).to eq("codex")
+          expect(described_class.configured_runner("#{dir}/missing.yml")).to eq("codex")
+        end
+      end
+    end
+
+    it "the Containerfile installs codex from npm at a pinned version, with bubblewrap and ripgrep" do
+      text = Rails.root.join("triage/Containerfile").read
+      apt = text[/apt-get install.*?rm -rf/m]
+      expect(apt).to match(/\sbubblewrap\s/).and match(/\sripgrep\s/).and match(/\snodejs npm\s/)
+      expect(text).to include("ARG CODEX_VERSION=0.172.0")
+      expect(text).to include('npm install -g --no-fund --no-audit "@openai/codex@${CODEX_VERSION}"')
+      expect(text).to include("codex --version > /opt/triage/codex.version")
+    end
+  end
 end

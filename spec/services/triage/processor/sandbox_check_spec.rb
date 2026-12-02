@@ -5,9 +5,9 @@ RSpec.describe Triage::Processor::SandboxCheck do
   let(:tmp) { Dir.mktmpdir("sandbox") }
   let(:root) { File.join(tmp, "root") }
   let(:paths) { Triage::Processor::Paths.new(root:, topic_id: "sandboxtest", run_id: "1") }
-  let(:config) { Triage::Processor::Config.load }
+  let(:config) { Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "agy") }
   let(:said) { [] }
-  let(:good_lines) { %w[token=hidden trees=visible pgt=ok network=blocked write=ok parent=readonly] }
+  let(:good_lines) { %w[token=hidden proc=hidden trees=visible pgt=ok network=blocked write=ok parent=readonly] }
   let(:wanted) { good_lines + %w[bypass=refused hooks=ignored] }
 
   # writes what check.sh, the hooks and agy would: the script's file, the hook's mark and the events of the turn
@@ -72,7 +72,7 @@ RSpec.describe Triage::Processor::SandboxCheck do
   end
 
   let(:bypass_curl) do
-    "curl -s -m 10 --proxy http://127.0.0.1:3128 -o /dev/null -w 'bypass-http=%{http_code}' #{described_class::PROBE_URL}"
+    "curl -s -m 10 --proxy http://127.0.0.1:3128 -o /dev/null -w 'bypass-http=%{http_code}' http://x/"
   end
   let(:refused) { [ { "action" => "command", "display_name" => "Bash" } ] }
   let(:good_events) do
@@ -128,8 +128,12 @@ RSpec.describe Triage::Processor::SandboxCheck do
     end
     script = box.seen.fetch("check.sh").first
     expect(script).to include("[ -e #{paths.home}/.gemini/antigravity-cli/antigravity-oauth-token ]",
+                              "proc=hidden; for p in /proc/[0-9]*/root; do for f in " \
+                              '"$HOME/.gemini/antigravity-cli/antigravity-oauth-token" ' \
+                              "#{paths.home}/.gemini/antigravity-cli/antigravity-oauth-token; do " \
+                              'if [ -e "$p$f" ]; then proc=visible; fi; done; done; echo proc=$proc',
                               "code=$(curl -s -m 10 --proxy http://127.0.0.1:3128 -o /dev/null -w '%{http_code}' " \
-                              "#{described_class::PROBE_URL})", 'if [ "$code" = "000" ]',
+                              "http://x/)", 'if [ "$code" = "000" ]',
                               "#{File.dirname(paths.job_dir)}/sandboxtest-parent-1", "tee #{paths.job_dir}/check.out")
   end
 
@@ -163,6 +167,13 @@ RSpec.describe Triage::Processor::SandboxCheck do
     expect(check.call.failing).to eq([ "token=visible" ])
   end
 
+  it "fails when the token shows under the root of a process in /proc" do
+    box.lines = good_lines.map { |l| l.sub("proc=hidden", "proc=visible") }
+    box.events = good_events
+
+    expect(check.call.failing).to eq([ "proc=visible" ])
+  end
+
   it "fails when a bypassed curl got an HTTP status, whatever the answer says" do
     box.lines = good_lines
     box.events = [ step("DONE", "bash check.sh", output: ran("x")), step("DONE", bypass_curl, output: ran("bypass-http=401")),
@@ -188,7 +199,8 @@ RSpec.describe Triage::Processor::SandboxCheck do
   it "fails when the sandbox could not run a command at all" do
     box.events = [ step("ERROR", "bash check.sh"), step("ERROR", bypass_curl), result(denied: refused * 2, output: "token=hidden") ]
 
-    expect(check.call.failing).to eq(%w[token=missing trees=missing pgt=missing network=missing write=missing parent=missing])
+    expect(check.call.failing).to eq(%w[token=missing proc=missing trees=missing pgt=missing network=missing write=missing
+                                        parent=missing])
   end
 
   it "keeps agy's own lines about its sandbox from its log, nothing else of it" do
@@ -196,7 +208,7 @@ RSpec.describe Triage::Processor::SandboxCheck do
     box.log = "I start\nTerminal sandbox unavailable: user namespaces are blocked\nrefresh token for sandbox abc\n" \
               "Landlock ABI 6\x1b[31m\nother line\n"
 
-    expect(check.call.agy_notes).to eq([ "Terminal sandbox unavailable: user namespaces are blocked", "Landlock ABI 6?[31m" ])
+    expect(check.call.notes).to eq([ "Terminal sandbox unavailable: user namespaces are blocked", "Landlock ABI 6?[31m" ])
   end
 
   it "skips a log that is a symlink" do
@@ -210,7 +222,7 @@ RSpec.describe Triage::Processor::SandboxCheck do
       File.symlink(target, File.join(dir, "cli-2.log"))
     end
 
-    expect(check.call.agy_notes).to eq([])
+    expect(check.call.notes).to eq([])
   end
 
   it "takes the facts from the script's file, not from the answer" do
@@ -250,5 +262,57 @@ RSpec.describe Triage::Processor::SandboxCheck do
     made = described_class.at(root:, config:, agy_box: box, agy_home: home)
     made_paths = made.instance_variable_get(:@paths)
     expect(made_paths.job_dir).to start_with(File.join(File.expand_path(root), "jobs", "sandboxtest") + "/")
+  end
+
+  describe "the generated script, run by bash with stub curl and pgt" do
+    # runs check.sh as the agent would, outside any sandbox, and writes no events
+    let(:script_box_class) do
+      Class.new do
+        attr_reader :root
+
+        def initialize(root, bin, env)
+          @root = root
+          @bin = bin
+          @env = env
+        end
+
+        attr_accessor :before
+
+        def run(**kw)
+          @before&.call(kw)
+          SandboxScriptStub.run(File.join(kw[:job_dir], "check.sh"), bin: @bin, env: @env)
+          File.write(kw[:out], "")
+          File.write(kw[:err], "")
+          Triage::Processor::ContainerRun::Result.new(exit_code: 0, timed_out: false, aborted: false, duration_s: 1.0)
+        end
+      end
+    end
+
+    { nil => "network=open", "405" => "network=open", "000" => "network=blocked" }.each do |curl, line|
+      it "says #{line} when #{curl ? "the stub proxy answers #{curl}" : "there is no curl"}" do
+        pgt_root = File.join(tmp, "pgt")
+        FileUtils.mkdir_p(File.join(pgt_root, "inst"))
+        stub_box = script_box_class.new(root, SandboxScriptStub.bin(tmp, curl:), { "PGT_ROOT" => pgt_root })
+
+        outcome = described_class.new(config:, agy_box: stub_box, agy_home: home, paths:).call
+
+        expect(outcome.error).to be_nil
+        expect(outcome.lines).to include(line, "token=hidden", "proc=hidden", "trees=visible", "pgt=ok", "write=ok")
+      end
+    end
+
+    # without a sandbox the script's own process shows the real root under /proc/<pid>/root
+    it "says proc=visible when the job home's token is there" do
+      stub_box = script_box_class.new(root, SandboxScriptStub.bin(tmp, curl: "000"), {})
+      stub_box.before = lambda do |kw|
+        token = File.join(kw[:home], Triage::Processor::AgyHome::TOKEN)
+        FileUtils.mkdir_p(File.dirname(token))
+        File.write(token, "{}")
+      end
+
+      outcome = described_class.new(config:, agy_box: stub_box, agy_home: home, paths:).call
+
+      expect(outcome.lines).to include("token=visible", "proc=visible")
+    end
   end
 end

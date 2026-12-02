@@ -4,11 +4,11 @@ RSpec.describe Triage::AgyRunner do
   let(:fixtures) { Rails.root.join("spec/fixtures/triage/agy") }
   let(:root) { Dir.mktmpdir }
   let(:paths) { Triage::Processor::Paths.new(root:, topic_id: "t1", run_id: "r1").create! }
-  let(:config) { Triage::Processor::Config.load }
+  let(:config) { Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "agy") }
   let(:home) { instance_double(Triage::Processor::AgyHome, ensure_login!: true) }
   let(:box_class) do
     Class.new do
-      attr_reader :calls, :aborted, :root
+      attr_reader :calls, :aborted, :root, :schemas
 
       def initialize(result, out_text, err_text, root = "/srv/triage")
         @result = result
@@ -16,10 +16,13 @@ RSpec.describe Triage::AgyRunner do
         @err_text = err_text
         @root = root
         @calls = []
+        @schemas = []
       end
 
       def run(**kw)
         @calls << kw
+        schema = File.join(kw[:job_dir], "result.schema.json")
+        @schemas << (File.lstat(schema).file? ? File.read(schema) : File.lstat(schema).ftype)
         File.binwrite(kw[:out], @out_text.to_s)
         File.binwrite(kw[:err], @err_text.to_s)
         @result
@@ -36,6 +39,10 @@ RSpec.describe Triage::AgyRunner do
   let(:box) { box_class.new(Triage::Processor::ContainerRun::Result.new(**container), out_text, err_text, root) }
   let(:runner) { described_class.new(config:, agy_box: box, agy_home: home) }
   let(:outcome) { runner.call(paths, turn: 1, timeout: 600) }
+  let(:schema) { JSON.generate(type: "object", properties: { content: { type: "string" } }) }
+  let(:job_schema) { File.join(paths.job_dir, "result.schema.json") }
+
+  before { File.write(Triage::Processor::Unpacker.schema_copy(paths), schema) }
 
   after { FileUtils.rm_rf(root) }
 
@@ -539,9 +546,7 @@ RSpec.describe Triage::AgyRunner do
 
     context "with skip_permissions" do
       let(:config) do
-        base = Triage::Processor::Config.load
-        values = Triage::Processor::Config::CHECKS.keys.reject { |k| k == :model }.to_h { |k| [ k, base.public_send(k) ] }
-        Triage::Processor::Config.new(values.merge(skip_permissions: true))
+        Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "agy").merge(skip_permissions: true)
       end
 
       it "bypasses agy's permissions instead of its sandbox, without mode and settings" do
@@ -581,6 +586,32 @@ RSpec.describe Triage::AgyRunner do
       expect(call[:cmd].join(" ")).not_to include(described_class::INSTRUCTIONS)
     end
 
+    it "puts the control copy of the schema over a link to a file outside the job dir before agy starts" do
+      target = File.join(root, "secret.json")
+      File.write(target, '{"token":"secret"}')
+      File.symlink(target, job_schema)
+      outcome
+      expect(box.schemas).to eq([ schema ])
+      expect(File.lstat(job_schema)).to be_file
+      expect(File.read(target)).to eq('{"token":"secret"}')
+    end
+
+    it "puts the schema back on resume, over a dangling link or a directory" do
+      File.symlink(File.join(root, "none.json"), job_schema)
+      runner.resume(paths, turn: 2, timeout: 90, conversation_id: "8f9764d0-8b1c", message: "go on")
+      File.unlink(job_schema)
+      FileUtils.mkdir_p(File.join(job_schema, "x"))
+      runner.resume(paths, turn: 3, timeout: 90, conversation_id: "8f9764d0-8b1c", message: "go on")
+      expect(box.schemas).to eq([ schema, schema ])
+      expect(File.exist?(File.join(root, "none.json"))).to be false
+    end
+
+    it "does not start agy without the control copy of the schema" do
+      File.unlink(Triage::Processor::Unpacker.schema_copy(paths))
+      expect { outcome }.to raise_error(Errno::ENOENT)
+      expect(box.calls).to be_empty
+    end
+
     it "rejects bad arguments" do
       expect { runner.call(paths, turn: 0, timeout: 60) }.to raise_error(ArgumentError)
       expect { runner.call(paths, turn: 1, timeout: 0) }.to raise_error(ArgumentError)
@@ -604,6 +635,13 @@ RSpec.describe Triage::AgyRunner do
     expect(box.aborted).to be true
     expect(runner.model).to eq(config.model)
     expect(runner.effort).to eq(config.effort)
+  end
+
+  it "has cumulative usage, its name and the neutral result" do
+    expect(runner.cumulative_usage?).to be(true)
+    expect(runner.name).to eq("agy")
+    expect(runner.refusal_ends_turn?).to be(true)
+    expect(described_class::Result).to be(Triage::Processor::Turns::Result)
   end
 
   describe ".stderr_tail" do

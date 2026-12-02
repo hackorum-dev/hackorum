@@ -12,8 +12,9 @@ parser = OptionParser.new do |o|
   o.on("--topic ID", "thread to run (required)") { |v| options[:topic] = v }
   o.on("--server URL", "hackorum base url (default $LINEAGE_SERVER)") { |v| options[:server] = v }
   o.on("--token TOKEN", "api token (default $LINEAGE_API_TOKEN)") { |v| options[:token] = v }
+  o.on("--runner NAME", "codex or agy (default from config)") { |v| options[:runner] = v }
   o.on("--effort LEVEL", "low medium high") { |v| options[:effort] = v }
-  o.on("--model NAME", "agy model") { |v| options[:model] = v }
+  o.on("--model NAME", "model of the runner") { |v| options[:model] = v }
   o.on("--timeout SEC", Integer, "agent time for the job") { |v| options[:timeout] = v }
   o.on("--on-limit MODE", %w[wait stop], "wait or stop (default stop)") { |v| options[:on_limit] = v }
   o.on("--root PATH", "triage root (default $TRIAGE_ROOT)") { |v| options[:root] = v }
@@ -40,7 +41,8 @@ require_relative "../config/environment"
 config = begin
   Triage::Processor::Config.load(
     Triage::Processor::Config::DEFAULT_PATH,
-    { model: options[:model], effort: options[:effort], turn_timeout_s: options[:timeout], on_limit: options[:on_limit] }
+    { runner: options[:runner], model: options[:model], effort: options[:effort], turn_timeout_s: options[:timeout],
+      on_limit: options[:on_limit] }
   )
 rescue Triage::Processor::Config::Error => e
   warn e.message
@@ -59,7 +61,7 @@ wiring = Triage::Processor::Wiring.build(
   trap(sig) do
     signalled = true
     stop.set!
-    wiring.agy_box.abort!
+    wiring.box.abort!
   end
 end
 

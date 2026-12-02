@@ -52,3 +52,5 @@ infra/ansible/.vault_pass
 rendered/
 triage/**/__pycache__/
 /triage/agy
+/triage/agy-src/*
+!/triage/agy-src/.keep

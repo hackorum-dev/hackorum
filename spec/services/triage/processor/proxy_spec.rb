@@ -424,8 +424,8 @@ RSpec.describe Triage::Processor::Proxy do
     p4&.stop
   end
 
-  describe "with the shipped allow list" do
-    let(:hosts) { Triage::Processor::Config.load.allow }
+  describe "with the shipped allow list of agy" do
+    let(:hosts) { Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "agy").allow }
 
     it "lets the model hosts through and refuses the others agy asks for, and the hackorum site" do
       %w[daily-cloudcode-pa.googleapis.com cloudcode-pa.googleapis.com www.googleapis.com oauth2.googleapis.com].each do |host|
@@ -441,6 +441,19 @@ RSpec.describe Triage::Processor::Proxy do
     it "answers 405 to a plain proxy request for any host" do
       _, status = request("GET http://hackorum.dev/api/v1/topics HTTP/1.1\r\n\r\n")
       expect(status).to start_with("HTTP/1.1 405")
+      expect(calls).to be_empty
+    end
+  end
+
+  describe "with the shipped allow list of codex" do
+    let(:hosts) { Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "codex").allow }
+
+    it "lets the model and login hosts through and refuses the others" do
+      %w[chatgpt.com auth.openai.com].each { |host| expect(proxy.allowed?(host, 443)).to be(true), host }
+      %w[hackorum.dev ab.chatgpt.com api.openai.com www.googleapis.com].each do |host|
+        _, status = request(connect_line("#{host}:443"))
+        expect(status).to start_with("HTTP/1.1 403"), host
+      end
       expect(calls).to be_empty
     end
   end

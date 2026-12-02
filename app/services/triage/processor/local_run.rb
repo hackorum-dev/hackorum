@@ -51,7 +51,7 @@ module Triage
         when :upload then report.result_path ? succeeded(report) : failed(report)
         else stopped(report)
         end
-      rescue AgyHome::NoLogin => e
+      rescue NoLogin => e
         print_line(e.message)
         1
       end
@@ -61,7 +61,7 @@ module Triage
         result = check.call
         return true if result.ok?
 
-        print_line("agy's sandbox does not hold:")
+        print_line("#{@wiring.runner.name}'s sandbox does not hold:")
         result.failing.each { |line| print_line(line) }
         [ result.error, result.answer ].each { |text| print_line(text) unless text.to_s.empty? }
         print_line("run task triage-sandboxtest")

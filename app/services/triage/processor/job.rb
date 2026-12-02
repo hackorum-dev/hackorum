@@ -13,9 +13,9 @@ module Triage
                "started are gone, files in the working directory are kept. The message of that turn again:".freeze
       STOPPED_VERIFYING = "stopped during verification".freeze
       AWAITING_UPLOAD = "the report waits for its upload".freeze
-      SANDBOX_AGAIN = "agy denied the agent's actions again and it ran no command".freeze
-      DENIED = "agy refused your last action, and that ended your turn. It refuses every request to run a command " \
-               "outside its sandbox and file tools on the paths it guards: do not ask again, find another way.".freeze
+      SANDBOX_AGAIN = "%<runner>s denied the agent's actions again and it ran no command".freeze
+      DENIED = "%<runner>s refused your last action, and that ended your turn. It refuses every request to run a " \
+               "command outside its sandbox and file tools on the paths it guards: do not ask again, find another way.".freeze
       MAX_DENIALS = 3
       RULES_HEAD = "Your result object breaks rules the server checks (\"The answer\" in README.md):".freeze
       SCRATCH = %w[work verify pgdata custom branches.git tmp].freeze
@@ -49,7 +49,7 @@ module Triage
         paths
       end
 
-      def initialize(paths:, claim:, config:, runner:, completer:, verifier:, uploads:, agy_home:, quota:, stop:,
+      def initialize(paths:, claim:, config:, runner:, completer:, verifier:, uploads:, home:, quota:, stop:,
                      say: ->(_) { }, sleeper: ->(seconds) { sleep(seconds) }, clock: -> { Time.now.utc },
                      unpacker: Unpacker.new)
         @paths = paths
@@ -59,7 +59,7 @@ module Triage
         @completer = completer
         @verifier = verifier
         @uploads = uploads
-        @agy_home = agy_home
+        @home = home
         @quota = quota
         @stop = stop
         @say = say
@@ -84,9 +84,10 @@ module Triage
         @state["parked_reason"] = nil
         save
         remove(@paths.parked)
-        if @config.keep_jobs
-          mark_uploaded(status)
-        elsif CTL_GOES.include?(status)
+        return mark_uploaded(status) if @config.keep_jobs
+
+        forget_conversation
+        if CTL_GOES.include?(status)
           discard
         else
           discard(ctl: false)
@@ -106,10 +107,11 @@ module Triage
 
       def start(tar_path)
         @paths.create!
+        @state["runner"] = @runner.name
         save
         @unpacker.call(@paths, tar_path)
         @completer.call(@paths)
-        @agy_home.build_job_home(@paths.home)
+        @home.build_job_home(@paths.home)
         after_turns(agent_turns(:first))
       end
 
@@ -118,6 +120,7 @@ module Triage
         return failure("processor", "no state to resume at #{@paths.state}") unless stored&.resumable?
 
         @state = stored
+        @resumed = true
         @state["server_run_id"] = @claim.run_id
         say("resuming at stage #{@state["stage"]} after turn #{@state["turn"]}")
         # a report stays parked until the server has it
@@ -126,6 +129,7 @@ module Triage
           return saved_report
         end
 
+        switch_runner
         unpark
         prepare_home
         return verify_stage(JSON.parse(File.read(@paths.result))) if @state["stage"] == "verify"
@@ -133,17 +137,39 @@ module Triage
         after_turns(agent_turns(:continue))
       end
 
+      # another runner can not continue the parked one's conversation: it starts its own, on the job's files
+      def switch_runner
+        was = @state.runner
+        @state["runner"] = @runner.name
+        return save if was == @runner.name
+
+        say("parked under #{was}, continuing with #{@runner.name}: a new conversation")
+        @state["conversation_id"] = nil
+        @state["unknown_failures"] = 0
+        save
+      end
+
+      # the runner's record of the conversation would outlive the job's dirs
+      def forget_conversation
+        id = @state["conversation_id"]
+        return unless id && @state.runner == @runner.name
+
+        @home.forget_conversation(id)
+      rescue SystemCallError => e
+        say("conversation #{id} not forgotten: #{e.message}")
+      end
+
       def prepare_home
         if File.directory?(@paths.home)
-          say("job home token not renewed") unless @agy_home.renew_job_token(@paths.home)
+          say("job home token not renewed") unless @home.renew_job_token(@paths.home)
         else
-          @agy_home.build_job_home(@paths.home)
+          @home.build_job_home(@paths.home)
         end
       end
 
       def guarded
         yield
-      rescue AgyHome::NoLogin => e
+      rescue NoLogin => e
         stopped("auth: #{e.message}")
       rescue Unpacker::Error => e
         failure("processor", e.message)
@@ -189,7 +215,7 @@ module Triage
           @runner.call(@paths, turn: n, timeout:)
         end
         absorb(result)
-        say("turn #{n} ended, #{result.denied.to_i} actions denied by agy")
+        say("turn #{n} ended, #{result.commands.to_i} commands, #{result.denied.to_i} actions denied by #{@runner.name}")
         result
       end
 
@@ -198,11 +224,11 @@ module Triage
         return nil if kind == :first
 
         notice = "#{@state["notice"]}\n\n" if @state["notice"]
-        "#{AgyRunner.where(@paths.job_dir)} #{notice}#{message_text(kind, timeout)}"
+        "#{Turns.where(@paths.job_dir)} #{notice}#{message_text(kind, timeout)}"
       end
 
       def message_text(kind, timeout)
-        minutes = AgyRunner.minutes(timeout)
+        minutes = Turns.minutes(timeout)
         pending = @state["pending_message"]
         correction = "This correction turn has #{minutes} minutes.\n#{pending}" if pending
         return correction if kind == :correction
@@ -254,11 +280,21 @@ module Triage
         @state["correction_seconds"] = (@state["correction_seconds"] + seconds).round(1) if correcting?
         @state["conversation_id"] = result.conversation_id if result.conversation_id
         @state["commands"] += result.commands.to_i
-        usage = result.usage.to_h.transform_keys(&:to_s)
-        @state["usage"] = usage if usage.values.any? { |v| v.to_i > 0 }
+        add_usage(result.usage)
         @state["unknown_failures"] = silent?(result) ? @state["unknown_failures"] + 1 : 0
         @state["pending_message"] = nil if result.had_model_output || result.failure_kind.nil?
         save
+      end
+
+      def add_usage(raw)
+        usage = raw.to_h.transform_keys(&:to_s)
+        return unless usage.values.any? { |v| v.to_i > 0 }
+
+        before = @state["usage"]
+        if !@runner.cumulative_usage? && before.is_a?(Hash)
+          usage = before.merge(usage) { |_, was, now| was.to_i + now.to_i }
+        end
+        @state["usage"] = usage
       end
 
       def silent?(result) = result.failure_kind == "agent" && !result.had_model_output
@@ -273,8 +309,9 @@ module Triage
       # -> a Report, or nil after a wait
       def turn_failed(result)
         kind = result.failure_kind
-        # commands ran in this job, so the sandbox works: a turn that only had refusals is the agent's doing
-        kind = "denied" if kind == "sandbox" && @state["commands"].positive?
+        # commands ran in this job, so the sandbox works: when a refusal ends the runner's turn, a turn that only had
+        # refusals is the agent's doing
+        kind = "denied" if kind == "sandbox" && @state["commands"].positive? && @runner.refusal_ends_turn?
         message = result.error_message
         text = "#{kind}: #{message}"
         say("turn #{@state["turn"]} failed, #{text}")
@@ -284,20 +321,23 @@ module Triage
         return stopped(text) if STOPPING.include?(kind)
         return failure("timeout", message, exit_code: result.exit_code, timed_out: true) if kind == "timeout"
         return failure("agent", message, exit_code: result.exit_code) unless silent?(result)
-        return stopped("agy failed twice without model output: #{message}") if @state["unknown_failures"] >= 2
+        if @state["unknown_failures"] >= 2
+          return stopped("#{@runner.name} failed twice without model output: #{message}")
+        end
 
         park(text, wait_s: @config.limit_retry_s)
       end
 
-      # agy ended the turn at a refused action; the conversation goes on with a note, a few times
+      # the runner ended the turn at a refused action; the conversation goes on with a note, a few times
       def denied(message, result)
+        name = @runner.name
         @state["denials"] += 1
         if @state["denials"] > MAX_DENIALS
-          return failure("agent", "agy refused the agent's actions #{@state["denials"]} times: #{message}",
+          return failure("agent", "#{name} refused the agent's actions #{@state["denials"]} times: #{message}",
                          exit_code: result.exit_code)
         end
 
-        @state["notice"] = "#{DENIED} agy said: #{message}"
+        @state["notice"] = "#{format(DENIED, runner: name)} #{name} said: #{message}"
         save
         nil
       end
@@ -306,7 +346,7 @@ module Triage
       # Without the preflight nothing checked it in between: every one stops.
       def sandbox_stop(text, result)
         if @state["sandbox_stops"] > 0 && @config.sandbox_preflight
-          return failure("agent", SANDBOX_AGAIN, exit_code: result.exit_code)
+          return failure("agent", format(SANDBOX_AGAIN, runner: @runner.name), exit_code: result.exit_code)
         end
 
         @state["sandbox_stops"] += 1
@@ -371,9 +411,11 @@ module Triage
         report(:parked, reason)
       end
 
+      # a job with a conversation or with the work of an earlier run is kept: a later claim takes it up, without a
+      # conversation by a fresh call
       def stopped(reason)
         reason = tidy(reason)
-        if @state["conversation_id"]
+        if @state["conversation_id"] || @resumed
           mark_parked
           @state["parked_reason"] = reason
           save
@@ -543,7 +585,7 @@ module Triage
 
       def stderr_tail
         turn = @state["turn"].to_i
-        AgyRunner.stderr_tail(@paths.stderr(turn)).presence if turn > 0
+        Turns.stderr_tail(@paths.stderr(turn)).presence if turn > 0
       end
 
       def upload(fields, result_path: nil, files: {})
@@ -561,7 +603,7 @@ module Triage
 
       # -> [kind, message] when nothing may be uploaded, else nil
       def withheld(fields, result_path, files)
-        secrets = @agy_home.secrets(@paths.home)
+        secrets = @home.secrets(@paths.home)
         return [ "processor", "no token value to check the upload against" ] unless LeakCheck.usable?(secrets)
 
         checked = files.merge(text_files(fields))
@@ -649,17 +691,17 @@ module Triage
       end
 
       def clean(text)
-        text && AgyRunner.sanitize(text)[0, MESSAGE_CHARS]
+        text && Turns.sanitize(text)[0, MESSAGE_CHARS]
       end
 
       def tidy(text)
-        line = AgyRunner.sanitize(text).lines.first.to_s.strip
+        line = Turns.sanitize(text).lines.first.to_s.strip
         secrets.each { |secret| line = line.gsub(secret, "[token]") }
         line.gsub(/[[:cntrl:]]/, " ")[0, SAY_CHARS]
       end
 
       def secrets
-        @agy_home.secrets(@paths.home)
+        @home.secrets(@paths.home)
       rescue StandardError
         []
       end

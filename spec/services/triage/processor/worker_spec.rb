@@ -100,8 +100,13 @@ RSpec.describe Triage::Processor::Worker do
   let(:runner) do
     Class.new do
       attr_reader :aborts
+      attr_accessor :name
 
-      def initialize = @aborts = 0
+      def initialize
+        @aborts = 0
+        @name = "agy"
+      end
+
       def abort! = @aborts += 1
       def aborted? = @aborts > 0
     end.new
@@ -297,6 +302,12 @@ RSpec.describe Triage::Processor::Worker do
       expect(stop.set?).to be(true)
       expect(client.claimed).to eq(0)
       expect(said).to include(a_string_including("task triage-login"))
+    end
+
+    it "stops on any runner's missing login" do
+      quota.errors = [ Triage::Processor::NoLogin.new("login missing, run: task triage-login") ]
+      expect(run_job).to have_attributes(kind: :stopped, error: "login missing, run: task triage-login")
+      expect(client.claimed).to eq(0)
     end
 
     [ nil, Triage::Processor::Quota::Error.new("quota check aborted") ].each do |error|
@@ -741,11 +752,29 @@ RSpec.describe Triage::Processor::Worker do
       expect(client.claimed).to eq(0)
     end
 
+    it "names the runner whose sandbox it checked" do
+      runner.name = "codex"
+      codex = Triage::Processor::CodexSandboxCheck::WANTED
+      checked = ->(facts) { Triage::Processor::CodexSandboxCheck::Result.new(facts:, answer: "", denied: 0, stderr: "") }
+      expect(run_job(sandbox_check: -> { checked.(codex.dup) }).kind).to eq(:done)
+      expect(said).to include("codex's sandbox holds: #{codex.map { |k, v| "#{k}=#{v}" }.join(" ")}")
+
+      out = run_job(sandbox_check: -> { checked.(codex.merge("token" => "visible")) })
+      expect(out.error).to eq("sandbox check failed: token=visible")
+      expect(said.last).to eq("codex's sandbox does not hold: token=visible; run task triage-sandboxtest")
+    end
+
     it "carries the reason of a check that could not run" do
       error = Triage::Processor::SandboxCheck::Result.new(facts: { "check" => "error" }, answer: "", denied: 0, stderr: "",
                                                           error: "Errno::ENOENT: No such file or directory - podman")
       expect(run_job(sandbox_check: -> { error }).kind).to eq(:stopped)
       expect(said.last).to end_with("Errno::ENOENT: No such file or directory - podman; run task triage-sandboxtest")
+    end
+
+    it "stops on a missing login of the check" do
+      out = run_job(sandbox_check: -> { raise Triage::Processor::NoLogin, "login missing, run: task triage-login" })
+      expect(out).to have_attributes(kind: :stopped, error: "login missing, run: task triage-login")
+      expect(client.claimed).to eq(0)
     end
 
     it "does not check while the quota gate stops" do
@@ -758,10 +787,10 @@ RSpec.describe Triage::Processor::Worker do
 
   describe "a parked upload, with the real job" do
     let(:factory) do
-      agy_home = Struct.new(:secret) { def secrets(_ = nil) = [ secret ] }.new("ya29.#{'s' * 30}")
+      home = Struct.new(:secret) { def secrets(_ = nil) = [ secret ] }.new("ya29.#{'s' * 30}")
       runner = Struct.new(:model, :effort).new("m", "high")
       lambda do |paths:, claim:|
-        Triage::Processor::Job.new(paths:, claim:, config:, runner:, completer: nil, verifier: nil, uploads: nil, agy_home:,
+        Triage::Processor::Job.new(paths:, claim:, config:, runner:, completer: nil, verifier: nil, uploads: nil, home:,
                                    quota: nil, stop:, say: ->(line) { said << line })
       end
     end

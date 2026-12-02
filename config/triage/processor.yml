@@ -1,26 +1,83 @@
-model_prefix: claude-opus-5-5
-effort: high
+# the agent's CLI, codex or agy; the settings of each are in its section
+runner: codex
+codex:
+  model: gpt-6.2-sol
+  effort: high
+  # hosts the agent container's proxy lets through
+  allow_hosts:
+    - chatgpt.com # the model API
+    - auth.openai.com # token refresh
+  min_5h: 0.15
+  min_weekly: 0.03
+  patterns:
+    usage_limit:
+      - usage limit
+      - hit your limit
+      - quota
+      - rate_limit_reached
+    capacity:
+      - overloaded
+      - capacity
+      - try again later
+      # a bare status code would match the digits of request ids
+      - "503 Service"
+      - server is busy
+    auth:
+      - unauthorized
+      - unauthorised
+      - refresh token
+      - log in again
+      - login again
+      - not logged in
+      - invalid_grant
+    sandbox:
+      - bwrap
+      - sandbox
+agy:
+  model_prefix: claude-opus-5-5
+  effort: high
+  # hosts the agent container's proxy lets through. Telemetry, avatar and updater hosts are left out, agy works
+  # without them.
+  allow_hosts:
+    - daily-cloudcode-pa.googleapis.com # the model API
+    - cloudcode-pa.googleapis.com # the same on another release channel
+    - www.googleapis.com # the account check agy makes at start
+    - oauth2.googleapis.com # token refresh
+  # true runs agy with --dangerously-skip-permissions instead of its sandbox: commands then see the login token
+  skip_permissions: false
+  quota_5h: 3p-5h
+  quota_weekly: 3p-weekly
+  min_5h: 0.15
+  min_weekly: 0.03
+  patterns:
+    usage_limit:
+      - exhausted your quota
+      - quota
+      - credits balance is too low
+      - RESOURCE_EXHAUSTED
+    capacity:
+      - MODEL_CAPACITY_EXHAUSTED
+      - capacity
+      - overloaded
+      - UNAVAILABLE
+    auth:
+      - authentication failed or timed out
+      - URL to log in
+      - UNAUTHENTICATED
+      - invalid_grant
+    sandbox:
+      - sandbox is unavailable
+      - sandbox unavailable
+      - Auto mode can't run
+      - Auto mode is not available
 turn_timeout_s: 3600
 retry_turns: 1
 retry_timeout_s: 1200
 heartbeat_s: 300
 limit_retry_s: 900
 on_limit: wait
-quota_5h: 3p-5h
-quota_weekly: 3p-weekly
-min_5h: 0.15
-min_weekly: 0.03
-# hosts the agent container's proxy lets through. Telemetry, avatar and updater hosts are left out, agy works
-# without them.
-allow_hosts:
-  - daily-cloudcode-pa.googleapis.com # the model API
-  - cloudcode-pa.googleapis.com # the same on another release channel
-  - www.googleapis.com # the account check agy makes at start
-  - oauth2.googleapis.com # token refresh
 patch_remote: https://github.com/hackorum-dev/postgres.git
-# true runs agy with --dangerously-skip-permissions instead of its sandbox: commands then see the login token
-skip_permissions: false
-# check once per process, before the first claim, that agy's sandbox hides the token and the network
+# check once per process, before the first claim, that the agent's sandbox hides the token and the network
 sandbox_preflight: true
 # engine arguments for the agent container; agy's sandbox needs user namespaces (blocked by the default seccomp profile)
 # and a fresh /proc (refused while the engine masks paths under /proc); podman spells the second one unmask=ALL
@@ -41,24 +98,3 @@ points_timeout_s: 3600
 bisect_timeout_s: 7200
 verify_bisect: true
 max_log_files: 30
-patterns:
-  usage_limit:
-    - exhausted your quota
-    - quota
-    - credits balance is too low
-    - RESOURCE_EXHAUSTED
-  capacity:
-    - MODEL_CAPACITY_EXHAUSTED
-    - capacity
-    - overloaded
-    - UNAVAILABLE
-  auth:
-    - authentication failed or timed out
-    - URL to log in
-    - UNAUTHENTICATED
-    - invalid_grant
-  sandbox:
-    - sandbox is unavailable
-    - sandbox unavailable
-    - Auto mode can't run
-    - Auto mode is not available

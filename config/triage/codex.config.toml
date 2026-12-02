@@ -1,0 +1,29 @@
+approval_policy = "never"
+web_search = "disabled"
+
+[analytics]
+enabled = false
+
+[features]
+plugins = false
+remote_plugin = false
+plugin_sharing = false
+skill_search = false
+skill_mcp_dependency_install = false
+tool_suggest = false
+multi_agent = false
+# the image tool reads files in codex's own process, outside the sandbox
+view_image = false
+# the account's connectors, reachable through the model host
+apps = false
+# hooks run outside the sandbox
+hooks = false
+# tools a job does not need, run by codex itself
+browser_use = false
+browser_use_external = false
+browser_use_full_cdp_access = false
+computer_use = false
+image_generation = false
+# state that outlives a job
+shell_snapshot = false
+daemon_auto_start = false

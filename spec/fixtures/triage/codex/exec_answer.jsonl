@@ -1,0 +1,7 @@
+{"type":"thread.started","thread_id":"01a2337b-8573-7982-8347-e98dd135061d"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"I'll run `echo hi`."}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc 'echo hi'","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/bash -lc 'echo hi'","aggregated_output":"hi\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"{\"summary\":\"`echo hi` exited with code 0 and printed `hi`.\"}"}}
+{"type":"turn.completed","usage":{"input_tokens":36961,"cached_input_tokens":18304,"cache_write_input_tokens":0,"output_tokens":64,"reasoning_output_tokens":0}}
