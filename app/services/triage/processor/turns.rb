@@ -4,6 +4,8 @@ module Triage
   module Processor
     module Turns
       STDERR_TAIL_BYTES = 4000
+      INSTRUCTIONS = "Your instructions are the file README.md in it: read it first and follow it. Your final answer is " \
+                     "the result object the schema describes.".freeze
 
       Result = Struct.new(
         :exit_code, :timed_out, :aborted, :usage, :command, :failure_kind, :error_message,
@@ -20,6 +22,17 @@ module Triage
       end
 
       def self.stderr_tail(path) = sanitize(read_tail(path, STDERR_TAIL_BYTES))
+
+      # -> the real paths of both, the proxy dir created; the box mounts them at the given paths and bwrap takes only
+      # real ones: a link in a path would leave it visible
+      def self.hidden_paths(home_path, proxy_dir)
+        FileUtils.mkdir_p(proxy_dir)
+        [ home_path, proxy_dir ].map(&:to_s).map do |path|
+          real = File.realpath(path)
+          raise ArgumentError, "#{path} is not a real path" unless real == path
+          real
+        end
+      end
 
       # any kind of entry; a directory goes with its content, links are removed, never followed
       def self.remove_entry(path)

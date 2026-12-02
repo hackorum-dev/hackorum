@@ -75,6 +75,10 @@ RSpec.describe "script/lineage_processor.rb" do
         _, err, status = run("--work", "triage", "--root", @root, "--runner", "agy")
         expect(status.exitstatus).to eq(1)
         expect(err).to include("agy login token is missing, run: task triage-login")
+
+        _, err, status = run("--work", "triage", "--root", @root, "--runner", "claude")
+        expect(status.exitstatus).to eq(1)
+        expect(err).to include("claude login .credentials.json is missing, run: task triage-login")
       end
 
       it "says why the codex config could not be written, without a backtrace" do

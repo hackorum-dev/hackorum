@@ -120,8 +120,44 @@ RSpec.describe Triage::Processor::Config do
       .to raise_error(described_class::Error, /invalid value for runner: "nosuch"/)
     expect { described_class.load(described_class::DEFAULT_PATH, runner: "nosuch", effort: "low") }
       .to raise_error(described_class::Error, /runner/)
-    expect { described_class.load(write(base.merge("runner" => "claude"))) }.to raise_error(described_class::Error, /runner/)
+    expect { described_class.load(write(base.merge("runner" => "nosuch"))) }.to raise_error(described_class::Error, /runner/)
     expect { described_class.load.merge(runner: "x") }.to raise_error(described_class::Error, /runner/)
+  end
+
+  describe "the claude runner" do
+    def claude(overrides = {}) = described_class.load(described_class::DEFAULT_PATH, { runner: "claude" }.merge(overrides))
+
+    it "answers from its section" do
+      c = claude
+      expect(c.runner).to eq("claude")
+      expect(c.model).to eq("claude-opus-5-5")
+      expect(c.effort).to eq("high")
+      expect(c.allow_hosts).to eq(%w[api.anthropic.com platform.claude.com])
+      expect([ c.min_5h, c.min_weekly ]).to eq([ 0.15, 0.03 ])
+      expect(c.skip_permissions).to be(false)
+      expect(c.access_program).to be_nil
+      expect(c.pattern(:refused)).to match("API Error: Claude Code is unable to respond to this request, which appears to violate our Usage Policy")
+      expect(c.pattern(:sandbox)).to match("sandbox required but unavailable: socat not installed")
+      expect(c.pattern(:capacity)).not_to match("529")
+    end
+
+    it "is picked by TRIAGE_RUNNER and keeps codex the default" do
+      with_env("TRIAGE_RUNNER" => "claude") { expect(described_class.load.runner).to eq("claude") }
+      expect(described_class.load.runner).to eq("codex")
+    end
+
+    it "takes model overrides into its own section only" do
+      c = claude(model: "claude-opus-4-8")
+      expect(c.model).to eq("claude-opus-4-8")
+      expect(c.claude["model"]).to eq("claude-opus-4-8")
+      expect(c.codex["model"]).to eq("gpt-6.2-sol")
+    end
+
+    it "requires the section and rejects unknown settings" do
+      expect { described_class.load(write(base.except("claude"))) }.to raise_error(described_class::Error, /missing setting claude/)
+      expect { described_class.load(write(with_section("claude", "nosuch" => 1))) }
+        .to raise_error(described_class::Error, /claude: unknown setting nosuch/)
+    end
   end
 
   describe "the codex cyber access program" do

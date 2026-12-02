@@ -97,6 +97,41 @@ RSpec.describe Triage::Processor::Wiring do
     end
   end
 
+  context "with runner claude" do
+    let(:overrides) { { runner: "claude" } }
+
+    it "builds the claude members on the shared box" do
+      set = build(tmp)
+      expect(set.home).to be_a(Triage::Processor::ClaudeHome)
+      expect(set.home.root).to eq(set.root)
+      expect(set.runner).to be_a(Triage::ClaudeRunner)
+      expect(set.quota).to be_a(Triage::Processor::ClaudeQuota)
+      expect([ set.runner, set.quota ].map { |o| ivar(o, :claude_home) }).to all(be(set.home))
+      expect([ set.runner, set.quota ].map { |o| ivar(o, :config) }).to all(be(config))
+      expect(ivar(set.runner, :agy_box)).to be(set.box)
+      expect(set.sandbox_check).to be_a(Proc)
+    end
+
+    it "builds the check of claude's sandbox" do
+      set = build(tmp)
+      check = described_class.sandbox_check_for(config:, root: set.root, box: set.box, home: set.home, say:)
+      expect(check).to be_a(Triage::Processor::ClaudeSandboxCheck)
+      expect([ ivar(check, :config), ivar(check, :agy_box), ivar(check, :say) ]).to eq([ config, set.box, say ])
+      expect(ivar(check, :claude_home)).to be(set.home)
+      expect(ivar(check, :paths).root).to eq(set.root)
+    end
+
+    it "runs the claude check as the preflight" do
+      set = build(tmp)
+      result = Object.new
+      check = instance_double(Triage::Processor::ClaudeSandboxCheck, call: result)
+      expect(Triage::Processor::ClaudeSandboxCheck).to receive(:at)
+        .with(root: set.root, config:, agy_box: set.box, claude_home: set.home, say:).and_return(check)
+      expect(Triage::Processor::SandboxCheck).not_to receive(:at)
+      expect(set.sandbox_check.call).to be(result)
+    end
+  end
+
   it "expands a root that does not exist yet" do
     set = build(File.join(tmp, "new", "..", "new"))
     expect(set.root).to eq(File.join(tmp, "new"))

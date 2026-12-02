@@ -108,6 +108,61 @@ RSpec.describe "script/triage_box.rb" do
     end
   end
 
+  describe "with the claude runner" do
+    let(:claude_home) { File.join(root, "claude-home") }
+    let(:limits) { File.join(root, "ctl", "claude-limits.json") }
+
+    def claude_login
+      FileUtils.mkdir_p(claude_home, mode: 0o700)
+      File.write(File.join(claude_home, ".credentials.json"), JSON.generate(claudeAiOauth: { accessToken: "a" * 30 }))
+    end
+
+    it "runs claude auth login in a terminal, mounting only the claude home" do
+      out, err, status = run("login", runner: "claude", engine: recording_engine)
+      expect(status.exitstatus).to eq(0), err + out
+      argv = engine_argv
+      expect(argv).to include("-it")
+      expect(argv).not_to include("--network")
+      expect(values_of(argv, "-v")).to eq([ "#{claude_home}:#{claude_home}:rw" ])
+      expect(values_of(argv, "-e")).to eq([ "CLAUDE_CONFIG_DIR=#{claude_home}" ])
+      expect(argv.drop(argv.index("triage-test"))).to eq(
+        [ "triage-test", "env", *Triage::Processor::ClaudeHome::CLI_ENV, "claude", "auth", "login" ]
+      )
+      expect(File.stat(claude_home).mode & 0o777).to eq(0o700)
+    end
+
+    it "asks for a login before the quota" do
+      out, err, status = run("quota", runner: "claude")
+      expect(status.exitstatus).to eq(1)
+      expect(err).to include("triage_box: claude login .credentials.json is missing, run: task triage-login")
+      expect(out).to be_empty
+    end
+
+    it "says go before any limits are recorded" do
+      claude_login
+      out, err, status = run("quota", runner: "claude")
+      expect(status.exitstatus).to eq(0), err
+      expect(out).to eq("no claude limits recorded yet: go\n")
+    end
+
+    it "prints each recorded window with its minutes and what the processor would do" do
+      claude_login
+      reset = Time.now.to_i + 3600
+      FileUtils.mkdir_p(File.dirname(limits))
+      File.write(limits, JSON.generate(
+        five_hour: { utilization: 0.875, resets_at: reset, status: "allowed_warning" },
+        seven_day: { utilization: 0.5, resets_at: reset + 86_400, status: "allowed" }
+      ))
+      out, err, status = run("quota", runner: "claude")
+      expect(status.exitstatus).to eq(0), err
+      expect(out.lines.map(&:chomp)).to eq([
+        "five_hour, 300 min window: 12% left, resets #{at(reset)}",
+        "seven_day, 10080 min window: 50% left, resets #{at(reset + 86_400)}",
+        "wait until #{at(reset + 60)}: 5-hour limit: 12% left, resets #{at(reset)}"
+      ])
+    end
+  end
+
   it "probes the first allowed host of the runner with nettest" do
     { nil => "chatgpt.com", "agy" => "daily-cloudcode-pa.googleapis.com" }.each do |runner, host|
       out, err, status = run("nettest", runner:, engine: recording_engine)

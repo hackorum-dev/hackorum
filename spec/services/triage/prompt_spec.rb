@@ -62,6 +62,11 @@ RSpec.describe "Triage agent prompt" do
     expect(prompt.lines.size).to be <= 262
   end
 
+  it "describes the sandbox of the claude runner" do
+    expect(prompt).to include("dangerouslyDisableSandbox", "`$TMPDIR`")
+    expect(prompt).to include("File tools (Read, Write, Edit, Grep, Glob) work in this job directory and read the trees")
+  end
+
   it "replaces the stand-in text" do
     expect(prompt).not_to include("The instructions for the agent are written by the processor plan")
   end

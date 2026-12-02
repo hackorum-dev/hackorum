@@ -4,8 +4,7 @@ require "json"
 module Triage
   class CodexRunner
     ZERO_USAGE = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0 }.freeze
-    INSTRUCTIONS = "Your instructions are the file README.md in it: read it first and follow it. Your final answer is " \
-                   "the result object the schema describes.".freeze
+    INSTRUCTIONS = Processor::Turns::INSTRUCTIONS
     MESSAGE_CHARS = 4000
     SNIPPET_CHARS = 300
     # codex thread ids are UUIDs; the id goes on the command line, so it must not look like an option
@@ -55,16 +54,7 @@ module Triage
       ]
     end
 
-    # -> the real paths of both, the proxy dir created; the box mounts them at the given paths and bwrap takes only
-    # real ones: a link in a path would leave it visible
-    def self.hidden_paths(codex_home_path, proxy_dir)
-      FileUtils.mkdir_p(proxy_dir)
-      [ codex_home_path, proxy_dir ].map(&:to_s).map do |path|
-        real = File.realpath(path)
-        raise ArgumentError, "#{path} is not a real path" unless real == path
-        real
-      end
-    end
+    def self.hidden_paths(codex_home_path, proxy_dir) = Processor::Turns.hidden_paths(codex_home_path, proxy_dir)
 
     def initialize(config:, agy_box:, codex_home:)
       @config = config

@@ -3,7 +3,7 @@
 
 # Lineage processor: claims topics from a hackorum server, completes the bundle
 # from the local postgres checkout, runs codex, uploads the result. No database.
-# --work triage runs the triage agent (codex or agy) in containers under --root instead, one job at a time.
+# --work triage runs the triage agent (codex, claude or agy) in containers under --root instead, one job at a time.
 
 require "optparse"
 require "socket"
@@ -28,7 +28,7 @@ OptionParser.new do |o|
   o.on("--concurrency N", Integer, "parallel codex processes (default 2, triage 1)") { |v| options[:concurrency] = v }
   o.on("--phase NAME", "only claim from this phase, repeatable (lineage: #{LINEAGE_PHASES.join(' ')}; classify: new recheck backfill; triage: requeue first)") { |v| options[:phases] << v }
   o.on("--limit N", Integer, "stop after N jobs") { |v| options[:limit] = v }
-  o.on("--runner NAME", "triage: codex or agy (default from config)") { |v| options[:runner] = v }
+  o.on("--runner NAME", "triage: codex, claude or agy (default from config)") { |v| options[:runner] = v }
   o.on("--model NAME", "codex model (classify default: Classify::MODEL; triage: the runner's model)") { |v| options[:model] = v }
   o.on("--effort LEVEL", "codex reasoning effort (classify default: Classify::EFFORT; triage: low medium high)") { |v| options[:effort] = v }
   o.on("--timeout SEC", Integer, "per-topic codex timeout (default 1200, classify 600; triage: agent time per job)") { |v| options[:timeout] = v }

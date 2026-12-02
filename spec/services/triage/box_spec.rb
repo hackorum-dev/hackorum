@@ -190,7 +190,7 @@ RSpec.describe Triage::Box do
 
   describe "image inputs" do
     def env(extra)
-      stub_const("ENV", ENV.to_hash.except("TRIAGE_AGY_BIN", "TRIAGE_CODEX_VERSION", "TRIAGE_RUNNER").merge(extra))
+      stub_const("ENV", ENV.to_hash.except("TRIAGE_AGY_BIN", "TRIAGE_CODEX_VERSION", "TRIAGE_CLAUDE_VERSION", "TRIAGE_RUNNER").merge(extra))
     end
 
     describe ".build_image" do
@@ -221,7 +221,8 @@ RSpec.describe Triage::Box do
           expect(spawned.first).to eq([ "podman", "build", "--build-arg", "AGY_VERSION=agy1.2.3", "-t", "hackorum-triage",
                                         "-f", "#{ctx}/Containerfile", ctx ])
           expect(File.executable?("#{ctx}/agy-src/agy")).to be(true)
-          expect(out.string).to eq("agy: #{dir}/abin/agy\ncodex: npm @openai/codex@<the Containerfile's CODEX_VERSION>\n")
+          expect(out.string).to eq("agy: #{dir}/abin/agy\ncodex: npm @openai/codex@<the Containerfile's CODEX_VERSION>\n" \
+                                     "claude: npm @anthropic-ai/claude-code@<the Containerfile's CLAUDE_VERSION>\n")
         end
       end
 
@@ -235,6 +236,22 @@ RSpec.describe Triage::Box do
           env("ENGINE" => "podman", "PATH" => "", "TRIAGE_CODEX_VERSION" => "1; rm -rf /")
           expect { described_class.build_image(spawn, context: ctx, out: StringIO.new) }
             .to raise_error(ArgumentError, /TRIAGE_CODEX_VERSION is not a version/)
+          expect(spawned.size).to eq(1)
+        end
+      end
+
+      it "passes TRIAGE_CLAUDE_VERSION and refuses one that is not a version" do
+        Dir.mktmpdir do |dir|
+          ctx = context(dir)
+          out = StringIO.new
+          env("ENGINE" => "podman", "PATH" => "", "TRIAGE_CLAUDE_VERSION" => "2.1.400")
+          described_class.build_image(spawn, context: ctx, out:)
+          expect(spawned.first).to eq([ "podman", "build", "--build-arg", "CLAUDE_VERSION=2.1.400", "-t", "hackorum-triage",
+                                        "-f", "#{ctx}/Containerfile", ctx ])
+          expect(out.string).to end_with("claude: npm @anthropic-ai/claude-code@2.1.400\n")
+          env("ENGINE" => "podman", "PATH" => "", "TRIAGE_CLAUDE_VERSION" => "1.0; rm")
+          expect { described_class.build_image(spawn, context: ctx, out: StringIO.new) }
+            .to raise_error(ArgumentError, /TRIAGE_CLAUDE_VERSION is not a version/)
           expect(spawned.size).to eq(1)
         end
       end
@@ -281,6 +298,14 @@ RSpec.describe Triage::Box do
           expect(described_class.configured_runner("#{dir}/missing.yml")).to eq("codex")
         end
       end
+    end
+
+    it "the Containerfile installs claude code from npm at a pinned version, with socat" do
+      text = Rails.root.join("triage/Containerfile").read
+      expect(text[/apt-get install.*?rm -rf/m]).to match(/\ssocat\s/)
+      expect(text).to include("ARG CLAUDE_VERSION=2.1.334")
+      expect(text).to include('"@anthropic-ai/claude-code@${CLAUDE_VERSION}"')
+      expect(text).to include("/opt/triage/claude.version")
     end
 
     it "the Containerfile installs codex from npm at a pinned version, with bubblewrap and ripgrep" do

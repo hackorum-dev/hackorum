@@ -6,7 +6,7 @@ module Triage
       Error = Class.new(StandardError)
 
       DEFAULT_PATH = Rails.root.join("config/triage/processor.yml").to_s
-      RUNNERS = %w[codex agy].freeze
+      RUNNERS = %w[codex agy claude].freeze
       RUNNER_ENV = "TRIAGE_RUNNER".freeze
       ACCESS_PROGRAM_ENV = "TRIAGE_CODEX_ACCESS_PROGRAM".freeze
       ACCESS_PROGRAMS = %w[standard daybreak_blue daybreak_red].freeze
@@ -38,6 +38,9 @@ module Triage
         "agy" => {
           model_prefix: STRING, model: STRING, effort: EFFORT, allow_hosts: HOSTS, skip_permissions: BOOLEAN,
           quota_5h: STRING, quota_weekly: STRING, min_5h: FRACTION, min_weekly: FRACTION, patterns: PATTERNS
+        },
+        "claude" => {
+          model: STRING, effort: EFFORT, allow_hosts: HOSTS, min_5h: FRACTION, min_weekly: FRACTION, patterns: PATTERNS
         }
       }.freeze
       # agy's model is <model_prefix>-<effort> unless one is given
@@ -45,7 +48,7 @@ module Triage
       SECTION_KEYS = SECTIONS.values.flat_map(&:keys).uniq.freeze
 
       CHECKS = {
-        runner: ->(v) { RUNNERS.include?(v) }, codex: SECTION, agy: SECTION,
+        runner: ->(v) { RUNNERS.include?(v) }, codex: SECTION, agy: SECTION, claude: SECTION,
         turn_timeout_s: COUNT, retry_turns: COUNT_OR_ZERO, retry_timeout_s: COUNT,
         heartbeat_s: COUNT, limit_retry_s: COUNT,
         on_limit: ->(v) { %w[wait stop].include?(v) },

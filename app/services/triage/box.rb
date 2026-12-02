@@ -56,16 +56,20 @@ module Triage
       FileUtils.touch(File.join(dir, ".keep"))
     end
 
-    CODEX_VERSION = /\A[0-9A-Za-z][0-9A-Za-z.+-]*\z/
+    VERSION = /\A[0-9A-Za-z][0-9A-Za-z.+-]*\z/
 
-    # codex comes from npm inside the image; agy has no package, so the host's binary is copied in
+    # codex and claude come from npm inside the image; agy has no package, so the host's binary is copied in
     def self.build_image(spawn, context:, out: $stdout)
       agy = agy_binary
       raise ArgumentError, "the configured runner is agy, but agy was not found: set TRIAGE_AGY_BIN" if configured_runner == "agy" && !agy
 
       codex_version = ENV["TRIAGE_CODEX_VERSION"].to_s
-      unless codex_version.empty? || codex_version.match?(CODEX_VERSION)
+      unless codex_version.empty? || codex_version.match?(VERSION)
         raise ArgumentError, "TRIAGE_CODEX_VERSION is not a version: #{codex_version.inspect}"
+      end
+      claude_version = ENV["TRIAGE_CLAUDE_VERSION"].to_s
+      unless claude_version.empty? || claude_version.match?(VERSION)
+        raise ArgumentError, "TRIAGE_CLAUDE_VERSION is not a version: #{claude_version.inspect}"
       end
 
       legacy = File.join(context, "agy")
@@ -81,9 +85,11 @@ module Triage
         argv += [ "--build-arg", "AGY_VERSION=#{tool_version(agy)}" ]
       end
       argv += [ "--build-arg", "CODEX_VERSION=#{codex_version}" ] unless codex_version.empty?
+      argv += [ "--build-arg", "CLAUDE_VERSION=#{claude_version}" ] unless claude_version.empty?
 
       out.puts "agy: #{agy || "not found, not in the image"}"
       out.puts "codex: npm @openai/codex@#{codex_version.empty? ? "<the Containerfile's CODEX_VERSION>" : codex_version}"
+      out.puts "claude: npm @anthropic-ai/claude-code@#{claude_version.empty? ? "<the Containerfile's CLAUDE_VERSION>" : claude_version}"
       spawn.call(argv + [ "-t", image, "-f", File.join(context, "Containerfile"), context ])
     end
 

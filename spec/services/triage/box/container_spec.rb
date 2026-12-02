@@ -89,8 +89,15 @@ RSpec.describe Triage::Box::Container do
       expect(envs(build(:login, home:, home_env: "CODEX_HOME").argv([]))).to eq([ "CODEX_HOME=#{home}" ])
     end
 
+    it "accepts CLAUDE_CONFIG_DIR as the home variable" do
+      argv = build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, home_env: "CLAUDE_CONFIG_DIR").argv(%w[claude])
+      expect(envs(argv)).to include("CLAUDE_CONFIG_DIR=#{home}")
+      expect(envs(argv).grep(/\AHOME=/)).to be_empty
+      expect(envs(build(:login, home:, home_env: "CLAUDE_CONFIG_DIR").argv([]))).to eq([ "CLAUDE_CONFIG_DIR=#{home}" ])
+    end
+
     it "rejects a home variable that is not a home" do
-      [ "PGT_ROOT", "home", "HOME\nX", "XHOME", "", nil ].each do |bad|
+      [ "CLAUDE_CONFIG", "PGT_ROOT", "home", "HOME\nX", "XHOME", "", nil ].each do |bad|
         expect { build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, home_env: bad).argv([]) }
           .to raise_error(ArgumentError, /home variable/), bad.inspect
       end

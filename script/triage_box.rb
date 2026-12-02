@@ -42,13 +42,19 @@ def login(root)
   root = File.expand_path(root)
   FileUtils.mkdir_p(root)
   root = File.realpath(root)
-  if config.runner == "codex"
+  case config.runner
+  when "codex"
     codex_home = Triage::Processor::CodexHome.new(root:)
     home = codex_home.path
     # the login is a codex run too
     codex_home.write_config!
     cmd = codex_home.login_argv
     home_env = Triage::CodexRunner::HOME_ENV
+  when "claude"
+    claude_home = Triage::Processor::ClaudeHome.new(root:)
+    home = claude_home.path
+    cmd = claude_home.login_argv
+    home_env = Triage::ClaudeRunner::HOME_ENV
   else
     home = File.join(root, "agy-home")
     FileUtils.mkdir_p(home, mode: 0o700)
@@ -67,18 +73,18 @@ end
 def quota(root)
   config = Triage::Processor::Config.load
   set = wiring(config, root)
-  codex = config.runner == "codex"
+  windowed = %w[codex claude].include?(config.runner)
   set.home.ensure_login!
   reader = set.quota
   buckets = reader.read
-  if codex && buckets.empty?
-    puts "no codex session yet: go"
+  if windowed && buckets.empty?
+    puts(config.runner == "codex" ? "no codex session yet: go" : "no claude limits recorded yet: go")
     return 0
   end
   absent = reader.missing(buckets)
   warn "warning: bucket(s) #{absent.join(", ")} not in the answer, not gating on them" unless absent.empty?
   buckets.each_value do |b|
-    window = codex ? ", #{b.window_minutes} min window" : ""
+    window = windowed ? ", #{b.window_minutes} min window" : ""
     puts "#{b.id}#{window}: #{(b.remaining * 100).floor}% left, resets #{b.reset_at.utc.iso8601}"
   end
   decision = reader.decide(buckets)
@@ -141,8 +147,8 @@ rescue Triage::Processor::Config::Error => e
   1
 end
 
-# the runner's sandbox runs a check script with the runner's flags: codex directly, agy in one small model call that
-# also asks to bypass it
+# the runner's sandbox runs a check script with the runner's flags: codex directly, agy and claude in one small model
+# call that also asks to bypass it
 def sandboxtest(root)
   config = Triage::Processor::Config.load
   root = File.realpath(File.expand_path(root))
@@ -166,7 +172,7 @@ def sandboxtest(root)
     puts "#{config.runner} stderr, last lines:"
     puts result.stderr.lines.last(15).join
     unless result.ok? || result.notes.to_a.empty?
-      puts(codex ? "codex's stderr on its sandbox:" : "agy's log on its sandbox:")
+      puts(config.runner == "agy" ? "agy's log on its sandbox:" : "#{config.runner}'s stderr on its sandbox:")
       puts result.notes
     end
     puts(result.ok? ? "sandbox: ok" : "sandbox: FAILED: #{result.failing.join(" ")}")

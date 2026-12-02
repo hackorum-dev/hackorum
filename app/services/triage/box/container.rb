@@ -7,7 +7,7 @@ module Triage
 
       PROXY_URL = "http://127.0.0.1:3128".freeze
       NAME_PATTERN = /\A[a-zA-Z0-9][a-zA-Z0-9_.-]*\z/
-      HOME_ENV_PATTERN = /\A([A-Z][A-Z0-9_]*_)?HOME\z/
+      HOME_ENV_PATTERN = /\A(([A-Z][A-Z0-9_]*_)?HOME|CLAUDE_CONFIG_DIR)\z/
 
       # extra_args go to the engine after the fixed arguments, before the image; home_env names the variable that
       # points at the home (HOME stays the image's when it is another one); workdir replaces the mode's working directory

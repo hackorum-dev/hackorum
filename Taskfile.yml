@@ -260,7 +260,7 @@ tasks:
       - 'mise exec -- bundle exec ruby script/lineage_processor.rb {{.CLI_ARGS}}'
 
   triage-image:
-    desc: 'Build the triage image (PostgreSQL toolchain + pgt, with codex and agy when found on the host)'
+    desc: 'Build the triage image (PostgreSQL toolchain + pgt, with codex, claude and agy when found on the host)'
     dotenv: ['.env.triage']
     cmds:
       - 'mise exec -- ruby script/triage_box.rb image'
@@ -284,7 +284,7 @@ tasks:
       - 'mise exec -- ruby script/triage_box.rb matrix {{.CLI_ARGS}}'
 
   triage-login:
-    desc: 'Log the configured runner in inside the triage container (codex: <root>/codex-home, agy: <root>/agy-home)'
+    desc: 'Log the configured runner in inside the triage container (codex: <root>/codex-home, claude: <root>/claude-home, agy: <root>/agy-home)'
     dotenv: ['.env.triage']
     preconditions:
       - sh: '[ -n "$TRIAGE_ROOT" ]'
@@ -294,7 +294,7 @@ tasks:
       - 'mise exec -- bundle exec ruby script/triage_box.rb login'
 
   triage-quota:
-    desc: 'Show the usage limits of the configured runner and what the processor would do'
+    desc: 'Show the usage limits of the configured runner and what the processor would do (claude: as its last turn saw them)'
     dotenv: ['.env.triage']
     preconditions:
       - sh: '[ -n "$TRIAGE_ROOT" ]'
@@ -312,7 +312,7 @@ tasks:
       - 'mise exec -- bundle exec ruby script/triage_box.rb nettest'
 
   triage-sandboxtest:
-    desc: "Check that the configured runner's sandbox hides the login and the network from the agent's commands (agy: one small model call)"
+    desc: "Check that the configured runner's sandbox hides the login and the network from the agent's commands (agy, claude: one small model call)"
     dotenv: ['.env.triage']
     preconditions:
       - sh: '[ -n "$TRIAGE_ROOT" ]'
@@ -321,7 +321,7 @@ tasks:
       - 'mise exec -- bundle exec ruby script/triage_box.rb sandboxtest'
 
   triage-one:
-    desc: 'Run one thread through the triage pipeline, no upload: task triage-one -- --topic ID [--runner agy] [--effort medium]'
+    desc: 'Run one thread through the triage pipeline, no upload: task triage-one -- --topic ID [--runner codex|claude|agy] [--effort medium]'
     dotenv: ['.env.triage']
     preconditions:
       - sh: '[ -n "$TRIAGE_ROOT" ]'

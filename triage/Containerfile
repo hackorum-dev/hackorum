@@ -5,7 +5,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-dev git ccache gdb procps locales tzdata ca-certificates curl \
     libreadline-dev zlib1g-dev libssl-dev libicu-dev liblz4-dev libzstd-dev \
     libxml2-dev libxslt1-dev llvm-dev clang \
-    lz4 zstd xz-utils bubblewrap ripgrep nodejs npm \
+    lz4 zstd xz-utils bubblewrap socat ripgrep nodejs npm \
     && rm -rf /var/lib/apt/lists/*
 
 RUN sed -i 's/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen && locale-gen
@@ -31,6 +31,11 @@ ARG CODEX_VERSION=0.172.0
 RUN npm install -g --no-fund --no-audit "@openai/codex@${CODEX_VERSION}" && \
     npm cache clean --force && \
     codex --version > /opt/triage/codex.version
+
+ARG CLAUDE_VERSION=2.1.334
+RUN npm install -g --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_VERSION}" && \
+    npm cache clean --force && \
+    claude --version > /opt/triage/claude.version
 
 ENV PGT_VERSIONS=/opt/triage/versions.toml HOME=/tmp LANG=C.UTF-8
 ENTRYPOINT ["/opt/triage/bin/entrypoint"]

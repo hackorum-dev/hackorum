@@ -774,6 +774,13 @@ RSpec.describe Triage::Processor::Worker do
       expect(client.claimed).to eq(0)
     end
 
+    it "puts the error of a check that could not run in the halt" do
+      result = Triage::Processor::SandboxCheck::Result.new(facts: {}, answer: "", denied: 0, stderr: "", error: "usage limit")
+      out = run_job(sandbox_check: -> { result })
+      expect(out.kind).to eq(:stopped)
+      expect(said.last).to include("; usage limit; run task triage-sandboxtest")
+    end
+
     it "names the runner whose sandbox it checked" do
       runner.name = "codex"
       codex = Triage::Processor::CodexSandboxCheck::WANTED

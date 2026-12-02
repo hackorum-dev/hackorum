@@ -56,6 +56,10 @@ RSpec.describe "script/triage_one.rb" do
       out, err, status = run("--topic", "5", "--root", @root, "--runner", "agy", env: server_env)
       expect(status.exitstatus).to eq(1), err
       expect(out + err).to include("agy login token is missing, run: task triage-login")
+
+      out, err, status = run("--topic", "5", "--root", @root, "--runner", "claude", env: server_env)
+      expect(status.exitstatus).to eq(1), err
+      expect(out + err).to include("claude login .credentials.json is missing, run: task triage-login")
     end
 
     it "takes the runner from TRIAGE_RUNNER, --runner first" do

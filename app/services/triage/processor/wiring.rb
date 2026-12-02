@@ -49,10 +49,15 @@ module Triage
 
       # -> [home, runner, quota] of the configured runner
       def self.agent(config:, root:, box:)
-        if config.runner == "codex"
+        case config.runner
+        when "codex"
           home = CodexHome.new(root:)
           [ home, Triage::CodexRunner.new(config:, agy_box: box, codex_home: home),
             CodexQuota.new(config:, codex_home: home, root:) ]
+        when "claude"
+          home = ClaudeHome.new(root:)
+          [ home, Triage::ClaudeRunner.new(config:, agy_box: box, claude_home: home),
+            ClaudeQuota.new(config:, claude_home: home) ]
         else
           home = AgyHome.new(root:)
           [ home, Triage::AgyRunner.new(config:, agy_box: box, agy_home: home),
@@ -61,10 +66,10 @@ module Triage
       end
 
       def self.sandbox_check_for(config:, root:, box:, home:, say:)
-        if config.runner == "codex"
-          CodexSandboxCheck.at(root:, config:, agy_box: box, codex_home: home, say:)
-        else
-          SandboxCheck.at(root:, config:, agy_box: box, agy_home: home, say:)
+        case config.runner
+        when "codex" then CodexSandboxCheck.at(root:, config:, agy_box: box, codex_home: home, say:)
+        when "claude" then ClaudeSandboxCheck.at(root:, config:, agy_box: box, claude_home: home, say:)
+        else SandboxCheck.at(root:, config:, agy_box: box, agy_home: home, say:)
         end
       end
 
