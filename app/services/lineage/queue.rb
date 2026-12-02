@@ -1,8 +1,16 @@
 module Lineage
   class Queue
     PHASES = %w[trailer update discussion full lineage].freeze
-    CUTOFF = ProfileStats::COMMIT_LINK_ERA_START
+    # before this, many commits lack a Discussion trailer
+    CUTOFF = Date.new(2021, 1, 1)
     GATED = %w[trailer discussion update].freeze
+    RERUN_SQL = <<~SQL.squish.freeze
+      SELECT r.topic_id FROM patchset_runs r
+      WHERE r.status = 'done' AND r.rerun_requested_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM patchset_runs n
+                        WHERE n.topic_id = r.topic_id AND n.status <> 'queued'
+                          AND (n.created_at, n.id) > (r.created_at, r.id))
+    SQL
 
     def self.sweep! = PatchsetRun.stale_claims.delete_all
 
@@ -80,7 +88,12 @@ module Lineage
                            .select("topic_id, min(created_at) AS first_at, max(created_at) AS last_at, count(*) AS n")
       Topic.active
            .joins("JOIN (#{submissions.to_sql}) s ON s.topic_id = topics.id")
-           .where.not(id: PatchsetRun.blocking.select(:topic_id))
+           .where.not(id: blocking)
+    end
+
+    # a done run asked to rerun stops blocking while it is the newest
+    def self.blocking
+      PatchsetRun.blocking.where("topic_id NOT IN (#{RERUN_SQL})").select(:topic_id)
     end
 
     # trailer-linked threads nobody attached a patch to
@@ -89,20 +102,21 @@ module Lineage
            .joins("JOIN (#{last_at(Message.where(topic_id: linked)).to_sql}) s ON s.topic_id = topics.id")
            .where(id: linked)
            .where.not(id: Message.where(is_patch_submission: true).select(:topic_id))
-           .where.not(id: PatchsetRun.blocking.select(:topic_id))
+           .where.not(id: blocking)
     end
 
-    # newest run done, so nothing claimed or failed after it
+    # newest run done, so nothing claimed or failed after it; a rerun redoes it whole
     def self.update
       Topic.active
            .joins("JOIN (#{Updates::NEWEST_RUNS_SQL}) r ON r.topic_id = topics.id AND r.status = 'done'")
            .joins("JOIN (#{last_at(Message.where(topic_id: PatchsetRun.done.select(:topic_id))).to_sql}) s ON s.topic_id = topics.id")
            .where("#{Updates.new_commit_sql('topics.id', 'r.id')} OR #{Updates.new_patch_sql('topics.id', 'r')} OR #{Updates.recheck_sql('topics.id')}")
+           .where("topics.id NOT IN (#{RERUN_SQL})")
     end
 
     def self.last_at(messages)
       messages.group(:topic_id).select("topic_id, max(created_at) AS last_at")
     end
-    private_class_method :held_sql, :base, :discussion, :update, :last_at, :phase_counts
+    private_class_method :held_sql, :base, :blocking, :discussion, :update, :last_at, :phase_counts
   end
 end

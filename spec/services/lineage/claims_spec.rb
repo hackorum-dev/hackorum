@@ -48,7 +48,7 @@ RSpec.describe Lineage::Claims do
   end
 
   it "claims the next topic and builds its bundle in a job" do
-    linked = thread(Time.zone.parse("2020-01-01"), linked: true)
+    linked = thread(Time.zone.parse("2022-01-01"), linked: true)
     run = described_class.claim(worker: "w")
 
     expect(run.topic).to eq(linked)
@@ -69,7 +69,7 @@ RSpec.describe Lineage::Claims do
   end
 
   it "rebuilds a lost tarball and refuses finished runs" do
-    thread(Time.zone.parse("2020-01-01"))
+    thread(Time.zone.parse("2022-01-01"))
     run = claim_built
     File.delete(described_class.bundle_tar(run))
     expect(described_class.bundle_tar(run)).to be_nil
@@ -83,7 +83,7 @@ RSpec.describe Lineage::Claims do
   end
 
   it "restarts the claim clock when the bundle is downloaded, not while it builds" do
-    thread(Time.zone.parse("2020-01-01"))
+    thread(Time.zone.parse("2022-01-01"))
     run = described_class.claim(worker: "w")
     run.update!(claimed_at: 30.minutes.ago)
     described_class.bundle_tar(run)
@@ -94,7 +94,7 @@ RSpec.describe Lineage::Claims do
   end
 
   it "ingests a result with the stored index and keeps the given duration" do
-    thread(Time.zone.parse("2020-01-01"))
+    thread(Time.zone.parse("2022-01-01"))
     run = claim_built
     path = result_file(run, lineage_result(run))
 
@@ -110,7 +110,7 @@ RSpec.describe Lineage::Claims do
   end
 
   it "records failures, timeouts and schema errors" do
-    3.times { |i| thread(Time.zone.parse("2020-01-01") + i.days) }
+    3.times { |i| thread(Time.zone.parse("2022-01-01") + i.days) }
     failed = claim_built
     described_class.result!(failed, { exit_code: 1, failure_kind: "codex", error_message: "boom", stderr_tail: "tail" })
     expect(failed.reload).to have_attributes(status: "failed", failure_kind: "codex")
@@ -128,7 +128,7 @@ RSpec.describe Lineage::Claims do
   end
 
   it "fails a clean exit without a result file as an upload error" do
-    thread(Time.zone.parse("2020-01-01"))
+    thread(Time.zone.parse("2022-01-01"))
     run = claim_built
     described_class.result!(run, { exit_code: 0, duration_s: 3.0 })
     expect(run.reload).to have_attributes(status: "failed", failure_kind: "upload", error: "result file missing", duration_s: 3.0)
@@ -136,7 +136,7 @@ RSpec.describe Lineage::Claims do
   end
 
   it "releases a claim and refuses to release finished runs" do
-    topic = thread(Time.zone.parse("2020-01-01"))
+    topic = thread(Time.zone.parse("2022-01-01"))
     run = claim_built
     described_class.release!(run)
     expect(PatchsetRun.exists?(run.id)).to be(false)
@@ -165,7 +165,7 @@ RSpec.describe Lineage::Claims do
   end
 
   it "marks a broken bundle build failed and refuses its tarball" do
-    thread(Time.zone.parse("2020-01-01"))
+    thread(Time.zone.parse("2022-01-01"))
     allow(Lineage::BundleWriter).to receive(:new).and_raise("kaput")
 
     run = claim_built
@@ -176,7 +176,7 @@ RSpec.describe Lineage::Claims do
   end
 
   it "drops the build of a claim released meanwhile" do
-    thread(Time.zone.parse("2020-01-01"))
+    thread(Time.zone.parse("2022-01-01"))
     run = described_class.claim(worker: "w")
     building = PatchsetRun.find(run.id)
     described_class.release!(run)
@@ -201,7 +201,7 @@ RSpec.describe Lineage::Claims do
     end
 
     it "gives an update run only the commits its base run did not judge" do
-      topic = thread(Time.zone.parse("2020-01-01"), linked: true)
+      topic = thread(Time.zone.parse("2022-01-01"), linked: true)
       old = Commit.joins(:commit_topics).find_by(commit_topics: { topic_id: topic.id })
       base = create(:patchset_run, topic: topic, status: "done", mode: "trailer",
                                    through_message: topic.messages.order(:created_at).last, raw_result: { "story" => [ "s" ] })
@@ -218,7 +218,7 @@ RSpec.describe Lineage::Claims do
   end
 
   it "adds open rechecks to an update run" do
-    topic = thread(Time.zone.parse("2020-01-01"), linked: true)
+    topic = thread(Time.zone.parse("2022-01-01"), linked: true)
     old = Commit.joins(:commit_topics).find_by(commit_topics: { topic_id: topic.id })
     base = create(:patchset_run, topic: topic, status: "done", mode: "trailer",
                                  through_message: topic.messages.order(:created_at).last, raw_result: { "story" => [ "s" ] })
@@ -232,7 +232,7 @@ RSpec.describe Lineage::Claims do
   end
 
   it "fails the run as an ingest error when the ingestor breaks, keeping the result fields" do
-    thread(Time.zone.parse("2020-01-01"))
+    thread(Time.zone.parse("2022-01-01"))
     run = claim_built
     path = result_file(run, lineage_result(run))
     allow(PatchsetLineage).to receive(:insert_all).and_wrap_original { ActiveRecord::Base.connection.execute("SELECT 1/0") }
@@ -246,7 +246,7 @@ RSpec.describe Lineage::Claims do
   end
 
   def judged_topic
-    topic = thread(Time.zone.parse("2020-01-01"), linked: true)
+    topic = thread(Time.zone.parse("2022-01-01"), linked: true)
     old = Commit.joins(:commit_topics).find_by(commit_topics: { topic_id: topic.id })
     base = create(:patchset_run, topic: topic, status: "done", mode: "trailer",
                                  through_message: topic.messages.order(:created_at).last, raw_result: { "story" => [ "s" ] })
@@ -266,7 +266,7 @@ RSpec.describe Lineage::Claims do
   end
 
   it "clears the update trigger for all patch mail an update saw, even mail with no patchset" do
-    topic = thread(Time.zone.parse("2020-01-01"), linked: true)
+    topic = thread(Time.zone.parse("2022-01-01"), linked: true)
     commit = Commit.joins(:commit_topics).find_by(commit_topics: { topic_id: topic.id })
     first = claim_built
     expect(first.mode).to eq("trailer")
@@ -276,8 +276,8 @@ RSpec.describe Lineage::Claims do
     expect(first.reload.status).to eq("done")
     expect(Lineage::Queue.phase_scope("update")).not_to include(topic)
 
-    v3 = patch_message(topic, Time.zone.parse("2020-01-05"))
-    create(:message, topic: topic, created_at: Time.zone.parse("2020-01-06"), is_patch_submission: true)
+    v3 = patch_message(topic, Time.zone.parse("2022-01-05"))
+    create(:message, topic: topic, created_at: Time.zone.parse("2022-01-06"), is_patch_submission: true)
     expect(Lineage::Queue.phase_scope("update")).to include(topic)
 
     run = claim_built

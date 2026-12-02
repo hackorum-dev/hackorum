@@ -13,13 +13,14 @@ RSpec.describe Lineage::Queue do
   it "orders phases and topics" do
     old = thread(first_at: Time.zone.parse("2010-01-01"))
     older = thread(first_at: Time.zone.parse("2005-01-01"))
+    before_cutoff = thread(first_at: Time.zone.parse("2020-06-01"))
     linked = thread(first_at: Time.zone.parse("2020-01-01"), linked: true)
-    recent = thread(first_at: Time.zone.parse("2020-01-01"))
-    single_recent = thread(first_at: Time.zone.parse("2021-01-01"), n: 1)
+    recent = thread(first_at: Time.zone.parse("2022-01-01"))
+    single_recent = thread(first_at: Time.zone.parse("2022-01-01"), n: 1)
     single_old = thread(first_at: Time.zone.parse("2008-01-01"), n: 1)
 
     expect(described_class.phase_scope("trailer").to_a).to eq([ linked ])
-    expect(described_class.phase_scope("full").to_a).to eq([ old, single_old, older ])
+    expect(described_class.phase_scope("full").to_a).to eq([ before_cutoff, old, single_old, older ])
     expect(described_class.phase_scope("lineage").to_a).to eq([ recent ])
     expect(described_class.phase_scope("lineage")).not_to include(single_recent)
     expect(described_class.next).to eq([ linked, "trailer" ])
@@ -28,27 +29,59 @@ RSpec.describe Lineage::Queue do
   end
 
   it "excludes merged topics, topics without patches and topics with a blocking run" do
-    thread(first_at: Time.zone.parse("2020-01-01"), merged: true)
-    create(:topic).tap { |t| create(:message, topic: t, created_at: Time.zone.parse("2020-01-01")) }
-    thread(first_at: Time.zone.parse("2020-01-01"), run: "done")
-    thread(first_at: Time.zone.parse("2020-01-01"), run: "failed")
-    thread(first_at: Time.zone.parse("2020-01-01"), run: "claimed")
-    queued = thread(first_at: Time.zone.parse("2020-01-01"), run: "queued")
+    thread(first_at: Time.zone.parse("2022-01-01"), merged: true)
+    create(:topic).tap { |t| create(:message, topic: t, created_at: Time.zone.parse("2022-01-01")) }
+    thread(first_at: Time.zone.parse("2022-01-01"), run: "done")
+    thread(first_at: Time.zone.parse("2022-01-01"), run: "failed")
+    thread(first_at: Time.zone.parse("2022-01-01"), run: "claimed")
+    queued = thread(first_at: Time.zone.parse("2022-01-01"), run: "queued")
 
     expect(described_class.phase_scope("lineage").to_a).to eq([ queued ])
     expect(described_class.next).to eq([ queued, "lineage" ])
   end
 
   it "sweeps stale claims so the topic re-queues" do
-    topic = thread(first_at: Time.zone.parse("2020-01-01"))
+    topic = thread(first_at: Time.zone.parse("2022-01-01"))
     create(:patchset_run, topic: topic, status: "claimed", claimed_at: 2.hours.ago)
     expect(described_class.next).to be_nil
     expect(described_class.sweep!).to eq(1)
     expect(described_class.next).to eq([ topic, "lineage" ])
   end
 
+  describe "rerun requests" do
+    def requested(first_at)
+      thread(first_at: first_at, run: "done").tap do |t|
+        PatchsetRun.where(topic: t).update_all(mode: "lineage", rerun_requested_at: Time.current)
+      end
+    end
+
+    it "puts a topic whose newest run asks for a rerun back into its phase" do
+      old = requested(Time.zone.parse("2018-01-01"))
+      recent = requested(Time.zone.parse("2022-01-01"))
+      thread(first_at: Time.zone.parse("2022-01-01"), run: "done")
+
+      expect(described_class.phase_scope("full").to_a).to eq([ old ])
+      expect(described_class.phase_scope("lineage").to_a).to eq([ recent ])
+    end
+
+    it "blocks the topic again once a newer run exists" do
+      topic = requested(Time.zone.parse("2022-01-01"))
+      create(:patchset_run, topic: topic, status: "claimed", mode: "lineage", claimed_at: Time.current, created_at: 1.minute.from_now)
+
+      expect(described_class.phase_scope("lineage").to_a).to eq([])
+    end
+
+    it "keeps it out of the update phase" do
+      topic = requested(Time.zone.parse("2022-01-01"))
+      create(:message, topic: topic, created_at: 1.day.from_now, is_patch_submission: true)
+
+      expect(described_class.phase_scope("update").to_a).to eq([])
+      expect(described_class.next).to eq([ topic, "lineage" ])
+    end
+  end
+
   it "counts per phase" do
-    thread(first_at: Time.zone.parse("2020-01-01"))
+    thread(first_at: Time.zone.parse("2022-01-01"))
     thread(first_at: Time.zone.parse("2010-01-01"), run: "done").then { |t| PatchsetRun.where(topic: t).update_all(mode: "full") }
     thread(first_at: Time.zone.parse("2019-01-01"), linked: true, run: "claimed").then { |t| PatchsetRun.where(topic: t).update_all(mode: "trailer", claimed_at: Time.current) }
 

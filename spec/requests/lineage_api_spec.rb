@@ -37,7 +37,7 @@ RSpec.describe "Lineage API", type: :request do
   end
 
   it "claims, serves the bundle, takes the result" do
-    topic = thread(Time.zone.parse("2020-01-01"))
+    topic = thread(Time.zone.parse("2022-01-01"))
 
     post api_lineage_claims_path, params: { worker: "box" }.to_json, headers: json_headers
     expect(response).to have_http_status(:created)
@@ -84,7 +84,7 @@ RSpec.describe "Lineage API", type: :request do
   end
 
   it "records a timeout from the form value and releases claims" do
-    thread(Time.zone.parse("2020-01-01"))
+    thread(Time.zone.parse("2022-01-01"))
     post api_lineage_claims_path, params: { worker: "box", phases: [ "lineage" ] }.to_json, headers: json_headers
     run = PatchsetRun.find(JSON.parse(response.body)["run_id"])
 
@@ -100,7 +100,7 @@ RSpec.describe "Lineage API", type: :request do
   end
 
   it "fails a run that exits 0 without uploading a result" do
-    thread(Time.zone.parse("2020-01-01"))
+    thread(Time.zone.parse("2022-01-01"))
     post api_lineage_claims_path, params: { worker: "box" }.to_json, headers: json_headers
     run = PatchsetRun.find(JSON.parse(response.body)["run_id"])
     post result_api_lineage_claim_path(run), headers: headers, params: { exit_code: 0 }
@@ -110,7 +110,7 @@ RSpec.describe "Lineage API", type: :request do
   end
 
   it "fails a run whose result is not a file" do
-    thread(Time.zone.parse("2020-01-01"))
+    thread(Time.zone.parse("2022-01-01"))
     post api_lineage_claims_path, params: { worker: "box" }.to_json, headers: json_headers
     run = PatchsetRun.find(JSON.parse(response.body)["run_id"])
     post result_api_lineage_claim_path(run), headers: headers, params: { exit_code: 0, result: "not a file" }
@@ -120,7 +120,7 @@ RSpec.describe "Lineage API", type: :request do
   end
 
   it "refuses the bundle of a failed build" do
-    thread(Time.zone.parse("2020-01-01"))
+    thread(Time.zone.parse("2022-01-01"))
     allow(Lineage::BundleWriter).to receive(:new).and_raise("kaput")
     post api_lineage_claims_path, params: { worker: "box" }.to_json, headers: json_headers
     run = PatchsetRun.find(JSON.parse(response.body)["run_id"])

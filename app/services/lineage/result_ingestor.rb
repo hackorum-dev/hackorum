@@ -44,7 +44,7 @@ module Lineage
                      error: @notes.join("\n").presence)
         judged = data["verdicts"] + extras
         if @link && judged.any?
-          previously_linked = update? ? [] : CommitTopic.llm.where(topic_id: @run.topic_id).pluck(:commit_id)
+          previously_linked = additive? ? [] : CommitTopic.llm.where(topic_id: @run.topic_id).pluck(:commit_id)
           link!(judged, known)
           rebuild_credits!(judged.map { |v| known[v["sha"]].id } | previously_linked)
           ids = judged.map { |v| known[v["sha"]].id }
@@ -78,6 +78,9 @@ module Lineage
     def message_ids = @message_ids ||= @run.topic.chronological_message_ids
     def topic_message_ids = @topic_message_ids ||= message_ids.to_set
     def update? = @mode == "update"
+    def lineage? = @mode == "lineage"
+    # judges only what it found, so links it did not judge stay
+    def additive? = update? || lineage?
     def discussion? = @mode == "discussion" || (update? && patchset_ids.empty?)
     def recheck_shas = @recheck_shas ||= candidates.select { |_, c| c["recheck"] }.keys.to_set
     def new_patchset_ids = @new_patchset_ids ||= @index["patchsets"].select { |p| p["new"] }.map { |p| p["message_id"] }.to_set
@@ -128,9 +131,7 @@ module Lineage
       raise Error, "top level must be an object with lineage, verdicts, story" unless data.is_a?(Hash) &&
         data["lineage"].is_a?(Array) && data["verdicts"].is_a?(Array) && story_shape?(data["story"])
       raise Error, "extra_commits must be an array" unless extras(data).is_a?(Array)
-      if @mode == "lineage" && (data["verdicts"].any? || extras(data).any?)
-        raise Error, "lineage mode allows no verdicts or extra_commits"
-      end
+      raise Error, "lineage mode allows no verdicts" if lineage? && data["verdicts"].any?
       raise Error, "update mode allows no extra_commits" if update? && extras(data).any?
 
       judged_ids = update? ? new_patchset_ids : patchset_ids
@@ -378,7 +379,7 @@ module Lineage
         end
       end
       ids = judged.map { |v| known[v["sha"]].id } + backports.values.flatten
-      stale = update? ? [] : CommitTopic.llm.where(topic_id: @run.topic_id).where.not(commit_id: ids).pluck(:commit_id)
+      stale = additive? ? [] : CommitTopic.llm.where(topic_id: @run.topic_id).where.not(commit_id: ids).pluck(:commit_id)
       CommitTopic.llm.where(topic_id: @run.topic_id, commit_id: stale).delete_all
       Topic.refresh_commit_aggregates!([ @run.topic_id ])
       TopicLinks.sync_commits!(ids | stale)

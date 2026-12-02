@@ -511,20 +511,28 @@ RSpec.describe Lineage::ResultIngestor do
     expect { ingest(data) }.to raise_error(described_class::Error, /story/)
   end
 
-  it "rejects verdicts and extra commits in lineage mode" do
-    found = create(:commit)
+  it "rejects verdicts in lineage mode" do
     expect { ingest(answer, mode: "lineage") }.to raise_error(described_class::Error, /lineage mode/)
     expect(run.reload.status).to eq("failed")
 
     run.update!(status: "running", error: nil)
-    data = answer.merge("verdicts" => [], "extra_commits" => [ extra(found.sha) ])
-    expect { ingest(data, mode: "lineage") }.to raise_error(described_class::Error, /lineage mode/)
-    expect(run.reload.status).to eq("failed")
-    expect(run.verdicts.count).to eq(0)
-
-    run.update!(status: "running", error: nil)
     ingest(answer.merge("verdicts" => [], "extra_commits" => []), mode: "lineage")
     expect(run.reload.status).to eq("done")
+  end
+
+  it "takes extra commits in lineage mode" do
+    found = create(:commit)
+    ingest(answer.merge("verdicts" => [], "extra_commits" => [ extra(found.sha) ]), mode: "lineage")
+    expect(run.reload.status).to eq("done")
+    expect(run.verdicts.sole).to have_attributes(commit_id: found.id, extra: true)
+    expect(CommitTopic.llm.where(topic_id: topic.id).pluck(:commit_id)).to eq([ found.id ])
+  end
+
+  it "keeps llm links a lineage run did not judge" do
+    found = create(:commit)
+    create(:commit_topic, commit: commit, topic: topic, source: "llm", confidence: 0.9)
+    ingest(answer.merge("verdicts" => [], "extra_commits" => [ extra(found.sha) ]), mode: "lineage")
+    expect(CommitTopic.llm.where(topic_id: topic.id).pluck(:commit_id)).to contain_exactly(commit.id, found.id)
   end
 
   it "keeps llm links and authors on a lineage-only ingest" do

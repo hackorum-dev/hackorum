@@ -146,18 +146,28 @@ discussion explains the why, the patches are the what.
 <!-- /trailer full lineage update -->
 
 <!-- lineage -->
-## Task 2: no commits
+## Task 2: commits
 
-This thread has no linked commit and is recent enough that a committed version
-would carry a Discussion trailer, so there is nothing to judge.
-`verdicts` and `extra_commits` must be `[]`. Do not search the checkout for commits.
+No commit links to this thread, so there are no candidates and `verdicts` is
+`[]`. Commits of this age nearly always carry a Discussion trailer, so most
+threads like this one were never committed: do not search the checkout on a
+hunch.
 
+Search the checkout when the thread says a patch from it landed: a committer
+writes that they pushed or committed it, someone reviews or reports a problem
+with it after it went in, or a message names the commit. That commit has no
+Discussion trailer, or its trailer names another thread. Find it and report it
+under Task 2b. A plan to push is not enough on its own: look, and report the
+commit only when you find it.
+
+Report the master commit of each change once. Verdicts:
 <!-- /lineage -->
 <!-- trailer full discussion update -->
 ## Task 2: commit verdicts
 
 One commit per change: judge the canonical commit, never report its backports
 separately. Verdicts:
+<!-- /trailer full discussion update -->
 
 - `as_is`: the commit is one of the patchsets (modulo rebase and whitespace)
 - `modified`: the commit is a patchset with committer edits
@@ -170,13 +180,18 @@ separately. Verdicts:
   candidate's `other_threads`; this thread only reported, discussed or
   tested it
 <!-- /trailer discussion update -->
+<!-- trailer full discussion update -->
 - `not_this_thread`: the commit does not come from any patchset here
 - `undecided`: you cannot tell with the material available
+<!-- /trailer full discussion update -->
 
 <!-- full -->
 `source_message_id` names the patchset it came from, null for `from_discussion`,
 `not_this_thread` and `undecided`.
 <!-- /full -->
+<!-- lineage -->
+`source_message_id` names the patchset it came from, null for `from_discussion`.
+<!-- /lineage -->
 <!-- trailer discussion update -->
 `source_message_id` names the patchset it came from, null for `from_discussion`,
 `other_thread`, `not_this_thread` and `undecided`.
@@ -238,12 +253,20 @@ that the thread was committed as some other commit you found in git, or saying
 you do not have enough confidence, are all correct answers when they are true.
 Do not invent a link to satisfy the list. If you find the real commit in git,
 report it under Task 2b.
+<!-- /full -->
+<!-- full lineage -->
 
 ## Task 2b: commits you found
 
+<!-- full -->
 Finding the real commit in the checkout is part of the job, not optional. When
 a patchset or this discussion was committed as a commit that is not in the
-candidate list, look it up in the git checkout (git log on the touched files
+candidate list, look it up
+<!-- /full -->
+<!-- lineage -->
+When the thread says a patch from it landed, look the commit up
+<!-- /lineage -->
+in the git checkout (git log on the touched files
 around the right dates, git patch-id, git show) and report it in
 `extra_commits` with the same fields as a verdict, `change_level` included.
 Report only the master commit of a change, not its stable branch cherry-picks.
@@ -251,8 +274,12 @@ Use `extra_commits` only for commits you verified in the checkout; it has no
 `not_this_thread` or `undecided`, so a commit you are not sure about goes to
 `story` instead. Never put a candidate sha or a backport sha in
 `extra_commits`. A found commit has no `reviewers` list, so its `reviews` is
-`[]` and the reviewers you find go to `suggested_reviews` (Task 3b).
+`[]`.
+<!-- full -->
+The reviewers you find for it go to `suggested_reviews` (Task 3b).
 <!-- /full -->
+<!-- /full lineage -->
+<!-- trailer full discussion update -->
 
 ## Task 3: review coverage
 
