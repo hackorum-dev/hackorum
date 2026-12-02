@@ -391,10 +391,10 @@ Do this after the first-time setup above (`task triage-image`, `task triage-refr
 
    ```
    for t in 254423 254424 254425 254426; do rake "triage:requeue[$t]"; done   # on the server: several threads, not one
-   mise exec -- ruby script/lineage_processor.rb --work triage --concurrency 2
+   mise exec -- ruby script/lineage_processor.rb --work triage --concurrency 2 --phase requeue
    ```
 
-   Do not use `--limit`: stop it with Ctrl-C once the refresh has happened. See the refresh in the login home: with codex `last_refresh` in `<root>/codex-home/auth.json`, with claude `expiresAt` (or the mtime) of `<root>/claude-home/.credentials.json`. Check that:
+   Requeue enough threads to outlast an access token, without `--limit`: with `--phase requeue` the processor ends on its own once they are done, so the jobs that crossed the refresh finish and upload. Ctrl-C parks the jobs running at that moment (the next claim of the same thread takes them over, `--drop-parked` removes them, and until then they block `triage-refresh`): use it only when the run has to end early. See the refresh in the login home: with codex `last_refresh` in `<root>/codex-home/auth.json`, with claude `expiresAt` (or the mtime) of `<root>/claude-home/.credentials.json`. Check that:
 
    - both jobs keep going after the refresh, and no job fails with `auth`;
    - the two jobs build and run their servers at the same time (their logs overlap) without a port, shared memory or build directory clash.
