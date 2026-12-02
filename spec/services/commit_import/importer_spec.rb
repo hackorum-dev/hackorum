@@ -219,7 +219,10 @@ RSpec.describe CommitImport::Importer do
       t2 = create(:topic)
       create(:message, topic: t1, message_id: "one@example.com")
       create(:message, topic: t2, message_id: "two@example.com")
-      first = fixture_repo.commit(subject: "x", body: "Discussion: https://postgr.es/m/one@example.com\n")
+      # fixed sha: an all-digit prefix is not taken for a hash
+      first = fixture_repo.commit(subject: "x", body: "Discussion: https://postgr.es/m/one@example.com\n",
+                                  files: { "src/backend/executor/execMain.c" => "a" })
+      expect(first[0, 12]).to match(/[a-f]/)
       fixture_repo.commit(subject: "y", body: "Fixes #{first[0, 12]}.\nDiscussion: https://postgr.es/m/two@example.com\n")
 
       importer.run!

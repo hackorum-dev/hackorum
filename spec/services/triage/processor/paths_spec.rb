@@ -80,6 +80,7 @@ RSpec.describe Triage::Processor::Paths do
       paths.create!
       parents = [ File.dirname(paths.job_dir), File.dirname(paths.ctl_dir) ]
       parents.each { |d| File.chmod(0555, d) }
+      skip "root can remove anything" if Process.uid.zero?
       expect { paths.remove! }.to raise_error(described_class::Error) { |e|
         expect(e.message).to include(paths.job_dir, paths.ctl_dir)
       }
