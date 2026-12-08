@@ -2,6 +2,9 @@ all:
   children:
     prod:
       hosts:
-        hackorum.dev:  # bulk_device, puma_workers, pg_ram_gb move here with the box at promotion
-          ansible_host: 203.0.113.20
+        hackorum.dev:
+          ansible_host: 213.239.196.125
           ansible_user: deploy
+          bulk_device: LABEL=bulk
+          puma_workers: 4
+          pg_ram_gb: 24
