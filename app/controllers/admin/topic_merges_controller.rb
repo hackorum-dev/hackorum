@@ -42,7 +42,7 @@ class Admin::TopicMergesController < Admin::BaseController
     result = service.call
 
     if result.success?
-      redirect_to topic_path(@target_topic), notice: "Topics merged successfully. #{@source_topic.message_count} messages moved."
+      redirect_to topic_path(@target_topic), notice: "Topics merged successfully. #{result.topic_merge.message_moves.count} messages moved."
     else
       redirect_to new_admin_topic_merge_path(@source_topic), alert: "Merge failed: #{result.error}"
     end

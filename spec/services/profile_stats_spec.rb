@@ -559,6 +559,22 @@ RSpec.describe ProfileStats do
       expect(stats.threads_without_reply).to eq(1)
     end
 
+    it "skips a thread merged into another one" do
+      kept = create(:topic, creator_alias: person_alias, created_at: Time.utc(2024, 1, 1))
+      create(:message, topic: kept, sender: person_alias, created_at: Time.utc(2024, 1, 1))
+      kept.recalculate_participants!
+      merged = create(:topic, creator_alias: person_alias, created_at: Time.utc(2024, 1, 2))
+      create_list(:message, 2, topic: merged, sender: person_alias, created_at: Time.utc(2024, 1, 2))
+      merged.recalculate_participants!
+      merged.update_columns(merged_into_topic_id: kept.id)
+
+      stats = described_class.new(person.id)
+
+      expect(stats.threads_started).to eq(1)
+      expect(stats.threads_joined).to eq(1)
+      expect(stats.most_messages_thread.id).to eq(kept.id)
+    end
+
     it "interpolates the median lifetime over an even number of threads" do
       # Skewed on purpose: median 2.5, mean 26.5. A fixture where median and mean
       # coincide (like the old [2, 8]) can't tell percentile_cont from avg.

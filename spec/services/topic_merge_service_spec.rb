@@ -209,6 +209,15 @@ RSpec.describe TopicMergeService do
       expect(target_topic.message_count).to be > 0
     end
 
+    it "leaves no participants or counts on the source" do
+      service.call
+
+      source_topic.reload
+      expect(source_topic.topic_participants).to be_empty
+      expect(source_topic.slice(:message_count, :participant_count, :last_message_id))
+        .to eq("message_count" => 0, "participant_count" => 0, "last_message_id" => nil)
+    end
+
     context "validation errors" do
       it "fails when merging topic into itself" do
         service = described_class.new(
@@ -236,6 +245,19 @@ RSpec.describe TopicMergeService do
         result = service.call
         expect(result.success?).to be false
         expect(result.error).to include("merged into another")
+      end
+
+      it "fails when a target loaded earlier got merged meanwhile" do
+        stale_target = Topic.find(target_topic.id)
+        described_class.new(source_topic: target_topic, target_topic: create(:topic, :with_messages),
+                            merged_by: admin_user).call
+
+        result = described_class.new(source_topic: source_topic, target_topic: stale_target,
+                                     merged_by: admin_user).call
+
+        expect(result.success?).to be false
+        expect(result.error).to include("merged into another")
+        expect(source_topic.reload.merged?).to be false
       end
 
       it "fails when user is not an admin" do
@@ -413,6 +435,19 @@ RSpec.describe TopicMergeService do
 
         expect([ run, lineage, verdict, pair ].map { |r| r.reload.topic_id }).to all(eq(target_topic.id))
         expect(PatchsetRun.current_for(target_topic.id)).to eq(run)
+      end
+
+      # their bundle saw one side only; a full run would drop the other side's llm links
+      it "drops claimed runs of both topics" do
+        done = create(:patchset_run, topic: source_topic)
+        claimed = [ source_topic, target_topic ].map do |t|
+          create(:patchset_run, topic: t, status: "claimed", claimed_at: Time.current, finished_at: nil)
+        end
+
+        service.call
+
+        expect(PatchsetRun.where(id: claimed.map(&:id))).to be_empty
+        expect(done.reload.topic_id).to eq(target_topic.id)
       end
 
       it "moves llm credits and rechecks, dropping an open recheck the target already has" do

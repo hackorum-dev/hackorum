@@ -79,6 +79,12 @@ class Topic < ApplicationRecord
     connection.execute(sql)
   end
 
+  # waits out a running merge of the thread, then keeps merges off until the
+  # transaction ends. Normal row updates still pass
+  def self.hold_off_merge!(id)
+    lock("FOR KEY SHARE").where(id: id).pick(:id)
+  end
+
   def self.refresh_hidden_by_default!(topic_ids)
     where(id: topic_ids)
       .where("topics.hidden_by_default <> #{HIDDEN_BY_DEFAULT_SQL}")

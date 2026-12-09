@@ -20,7 +20,7 @@ class ProfileStats
         ORDER BY EXTRACT(EPOCH FROM (COALESCE(topics.last_message_at, topics.created_at) - topics.created_at))
       ) FILTER (WHERE NOT topics.hidden_by_default) AS median_lifetime_seconds
     FROM topics
-    WHERE topics.creator_person_id IN (:ids)
+    WHERE topics.creator_person_id IN (:ids) AND topics.merged_into_topic_id IS NULL
   SQL
 
   DEFAULT_SOURCES = %w[parsed].freeze
@@ -178,7 +178,7 @@ class ProfileStats
   def started_topics
     return Topic.none if @person_ids.empty?
 
-    Topic.where(creator_person_id: @person_ids).shown_by_default
+    Topic.active.where(creator_person_id: @person_ids).shown_by_default
          .select(:id, :title, :created_at, :last_message_at, :participant_count, :message_count)
   end
 
@@ -188,7 +188,7 @@ class ProfileStats
         Hash.new(0)
       else
         Hash.new(0).merge(
-          TopicParticipant.joins(:topic).where(person_id: @person_ids)
+          TopicParticipant.joins(:topic).merge(Topic.active).where(person_id: @person_ids)
                           .group("topics.hidden_by_default").distinct.count(:topic_id)
         )
       end

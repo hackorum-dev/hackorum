@@ -85,6 +85,12 @@ RSpec.describe Stats::Period::Pulse do
     expect(nonzero(strip("active_people")[:others])).to eq("Sep 2025" => 2, "Oct 2025" => 1, "Dec 2025" => 1, "Mar 2026" => 1)
   end
 
+  it "leaves threads merged into another one out" do
+    merged = create(:topic, creator_alias: fx.people["alice"].default_alias, created_at: Time.zone.parse("2026-02-10 10:00"))
+    merged.update_columns(merged_into_topic_id: fx.topics[:t4].id)
+    expect(nonzero(strip("new_threads")[:committers])).to eq("Dec 2025" => 1, "Jun 2026" => 1)
+  end
+
   it "leaves commit notification threads out" do
     list = create(:mailing_list, identifier: "pgsql-committers", display_name: "committers", hidden_by_default: true)
     notice = create(:topic, title: "pgsql: Fix thing", creator_alias: fx.people["alice"].default_alias, created_at: Time.zone.parse("2026-02-10 10:00"))

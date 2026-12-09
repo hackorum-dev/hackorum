@@ -5,7 +5,7 @@ class NotesController < ApplicationController
   before_action :set_note, only: [ :update, :destroy ]
 
   def create
-    topic = Topic.find(note_params[:topic_id])
+    topic = Topic.find(note_params[:topic_id]).final_topic
     message = resolve_message(topic)
     note = NoteBuilder.new(author: current_user).create!(topic:, message:, body: note_params[:body])
 

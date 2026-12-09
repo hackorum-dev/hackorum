@@ -165,6 +165,16 @@ RSpec.describe "Admin::FeatureGroups", type: :request do
     expect(topic.reload.feature_group_topic).to have_attributes(feature_group_id: group.id, source: "human")
   end
 
+  it "puts a merged thread's membership on the thread it was merged into" do
+    target = create(:topic)
+    TopicMergeService.new(source_topic: topic, target_topic: target, merged_by: nil, automatic: true).call
+
+    post admin_feature_group_memberships_path, params: { topic_id: topic.id, feature_group_id: group.id }
+
+    expect(FeatureGroupTopic.where(topic_id: topic.id)).to be_empty
+    expect(target.reload.feature_group_topic).to have_attributes(feature_group_id: group.id, source: "human")
+  end
+
   it "deletes membership as human no-group" do
     create(:feature_group_topic, feature_group: group, topic: topic)
     delete admin_feature_group_membership_path(topic.id)

@@ -52,7 +52,7 @@ class Admin::FeatureGroupMembershipsController < Admin::BaseController
   end
 
   def set_topic
-    @topic = Topic.find_by(id: params[:topic_id].to_s.strip)
+    @topic = Topic.find_by(id: params[:topic_id].to_s.strip)&.final_topic
     redirect_back_or_to admin_feature_groups_path, alert: "Thread not found" unless @topic
   end
 end

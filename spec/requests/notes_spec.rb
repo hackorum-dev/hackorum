@@ -25,6 +25,28 @@ RSpec.describe "Notes", type: :request do
     sign_in(email: "other@example.com")
   end
 
+  describe "POST /notes on a page opened before a merge" do
+    let(:target) { create(:topic) }
+    let!(:message) { create(:message, topic: topic) }
+
+    before do
+      TopicMergeService.new(source_topic: topic, target_topic: target, merged_by: nil, automatic: true).call
+    end
+
+    it "puts a thread note on the merged-into thread" do
+      post notes_path, params: { note: { topic_id: topic.id, body: "thread note" } }
+
+      expect(Note.find_by!(body: "thread note").topic_id).to eq(target.id)
+      expect(response).to redirect_to(%r{\A#{Regexp.escape(topic_url(target))}})
+    end
+
+    it "finds a message that moved with the merge" do
+      post notes_path, params: { note: { topic_id: topic.id, message_id: message.id, body: "message note" } }
+
+      expect(Note.find_by!(body: "message note")).to have_attributes(topic_id: target.id, message_id: message.id)
+    end
+  end
+
   describe "PATCH /notes/:id" do
     it "prevents non-authors from updating notes" do
       patch note_path(note), params: { note: { body: "Changed note" } }

@@ -30,6 +30,8 @@ class CiController < ApplicationController
 
   def topic
     @topic = Topic.find(params[:id])
+    return redirect_to ci_topic_path(@topic.final_topic), status: :moved_permanently if @topic.merged?
+
     @repo_state = PatchCiRepoState.current
     @history = PatchCi::TopicHistory.new(topic: @topic, repo_state: @repo_state)
   end

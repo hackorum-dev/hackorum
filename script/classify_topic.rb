@@ -23,6 +23,10 @@ options[:topics].each do |id|
     puts "#{id} not found"
     next
   end
+  if topic.merged?
+    topic = topic.final_topic
+    puts "#{id} merged into #{topic.id}, classifying that"
+  end
   out = Classify::LocalRun.call(topic: topic, model: options[:model], effort: options[:effort],
                                 timeout: options[:timeout], ingest: options[:ingest], **extra)
   u = out[:usage]

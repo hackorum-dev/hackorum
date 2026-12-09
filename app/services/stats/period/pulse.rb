@@ -113,7 +113,7 @@ module Stats
       end
 
       def new_threads
-        rows = windowed(Topic.all, :created_at, :id).flat_map do |rel|
+        rows = windowed(Topic.active, :created_at, :id).flat_map do |rel|
           rel.group(trunc_sql("topics.created_at"), :creator_person_id)
              .pluck(trunc_sql("topics.created_at"), :creator_person_id, Arel.sql("COUNT(*)"))
         end

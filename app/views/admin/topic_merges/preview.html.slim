@@ -88,7 +88,7 @@
           .stat-value = @preview[:result][:notes_to_move]
           .stat-label Notes to Move
 
-  = form_tag admin_topic_merge_path(@source_topic), method: :post, class: "merge-form", data: { turbo: false } do
+  = form_tag admin_topic_merge_path(@source_topic), method: :post, class: "merge-form", data: { turbo_confirm: "Are you sure you want to merge these topics? This action cannot be undone." } do
     = hidden_field_tag :target_topic_id, @target_topic.id
 
     .form-group
@@ -97,6 +97,6 @@
 
     .merge-actions
       = link_to "Back", new_admin_topic_merge_path(@source_topic), class: "button button-secondary"
-      button.button.button-danger type="submit" data-confirm="Are you sure you want to merge these topics? This action cannot be undone."
+      button.button.button-danger type="submit"
         i.fas.fa-compress-arrows-alt
         |  Confirm Merge

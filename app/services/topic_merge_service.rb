@@ -15,9 +15,10 @@ class TopicMergeService
   end
 
   def call
-    validate!
-
     ActiveRecord::Base.transaction do
+      lock_topics!
+      validate!
+      drop_claimed_lineage_runs!
       topic_merge = create_audit_record!
       record_message_moves!(topic_merge)
       move_messages!
@@ -58,6 +59,12 @@ class TopicMergeService
   private
 
   attr_reader :source_topic, :target_topic, :merged_by, :merge_reason
+
+  # a concurrent merge of either topic waits here and then sees the result.
+  # Id order, so A->B and B->A do not deadlock
+  def lock_topics!
+    [ source_topic, target_topic ].compact.uniq(&:id).sort_by(&:id).each(&:lock!)
+  end
 
   def validate!
     raise Error, "Source topic not found" unless source_topic
@@ -205,6 +212,13 @@ class TopicMergeService
                .update_all(superseded_by_id: row.id)
   end
 
+  # a claimed run's bundle saw one side only, and a full run replaces the
+  # thread's llm links with its own set. Its result upload gets a 404; the
+  # queue picks the merged thread again
+  def drop_claimed_lineage_runs!
+    PatchsetRun.where(topic_id: [ source_topic.id, target_topic.id ], status: %w[claimed running]).destroy_all
+  end
+
   # the lineage queue sees the moved patch mail as new and reruns the thread
   def move_lineage!
     [ PatchsetRun, PatchsetLineage, CommitVerdict, PatchsetPair ].each do |model|
@@ -239,6 +253,7 @@ class TopicMergeService
   def recalculate_target_stats!
     target_topic.update_column(:has_attachments, true) if source_topic.has_attachments? && !target_topic.has_attachments?
     target_topic.recalculate_participants!
+    source_topic.recalculate_participants!
   end
 
   def topic_summary(topic)

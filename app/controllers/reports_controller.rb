@@ -134,7 +134,7 @@ class ReportsController < ApplicationController
   def compute_live_stats
     messages_total = period_messages.count
     participants_active = period_messages.distinct.count(:sender_person_id)
-    topics_new = Topic.shown_by_default.where(created_at: @period_range).count
+    topics_new = Topic.active.shown_by_default.where(created_at: @period_range).count
 
     period_person_ids = period_messages.distinct.pluck(:sender_person_id)
     if period_person_ids.empty?

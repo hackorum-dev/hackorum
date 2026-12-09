@@ -117,7 +117,7 @@ module Stats
       # started in the period, not a commit notification, not landed in the
       # previous major before its GA (release only)
       def cycle_topics
-        topics = Topic.where(created_at: window).where.not(id: @scopes.notice_topics.select(:id))
+        topics = Topic.active.where(created_at: window).where.not(id: @scopes.notice_topics.select(:id))
         previous = @period.previous_landed_topics
         previous ? topics.where.not(id: previous) : topics
       end

@@ -46,6 +46,7 @@ module Lineage
     def self.result!(run, fields, result_path: nil)
       gone = false
       PatchsetRun.transaction do
+        Topic.hold_off_merge!(run.topic_id)
         run.lock!
         claimed!(run)
         fields = fields.to_h.symbolize_keys

@@ -59,6 +59,7 @@ module Classify
     def self.result!(run, fields, result_path: nil)
       merged = false
       ClassificationRun.transaction do
+        Topic.hold_off_merge!(run.topic_id)
         run.lock!
         claimed!(run)
         if run.topic.merged_into_topic_id

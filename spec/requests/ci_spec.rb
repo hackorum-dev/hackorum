@@ -800,6 +800,17 @@ RSpec.describe "CI dashboard", type: :request do
       [ topic, message, row ]
     end
 
+    it "redirects a merged topic to the thread it was merged into" do
+      topic, = two_patchsets
+      source = create(:topic)
+      TopicMergeService.new(source_topic: source, target_topic: topic, merged_by: nil, automatic: true).call
+
+      get ci_topic_path(source)
+
+      expect(response).to redirect_to(ci_topic_path(topic))
+      expect(response).to have_http_status(:moved_permanently)
+    end
+
     it "renders for guests" do
       topic, = two_patchsets
 

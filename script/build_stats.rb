@@ -262,6 +262,7 @@ class StatsAggregator
       FROM topics
       WHERE created_at BETWEEN '#{start_stamp}' AND '#{end_stamp}'
         AND NOT hidden_by_default
+        AND merged_into_topic_id IS NULL
     SQL
     @conn.execute("CREATE INDEX tmp_interval_topics_id_idx ON tmp_interval_topics (id)")
     @conn.execute("CREATE INDEX tmp_interval_topics_interval_start_idx ON tmp_interval_topics (interval_start)")

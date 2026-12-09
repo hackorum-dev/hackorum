@@ -91,6 +91,23 @@ RSpec.describe EmailIngestor do
       end
     end
 
+    context "a merge between threading and insert" do
+      it "puts the reply in the merged-into thread" do
+        sender_alias = create(:alias, email: "sender@example.com", user: user1)
+        allow_any_instance_of(described_class).to receive(:build_from_aliases).and_return([ sender_alias ])
+        source = create(:topic)
+        target = create(:topic)
+        parent = create(:message, topic: source, message_id: "parent@example.com")
+        stale_parent = Message.includes(:topic).find(parent.id)
+        TopicMergeService.new(source_topic: source, target_topic: target, merged_by: nil, automatic: true).call
+        allow_any_instance_of(described_class).to receive(:resolve_threading).and_return([ stale_parent, "" ])
+
+        ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
+
+        expect(Message.find_by!(message_id: "test123@example.com").topic_id).to eq(target.id)
+      end
+    end
+
     context "auto-starring" do
       it "creates star for registered sender" do
         sender_alias = create(:alias, email: "sender@example.com", user: user1)

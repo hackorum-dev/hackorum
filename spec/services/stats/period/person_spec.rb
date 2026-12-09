@@ -46,6 +46,12 @@ RSpec.describe Stats::Period::Person do
       expect(data[:discussion][:threads_started]).to include(value: 2, landed: 2)
     end
 
+    it "does not count a thread merged into another one as started" do
+      merged = create(:topic, creator_alias: fx.people["alice"].default_alias, created_at: Time.zone.parse("2026-02-10 10:00"))
+      merged.update_columns(merged_into_topic_id: fx.topics[:t4].id)
+      expect(data[:discussion][:threads_started]).to include(value: 2)
+    end
+
     it "does not count commit notification threads as started" do
       list = create(:mailing_list, identifier: "pgsql-committers", display_name: "committers", hidden_by_default: true)
       notice = create(:topic, title: "pgsql: Fix thing", creator_alias: fx.people["alice"].default_alias, created_at: Time.zone.parse("2026-02-10 10:00"))

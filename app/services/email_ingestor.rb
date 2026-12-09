@@ -65,6 +65,8 @@ class EmailIngestor
       # savepoint: callers may hold an outer transaction, which a failed
       # insert would otherwise abort before the rescue can look up the winner
       msg = Message.transaction(requires_new: true) do
+        # the parent's thread may have been merged since it was read
+        topic = topic.reload(lock: "FOR KEY SHARE").final_topic if reply_to_msg
         Message.create!(
         topic: topic,
         sender: from[0],
