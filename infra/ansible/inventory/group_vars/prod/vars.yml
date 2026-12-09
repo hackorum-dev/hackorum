@@ -16,6 +16,6 @@ dumps_host: dumps.hackorum.dev
 orchestrator_enabled: true
 dkim_selector: prod
 restore_enabled: false
-orchestrator_hold: true   # cutover: false on the night
-backup_enabled: false   # cutover: true on the night
+orchestrator_hold: false
+backup_enabled: true
 umami_host: umami.hackorum.dev
