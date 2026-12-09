@@ -16,6 +16,7 @@ module Triage
       wanted = agent_links(run, result, test_topic_id) + fix_links(run) + signature_links(run)
       stored = wanted.map do |other_id, evidence, source, details|
         link = TriageLink.upsert_pair!(run.topic_id, other_id, evidence:, source:, run:, details:)
+        log_change(run.topic_id, other_id, link) if link&.saved_changes?
         [ other_id, link&.id ]
       end.select(&:last)
       mechanical = wanted.select { |_, evidence| MECHANICAL.include?(evidence) }.map(&:first)
@@ -25,6 +26,12 @@ module Triage
         rows[id].tap { |link| link.mechanical = mechanical.include?(other_id) }
       end
     end
+
+    def log_change(topic_id, other_id, link)
+      Bugs::Log.record!(topic_id: topic_id, kind: "llm_link", diff: { "other_topic_id" => other_id, "evidence" => link.evidence })
+      Bugs::Log.record!(topic_id: other_id, kind: "llm_link", diff: { "other_topic_id" => topic_id, "evidence" => link.evidence })
+    end
+    private_class_method :log_change
 
     def mechanical_to_held?(links)
       mech = links.select(&:mechanical)

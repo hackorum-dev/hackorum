@@ -2,13 +2,6 @@
 
 .settings-page
   h1 Triage holds
-  p
-    = link_to pluralize(@dry_count, "unreleased dry run"), admin_triage_runs_path(held: "dry")
-    - if @dry_count.positive?
-      | . Release them all with
-      = " "
-      code = "bin/rails triage:release_dry ADMIN=#{current_user.username}"
-
   - if @holds.empty?
     p No active holds.
   - else

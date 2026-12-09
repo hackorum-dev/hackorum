@@ -33,6 +33,8 @@ class Admin::FeatureGroupMembershipsController < Admin::BaseController
     membership = FeatureGroupTopic.find_by(topic_id: @topic.id)
     if membership
       membership.destroy!
+      Bugs::Log.record!(topic_id: @topic.id, kind: "group_release", user: current_user,
+                        diff: { "feature_group_id" => [ membership.feature_group_id, nil ] })
       FeatureGroups::Versions.refresh_isolated!([ membership.feature_group_id ].compact)
     end
     back_with(notice: "Thread released to the bot")
@@ -41,10 +43,7 @@ class Admin::FeatureGroupMembershipsController < Admin::BaseController
   private
 
   def write(group)
-    membership = FeatureGroupTopic.find_or_initialize_by(topic_id: @topic.id)
-    old_id = membership.feature_group_id
-    membership.update!(feature_group: group, source: "human")
-    FeatureGroups::Versions.refresh_isolated!([ old_id, group&.id ].compact)
+    Bugs::Review.new(topic: @topic, user: current_user).set_group!(group, lock_version: nil)
   end
 
   def back_with(flash_opts)

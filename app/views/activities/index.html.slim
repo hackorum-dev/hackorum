@@ -40,6 +40,11 @@
               .activity-snippet
                 strong> = subject.subject
                 = truncate(subject.body, length: 140)
+          - elsif subject.is_a?(BugEdit) && bug_visibility.visible?(subject.topic_id)
+            .activity-body
+              .activity-title
+                = link_to subject.topic.title, read_activity_path(activity)
+              .activity-snippet = bug_edit_line(subject)
           - else
             .activity-body
               span.activity-missing Content not available anymore.

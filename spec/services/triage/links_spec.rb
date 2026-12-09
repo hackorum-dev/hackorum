@@ -204,4 +204,28 @@ RSpec.describe Triage::Links do
       expect(described_class.mechanical_to_held?(links)).to be(false)
     end
   end
+
+  describe "bug log" do
+    it "writes one llm_link row on a reviewed thread without endorsing or notifying" do
+      other = triaged(fix: "a" * 40)
+      state = create(:bug_state, topic: other.topic, human: true, endorsement_count: 1)
+      alice = create(:user)
+      create(:bug_edit, topic: other.topic, user: alice, kind: "agree")
+      run = triaged(fix: "a" * 40)
+      expect { described_class.sync!(run) }.not_to change(Activity, :count)
+      rows = BugEdit.where(topic_id: other.topic_id, kind: "llm_link")
+      expect(rows.sole.diff).to eq({ "other_topic_id" => run.topic_id, "evidence" => "same_fix" })
+      expect(rows.sole.user_id).to be_nil
+      expect(state.reload.endorsement_count).to eq(1)
+      expect(BugEdit.where(topic_id: run.topic_id)).to be_empty
+    end
+
+    it "logs nothing when the links did not change" do
+      other = triaged(fix: "a" * 40)
+      create(:bug_state, topic: other.topic)
+      run = triaged(fix: "a" * 40)
+      described_class.sync!(run)
+      expect { described_class.sync!(run) }.not_to change(BugEdit, :count)
+    end
+  end
 end

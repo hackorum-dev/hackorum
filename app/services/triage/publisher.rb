@@ -1,11 +1,13 @@
 module Triage
   class Publisher
-    def self.call(run)
-      new(run).call
+    def self.call(run, tags: nil, text: nil)
+      new(run, tags:, text:).call
     end
 
-    def initialize(run)
+    def initialize(run, tags: nil, text: nil)
       @run = run
+      @tags = tags
+      @text = text
     end
 
     def call
@@ -19,11 +21,11 @@ module Triage
     private
 
     def write_note
-      Triage::BotNote.new(@run.topic).write!(tags: Triage::Ingestor.tags_for(@run), text: note_text)
+      Triage::BotNote.new(@run.topic).write!(tags: @tags || Triage::Ingestor.tags_for(@run), text: note_text)
     end
 
     def note_text
-      text = @run.result["summary"].to_s
+      text = @text.presence || @run.result["summary"].to_s
       return text unless @run.verdict == "multi_report"
 
       ([ text ] + @run.result["findings"].map { |f| "- #{f}" }).join("\n")

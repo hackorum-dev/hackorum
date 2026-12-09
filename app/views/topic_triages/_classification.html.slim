@@ -1,0 +1,83 @@
+- frame = TopicTriagesController::FRAME
+- values = state ? state.slice(*Bugs::Seed::FIELDS).to_h : Bugs::Values.from_run(run)
+- can_review = state && user_signed_in?
+section.triage-classif
+  dl.triage-values
+    div
+      dt Verdict
+      dd = triage_words(values["verdict"]).presence || "none"
+    div
+      dt Impact
+      dd = values["impact"].presence || "none"
+    div
+      dt Effect
+      dd = triage_words(values["effect"]).presence || "none"
+    div
+      dt Branches
+      dd = Array(values["affected_versions"]).join(", ").presence || "none"
+    - if state
+      div
+        dt Feature group
+        dd = group&.name || "none"
+    - if also.any?
+      div.triage-also
+        dt Also
+        dd = also.join(" - ")
+
+  - if state
+    .bug-review-status
+      strong = bug_review_status(state, endorsers)
+      - if can_review && !state.human
+        span.triage-muted Agree if all of it is right, or edit what is wrong.
+
+  - if can_review
+    - lv = state.lock_version
+    - draft = local_assigns[:draft]
+    - f = { "verdict" => state.verdict, "impact" => state.impact, "effect" => state.effect, "affected_versions" => state.affected_versions.to_a,
+            "summary" => state.summary, "impact_note" => state.impact_note, "feature_group_name" => group&.name, "feature_group" => group&.id }.merge(draft.to_h)
+    .triage-classif-actions
+      - if bug_user_agrees?(state, current_user)
+        span.bug-agreed.button.button-secondary.button-small aria-disabled="true" You agreed
+      - else
+        = button_to "Agree", agree_topic_bug_review_path(topic), method: :post, params: { lock_version: lv }, class: "button button-primary button-small", form: { class: "triage-inline-form triage-agree", data: { turbo_frame: frame } }
+      details.triage-edit open=draft.present?
+        summary.button.button-secondary.button-small
+          span.triage-when-closed Edit
+          span.triage-when-open Cancel
+        = form_with url: topic_bug_review_path(topic), method: :patch, class: "bug-form", data: { turbo_frame: frame } do
+          = hidden_field_tag :lock_version, lv, id: nil
+          .bug-form-grid
+            .bug-field
+              = label_tag "bug_verdict", "Verdict"
+              = select_tag "bug[verdict]", options_for_select(BugState::VERDICTS.map { |v| [ triage_words(v), v ] }, f["verdict"]), id: "bug_verdict"
+            .bug-field
+              = label_tag "bug_impact", "Impact"
+              = select_tag "bug[impact]", options_for_select(BugState::IMPACTS, f["impact"]), include_blank: true, id: "bug_impact"
+            .bug-field
+              = label_tag "bug_effect", "Effect"
+              = select_tag "bug[effect]", options_for_select(BugState::EFFECTS.map { |v| [ triage_words(v), v ] }, f["effect"]), include_blank: true, id: "bug_effect"
+            .bug-field
+              = label_tag "feature_group_name", "Feature group"
+              div.autocomplete data-controller="autocomplete" data-autocomplete-url-value=groups_bugs_path data-autocomplete-min-value="0"
+                = text_field_tag :feature_group_name, f["feature_group_name"], id: "feature_group_name", placeholder: "No group", data: { autocomplete_target: "input" }
+                = hidden_field_tag :feature_group, f["feature_group"], id: nil, data: { autocomplete_target: "value" }
+                ul.autocomplete-list data-autocomplete-target="list"
+          fieldset.bug-versions
+            legend Affected branches
+            - (Bugs::Values.version_options | state.affected_versions.to_a).each do |v|
+              label.bug-chip
+                = check_box_tag "bug[affected_versions][]", v, f["affected_versions"].include?(v), id: "bug_version_#{v}"
+                span = v
+          .bug-field
+            = label_tag "bug_summary", "Summary"
+            = text_area_tag "bug[summary]", f["summary"], rows: [ [ f["summary"].to_s.length / 70 + 1, 3 ].max, 12 ].min, id: "bug_summary", maxlength: Bugs::Values::TEXT_LIMIT
+          .bug-field
+            = label_tag "bug_impact_note", "Why this impact"
+            = text_area_tag "bug[impact_note]", f["impact_note"], rows: [ [ f["impact_note"].to_s.length / 70 + 1, 3 ].max, 12 ].min, id: "bug_impact_note", maxlength: Bugs::Values::TEXT_LIMIT
+          = button_tag "Save", type: "submit", class: "button button-primary button-small"
+
+  - if state && llm_values
+    .bug-llm-differs
+      p = "The LLM re-run disagrees: verdict #{triage_words(llm_values['verdict'])}, impact #{triage_words(llm_values['impact']).presence || 'none'}, effect #{triage_words(llm_values['effect']).presence || 'none'}, branches #{llm_values['affected_versions'].join(', ').presence || 'none'}"
+      - if can_review
+        = button_to "Take LLM values", take_llm_topic_bug_review_path(topic), method: :post, params: { lock_version: state.lock_version }, class: "button button-secondary button-small", form: { class: "triage-inline-form", data: { turbo_frame: frame } }

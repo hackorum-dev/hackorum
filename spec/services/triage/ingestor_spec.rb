@@ -28,6 +28,11 @@ RSpec.describe Triage::Ingestor do
                   "fix" => { "status" => "found", "commits" => [ { "sha" => sha, "version" => "master" } ], "evidence" => "e" }, **over)
   end
 
+  it "seeds a bug state from the run" do
+    ingest
+    expect(BugState.find_by(topic_id: topic.id)).to have_attributes(verdict: "confirmed_bug", impact: "high", triage_run_id: run.id)
+  end
+
   it "stores the run, the files, the checks and the commits" do
     sha = "a" * 40
     commit = create(:commit, sha:)
@@ -435,14 +440,8 @@ RSpec.describe Triage::Ingestor do
       create(:triage_run, topic:, status: "claimed")
     end
 
-    it "holds a run as dry while publishing is off" do
-      ingest
-      expect(run.reload).to have_attributes(status: "done", held: "dry", released_at: nil)
-      expect(Triage::BotNote.new(topic).note).to be_nil
-    end
-
-    it "writes the note when publishing is on" do
-      with_env("TRIAGE_PUBLISH" => "1") { ingest(triage_result("summary" => "It crashes.")) }
+    it "writes the note" do
+      ingest(triage_result("summary" => "It crashes."))
       expect(run.reload.held).to be_nil
       expect(Triage::BotNote.new(topic).note.body).to eq("@global #reproduced #confirmed-bug #impact-high #has-test\nIt crashes.")
     end
@@ -453,20 +452,18 @@ RSpec.describe Triage::Ingestor do
       points = { "version" => "17", "flavor" => "debug", "commit" => sha, "parent" => "c" * 40, "commit_outcome" => "pass",
                  "parent_outcome" => "fail", "signature" => { "checks" => [ "x" ] }, "proven" => true }
       files = triage_files(@dir, extra: { "points.json" => JSON.dump(points) })
-      with_env("TRIAGE_PUBLISH" => "1") do
-        ingest(triage_result("security" => security, "fix" => { "status" => "found", "commits" => [ { "sha" => sha, "version" => "master" } ], "evidence" => "e" }), files)
-        expect(run.reload.held).to eq("security")
-        expect(run.commits.sole.found_by).to eq("bisect")
-        expect(CommitTopic.count).to eq(0)
-        expect(Triage::BotNote.new(topic).note).to be_nil
+      ingest(triage_result("security" => security, "fix" => { "status" => "found", "commits" => [ { "sha" => sha, "version" => "master" } ], "evidence" => "e" }), files)
+      expect(run.reload.held).to eq("security")
+      expect(run.commits.sole.found_by).to eq("bisect")
+      expect(CommitTopic.count).to eq(0)
+      expect(Triage::BotNote.new(topic).note).to be_nil
 
-        @run2 = next_run
-        path = File.join(@dir, "result2.json")
-        File.write(path, JSON.dump(triage_result))
-        described_class.new(@run2).call(path, files: triage_files(@dir))
-        expect(@run2.reload.held).to eq("security")
-        expect(Triage::BotNote.new(topic).note).to be_nil
-      end
+      @run2 = next_run
+      path = File.join(@dir, "result2.json")
+      File.write(path, JSON.dump(triage_result))
+      described_class.new(@run2).call(path, files: triage_files(@dir))
+      expect(@run2.reload.held).to eq("security")
+      expect(Triage::BotNote.new(topic).note).to be_nil
     end
 
     it "links a bisect-confirmed fix when it publishes" do
@@ -475,19 +472,17 @@ RSpec.describe Triage::Ingestor do
       points = { "version" => "17", "flavor" => "debug", "commit" => sha, "parent" => "c" * 40, "commit_outcome" => "pass",
                  "parent_outcome" => "fail", "signature" => { "checks" => [ "x" ] }, "proven" => true }
       files = triage_files(@dir, extra: { "points.json" => JSON.dump(points) })
-      with_env("TRIAGE_PUBLISH" => "1") do
-        ingest(triage_result("fix" => { "status" => "found", "commits" => [ { "sha" => sha, "version" => "master" } ], "evidence" => "e" }), files)
-      end
+      ingest(triage_result("fix" => { "status" => "found", "commits" => [ { "sha" => sha, "version" => "master" } ], "evidence" => "e" }), files)
       expect(CommitTopic.pluck(:commit_id, :topic_id, :source)).to eq([ [ commit.id, topic.id, "triage" ] ])
     end
 
     it "leaves an older public note as it is when a later run is held" do
-      with_env("TRIAGE_PUBLISH" => "1") { ingest(triage_result("summary" => "first")) }
+      ingest(triage_result("summary" => "first"))
       body = Triage::BotNote.new(topic).note.body
       later = next_run
       path = File.join(@dir, "result2.json")
       File.write(path, JSON.dump(triage_result("summary" => "second", "security" => security)))
-      with_env("TRIAGE_PUBLISH" => "1") { described_class.new(later).call(path, files: triage_files(@dir)) }
+      described_class.new(later).call(path, files: triage_files(@dir))
       expect(later.reload.held).to eq("security")
       expect(Triage::BotNote.new(topic).note.body).to eq(body)
     end
@@ -502,7 +497,7 @@ RSpec.describe Triage::Ingestor do
       held = create(:triage_run, result: triage_result)
       create(:triage_check, triage_run: held, topic: held.topic, signature: { "checks" => [], "crash" => "assert: x", "diff_sha" => nil, "excerpt" => "" })
       create(:triage_hold, topic: held.topic)
-      with_env("TRIAGE_PUBLISH" => "1") { ingest(triage_result, triage_files(@dir, matrix: assert_matrix("assert: x"))) }
+      ingest(triage_result, triage_files(@dir, matrix: assert_matrix("assert: x")))
       expect(run.reload.held).to eq("security")
       expect(TriageHold.active.where(topic_id: topic.id).count).to eq(1)
       expect(TriageLink.sole).to have_attributes(evidence: "same_signature", source: "server")
@@ -515,7 +510,7 @@ RSpec.describe Triage::Ingestor do
       create(:triage_check, triage_run: first, topic: held_topic, signature: { "checks" => [], "crash" => "assert: x", "diff_sha" => nil, "excerpt" => "" })
       create(:triage_hold, topic: held_topic, triage_run_id: first.id)
       create(:triage_run, topic: held_topic, held: "security", created_at: 1.day.ago, result: triage_result)
-      with_env("TRIAGE_PUBLISH" => "1") { ingest(triage_result, triage_files(@dir, matrix: assert_matrix("assert: x"))) }
+      ingest(triage_result, triage_files(@dir, matrix: assert_matrix("assert: x")))
       expect(run.reload.held).to eq("security")
       expect(TriageLink.count).to eq(0)
       expect(TriageHold.active.where(topic_id: topic.id).count).to eq(1)
@@ -530,7 +525,7 @@ RSpec.describe Triage::Ingestor do
       create(:triage_hold, topic: held_topic, triage_run_id: first.id)
       create(:triage_run, topic: held_topic, held: "security", created_at: 1.day.ago, result: triage_result)
       files = triage_files(@dir, extra: { "points.json" => JSON.dump(points(commit.sha[0, 12])) })
-      with_env("TRIAGE_PUBLISH" => "1") { ingest(fixed_by(commit.sha[0, 12]), files) }
+      ingest(fixed_by(commit.sha[0, 12]), files)
       expect(run.reload.held).to eq("security")
       expect(TriageHold.active.where(topic_id: topic.id).count).to eq(1)
       expect(Triage::BotNote.new(topic).note).to be_nil
@@ -542,7 +537,7 @@ RSpec.describe Triage::Ingestor do
       create(:triage_check, triage_run: held, topic: held.topic, signature: { "checks" => [], "crash" => "assert: x", "diff_sha" => nil, "excerpt" => "" })
       create(:triage_hold, topic: held.topic)
       TriageLink.upsert_pair!(topic.id, held.topic_id, evidence: "same_test", source: "agent")
-      with_env("TRIAGE_PUBLISH" => "1") { ingest(triage_result, triage_files(@dir, matrix: assert_matrix("assert: x"))) }
+      ingest(triage_result, triage_files(@dir, matrix: assert_matrix("assert: x")))
       expect(run.reload.held).to eq("security")
       expect(TriageLink.sole.evidence).to eq("same_test")
       expect(Triage::BotNote.new(topic).note).to be_nil
@@ -553,7 +548,7 @@ RSpec.describe Triage::Ingestor do
       create(:triage_check, triage_run: held, topic: held.topic, signature: { "checks" => [], "crash" => "assert: x", "diff_sha" => nil, "excerpt" => "" })
       create(:triage_hold, topic: held.topic)
       Triage::Dismissals.dismiss_link!(topic.id, held.topic_id, by: create(:user, admin: true))
-      with_env("TRIAGE_PUBLISH" => "1") { ingest(triage_result, triage_files(@dir, matrix: assert_matrix("assert: x"))) }
+      ingest(triage_result, triage_files(@dir, matrix: assert_matrix("assert: x")))
       expect(run.reload.held).to eq("security")
       expect(TriageLink.count).to eq(0)
       expect(TriageHold.active.where(topic_id: topic.id).count).to eq(1)
@@ -564,7 +559,7 @@ RSpec.describe Triage::Ingestor do
       held = create(:triage_run, result: triage_result)
       create(:triage_check, triage_run: held, topic: held.topic, signature: { "checks" => [], "crash" => "signal: 11", "diff_sha" => nil, "excerpt" => "" })
       create(:triage_hold, topic: held.topic)
-      with_env("TRIAGE_PUBLISH" => "1") { ingest(triage_result, triage_files(@dir, matrix: assert_matrix("signal: 11"))) }
+      ingest(triage_result, triage_files(@dir, matrix: assert_matrix("signal: 11")))
       expect(run.reload.held).to be_nil
       expect(TriageLink.count).to eq(0)
     end

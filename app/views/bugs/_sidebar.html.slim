@@ -1,0 +1,27 @@
+- filter = @filter
+- values = filter.to_h
+- tab = (@tab unless @tab == "threads")
+.sidebar.filters-sidebar
+  section.filters-card
+    .filters-card-head
+      span.filters-card-label Filters
+      - if values.except("all").any?
+        = link_to "Clear all", bugs_path(tab: tab), class: "filters-card-more"
+    = form_with url: bugs_path, method: :get, local: true, class: "bug-filter-form", data: { controller: "debounced-submit", debounced_submit_delay_value: 600 } do
+      - if tab
+        = hidden_field_tag :tab, tab, id: nil
+      - values.except(*Bugs::Filter::SIDEBAR).each do |key, value|
+        = hidden_field_tag key, value, id: nil
+      = bug_check_group filter, "Triage", "review", BugState::REVIEW_STATES.map { |s| [ BugsHelper::BUG_REVIEW_LABELS[s], s ] }
+      = bug_radio_group filter, "Thread", "thread", [ [ "Any", "" ], [ "Has replies", "replies" ], [ "No replies", "no_replies" ], [ "Has patch", "patch" ], [ "No patch", "no_patch" ], [ "In commitfest", "commitfest" ] ]
+      = bug_check_group filter, "Verdict", "verdict", BugState::VERDICTS.map { |v| [ BugsHelper::BUG_VERDICT_LABELS[v], v ] }
+      = bug_check_group filter, "Impact", "impact", BugState::IMPACTS.map { |i| [ i.humanize, i ] } + [ [ "No impact set", "none" ] ]
+      = bug_check_group filter, "Effect", "effect", BugState::EFFECTS.map { |e| [ e.humanize, e ] }
+      = bug_check_group filter, "Fix state", "closure", Bugs::Closure::STATES.map { |s| [ BugsHelper::BUG_CLOSURE_LABELS.fetch(s, s), s ] }
+      = bug_check_group filter, "Furthest step", "step", Bugs::Closure::STEPS.map { |s| [ BugsHelper::BUG_STEP_LABELS.fetch(s, s), s ] }
+      = bug_check_group filter, "Waiting, open bugs", "waiting", Bugs::Dashboard::WAITING_LABELS.map { |k, label| [ label, k ] }
+      = bug_check_group filter, "Branch", "version", (@version_options | Array(values["version"])).map { |v| [ v, v ] }
+      .filters-group
+        label.filters-group-label for="bug-filter-group" Feature group
+        = select_tag :group, options_for_select([ [ "All", "" ], [ "No group", "none" ] ] + @group_options.map { |g| [ g.name, g.slug ] }, values["group"]), id: "bug-filter-group", class: "bug-select", data: { action: "change->debounced-submit#submit" }
+      button.bug-apply type="submit" Apply

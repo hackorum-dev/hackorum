@@ -263,4 +263,10 @@ RSpec.describe User, type: :model do
       expect(other.save(context: :password_change)).to be(true)
     end
   end
+
+  it "knows the bot accounts" do
+    expect(build(:user, username: "hackorum-bot")).to be_bot
+    expect(build(:user, username: "hackorum-triage")).to be_bot
+    expect(build(:user, username: "alice")).not_to be_bot
+  end
 end

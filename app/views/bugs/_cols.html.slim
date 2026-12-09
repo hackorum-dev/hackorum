@@ -1,0 +1,14 @@
+- max = rows.map { |r| r[1] }.max.to_i
+.bug-cols
+  - rows.each do |label, n, changes|
+    - if changes
+      = link_to bugs_path(@filter.with(changes)), class: "bug-col", aria: { label: "#{label}: #{n}" } do
+        em = number_with_delimiter(n)
+        i style="height: #{bug_bar_width(n, max)}"
+    - else
+      .bug-col aria-label="#{label}: #{n}" role="img"
+        em = number_with_delimiter(n)
+        i style="height: #{bug_bar_width(n, max)}"
+.bug-xlabels
+  - rows.each do |label, _, _|
+    span = label

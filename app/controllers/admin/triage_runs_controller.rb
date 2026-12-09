@@ -5,7 +5,7 @@ class Admin::TriageRunsController < Admin::BaseController
   LOG_TAIL = 20_000
   LOGS = %w[logs/agent-events.txt logs/agent-stderr.txt].freeze
   SORTS = { "duration" => "duration_s DESC NULLS LAST, id DESC", "tokens" => "input_tokens DESC NULLS LAST, id DESC" }.freeze
-  HELD_FILTERS = %w[security dry none].freeze
+  HELD_FILTERS = %w[security none].freeze
 
   def active_admin_section
     :triage_runs
@@ -43,21 +43,12 @@ class Admin::TriageRunsController < Admin::BaseController
       [ name, log_tail(body) ] if body
     end
     @hold = Triage::Holds.active(@topic.id)
-    @releasable = @run.held == "dry" && @run.released_at.nil? && @hold.nil?
   end
 
   def requeue
     run = TriageRun.includes(:topic).find(params[:id])
     Triage::Queue.requeue!(run.topic, by: current_user)
     redirect_to admin_triage_run_path(run), notice: "Thread re-queued"
-  rescue ArgumentError => e
-    redirect_to admin_triage_run_path(run), alert: e.message
-  end
-
-  def release
-    run = TriageRun.find(params[:id])
-    Triage::Holds.release_dry!(run, by: current_user)
-    redirect_to admin_triage_run_path(run), notice: "Run released"
   rescue ArgumentError => e
     redirect_to admin_triage_run_path(run), alert: e.message
   end

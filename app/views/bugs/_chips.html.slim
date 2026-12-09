@@ -1,0 +1,6 @@
+- chips = @filter.to_h.except("all", *Bugs::Filter::SIDEBAR)
+- if chips.any?
+  .bug-chips
+    - chips.each do |key, value|
+      = link_to bugs_path(@filter.with(key => nil)), class: "bug-chip", title: "Remove filter" do
+        = "#{key.humanize}: #{bug_chip_value(key, value)} x"

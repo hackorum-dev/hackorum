@@ -97,25 +97,7 @@ class Attachment < ApplicationRecord
     text = decoded_body_utf8
     return @diff_line_stats = { added: 0, removed: 0 } unless text.present?
 
-    added = 0
-    removed = 0
-
-    text.each_line do |line|
-      if line.start_with?("+") && !line.start_with?("+++")
-        added += 1
-      elsif line.start_with?("-") && !line.start_with?("---")
-        removed += 1
-      elsif line.start_with?("> ")
-        added += 1
-      elsif line.start_with?("< ")
-        removed += 1
-      elsif line.start_with?("! ")
-        added += 1
-        removed += 1
-      end
-    end
-
-    @diff_line_stats = { added: added, removed: removed }
+    @diff_line_stats = PatchStats.count(text)
   end
 
   private

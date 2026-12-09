@@ -558,4 +558,17 @@ RSpec.describe TopicMergeService do
       )
     end
   end
+
+  describe "bug states" do
+    it "merges the bug state with the topics" do
+      create(:bug_state, topic: source_topic, human: true, verdict: "needs_info", impact: nil, effect: nil)
+      edit = create(:bug_edit, topic: source_topic, user: admin_user, kind: "agree")
+      result = described_class.new(source_topic: source_topic, target_topic: target_topic,
+                                   merged_by: admin_user).call
+      expect(result.success?).to be(true)
+      expect(BugState.where(topic_id: source_topic.id)).to be_empty
+      expect(BugState.find_by(topic_id: target_topic.id).verdict).to eq("needs_info")
+      expect(edit.reload.topic_id).to eq(target_topic.id)
+    end
+  end
 end

@@ -31,6 +31,7 @@
 @import "components/help.css";
 @import "components/feature-groups.css";
 @import "components/triage.css";
+@import "components/bugs.css";
 @import "components/pagination.css";
 @import "components/ci.css";
 @import "components/ci-stats.css";

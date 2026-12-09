@@ -1,0 +1,29 @@
+- signed_in = user_signed_in?
+- text_names = { "summary" => "Summary", "impact_note" => "Why this impact" }
+h3.modal-side-heading History
+ul.bug-history
+  - edits.each do |edit|
+    li.bug-edit
+      = bug_edit_line(edit)
+      span.triage-when = edit.created_at.strftime("%-d %b %Y %H:%M")
+      - if edit.kind == "agree" && state.edited_at && edit.created_at < state.edited_at
+        span.bug-earlier earlier version
+      - texts = text_names.keys.select { |field| edit.diff.is_a?(Hash) && edit.diff[field].is_a?(Array) }
+      - if texts.any?
+        details.bug-text-change
+          summary show text
+          - texts.each do |field|
+            - old_text, new_text = edit.diff[field]
+            p.triage-label = text_names[field]
+            .bug-text-old
+              span.triage-muted Before
+              = simple_format(h(old_text.presence || "(empty)"))
+            .bug-text-new
+              span.triage-muted After
+              = simple_format(h(new_text.presence || "(empty)"))
+      - if signed_in && BugEdit::REVERTIBLE.include?(edit.kind)
+        = button_to "Revert", revert_topic_bug_review_path(topic), method: :post, params: { edit_id: edit.id, lock_version: state.lock_version }, class: "triage-act", form: { class: "triage-inline-form", data: { turbo_frame: TopicTriagesController::FRAME } }
+  li.bug-edit
+    = state.triage_run_id ? "LLM triage, run ##{state.triage_run_id}" : "LLM triage"
+    - if (seed_at = state.triage_run&.finished_at || state.created_at)
+      span.triage-when = seed_at.strftime("%-d %b %Y")

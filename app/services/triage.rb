@@ -15,10 +15,6 @@ module Triage
     User.where(username: BOT_USERNAME).pick(:id)
   end
 
-  def self.publish?
-    ENV["TRIAGE_PUBLISH"] == "1"
-  end
-
   def self.ready?
     bot_user_id.present? && GlobalTag.active.where(name: TAGS).count == TAGS.size
   end

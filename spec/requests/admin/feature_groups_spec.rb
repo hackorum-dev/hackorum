@@ -320,4 +320,22 @@ RSpec.describe "Admin::FeatureGroups", type: :request do
       expect(FeatureGroupDismissedPair.count).to eq(1)
     end
   end
+
+  describe "bug log" do
+    let!(:state) { create(:bug_state, topic: topic) }
+
+    it "logs a group edit by the admin and pins" do
+      patch admin_feature_group_membership_path(topic.id), params: { feature_group_id: other.id }
+      expect(BugEdit.where(topic_id: topic.id, kind: "group").sole).to have_attributes(
+        user_id: admin.id, diff: { "feature_group_id" => [ nil, other.id ] })
+      expect(topic.reload.feature_group_topic.source).to eq("human")
+    end
+
+    it "logs a release" do
+      create(:feature_group_topic, feature_group: group, topic: topic, source: "human")
+      delete release_admin_feature_group_membership_path(topic.id)
+      expect(BugEdit.where(topic_id: topic.id, kind: "group_release").sole).to have_attributes(
+        user_id: admin.id, diff: { "feature_group_id" => [ group.id, nil ] })
+    end
+  end
 end

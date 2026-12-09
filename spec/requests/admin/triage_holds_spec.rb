@@ -32,15 +32,12 @@ RSpec.describe "Admin::TriageHolds", type: :request do
       sign_in_as(admin)
     end
 
-    it "lists the active holds with their runs and the unreleased dry runs" do
+    it "lists the active holds with their runs" do
       run = held_run
       create(:triage_hold, topic:, reason: "security", triage_run: run, created_at: Time.zone.parse("2026-11-30 10:00"))
       runless = create(:topic, title: "Hold without a run")
       create(:triage_hold, topic: runless, reason: "security")
       create(:triage_hold, topic: create(:topic, title: "Decided thread"), reason: "security", decision: "cleared", decided_at: 1.day.ago)
-      2.times { create(:triage_run, held: "dry") }
-      create(:triage_run, held: "dry", released_at: Time.current)
-      create(:triage_run, topic:, held: "dry", created_at: 3.days.ago)
 
       get admin_triage_holds_path
 
@@ -52,7 +49,6 @@ RSpec.describe "Admin::TriageHolds", type: :request do
       expect(body).to include("Lets a &lt;b&gt;user&lt;/b&gt; read files")
       expect(body).not_to include("Lets a <b>user</b>")
       expect(body).not_to include("Decided thread")
-      expect(body).to include("2 unreleased dry runs", "bin/rails triage:release_dry ADMIN=boss")
       expect(body).not_to include("release_all", "Release all", "Release publishes")
       expect(confirm(release_admin_triage_hold_path(topic))).to eq("End the hold and publish run #{run.id}?")
       expect(confirm(clear_admin_triage_hold_path(topic))).to eq("Not a security issue: end the hold and publish run #{run.id}?")
@@ -95,7 +91,7 @@ RSpec.describe "Admin::TriageHolds", type: :request do
       get admin_triage_holds_path
 
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("No active holds", "0 unreleased dry runs")
+      expect(response.body).to include("No active holds")
     end
 
     describe "release" do

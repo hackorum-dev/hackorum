@@ -32,15 +32,21 @@ namespace :triage do
     puts "cleared topic ##{args[:topic_id]}"
   end
 
-  desc "Release all dry-run triage results (ADMIN=username)"
-  task release_dry: :environment do
-    puts Triage::Holds.release_all_dry!(by: admin_from_env)
-  end
+  desc "Write bot notes and commit links for every current published triage run"
+  task publish: :environment do
+    abort "Triage bot user missing, run bin/rails triage:setup first" unless Triage.bot_user_id
 
-  desc "Release one dry-run triage result (ADMIN=username)"
-  task :release_run, [ :run_id ] => :environment do |_, args|
-    Triage::Holds.release_dry!(TriageRun.find(args[:run_id]), by: admin_from_env)
-    puts "released run ##{args[:run_id]}"
+    runs = TriageRun.done.latest_for(TriageRun.done.select(:topic_id)).to_a
+    count = runs.count do |run|
+      next false unless run.published?
+
+      Bugs::BotTags.publish!(run)
+      true
+    rescue => e
+      Rails.logger.warn("triage: publish of run #{run.id} failed: #{e.class}: #{e.message}")
+      false
+    end
+    puts count
   end
 
   desc "Delete the same-bug link of two topics and keep it deleted (ADMIN=username)"

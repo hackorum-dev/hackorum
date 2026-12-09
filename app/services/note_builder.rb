@@ -166,6 +166,7 @@ class NoteBuilder
                         []
     end
 
-    ([ note.author_id ] + user_ids + team_member_ids).compact.uniq
+    ids = ([ note.author_id ] + user_ids + team_member_ids).compact.uniq
+    ids - User.where(id: ids, username: User::BOT_USERNAMES).pluck(:id)
   end
 end

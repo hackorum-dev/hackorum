@@ -1,0 +1,15 @@
+- content_for :title, "Bugs"
+- content_for :sidebar do
+  = render "bugs/sidebar"
+
+.bugs-page
+  h1 Bugs
+  p.bug-sub
+    | Bug reports from the PostgreSQL lists, sorted and checked by an LLM, verified by people
+    - if @held_count
+      = " - "
+      strong.triage-admin-mark = pluralize(@held_count, "held thread")
+
+  = render "bugs/explain"
+  = render "bugs/chips"
+  = render "bugs/tables"

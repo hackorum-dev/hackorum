@@ -206,4 +206,25 @@ RSpec.describe NoteBuilder do
       }.to raise_error(NoteBuilder::Error)
     end
   end
+
+  it "gives a bot author no activity" do
+    Triage::Setup.call!
+    note = described_class.new(author: Triage.bot_user).create!(topic: create(:topic), body: "@global #confirmed-bug\nx")
+    expect(Activity.where(subject: note)).to be_empty
+  end
+
+  it "gives a mentioned bot no activity" do
+    Triage::Setup.call!
+    bot = Triage.bot_user
+    team = create(:team, name: "bots-team")
+    create(:team_member, team:, user: bot)
+    create(:team_member, team:, user: author)
+    note = described_class.new(author:).create!(topic: create(:topic), body: "hey @#{bot.username} @bots-team")
+    expect(Activity.where(subject: note).pluck(:user_id)).to eq([ author.id ])
+  end
+
+  it "still gives a human author a read activity" do
+    note = described_class.new(author:).create!(topic: create(:topic), body: "hi")
+    expect(Activity.where(subject: note, user: author).sole.read_at).to be_present
+  end
 end

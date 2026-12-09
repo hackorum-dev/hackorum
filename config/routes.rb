@@ -1,4 +1,17 @@
 Rails.application.routes.draw do
+  scope path: "dashboard" do
+    resources :bugs, only: :index do
+      get :changes, on: :collection
+      get :random, on: :collection
+      get :threads, on: :collection, defaults: { format: :json }
+      get :groups, on: :collection, defaults: { format: :json }
+    end
+  end
+  [ "", "/changes", "/random" ].each do |suffix|
+    get "/bugs#{suffix}", to: redirect { |_params, req|
+      "/dashboard/bugs#{suffix}#{"?#{req.query_string}" if req.query_string.present?}"
+    }, status: 301
+  end
   resources :feature_groups, path: "features", param: :slug, only: [ :index, :show ]
   namespace :admin do
     root "dashboard#show"
@@ -10,7 +23,6 @@ Rails.application.routes.draw do
     end
     resources :triage_runs, only: [ :index, :show ] do
       post :requeue, on: :member
-      post :release, on: :member
     end
     resources :triage_holds, only: :index, param: :topic_id do
       post :release, on: :member
@@ -245,6 +257,17 @@ Rails.application.routes.draw do
     resource :slug, only: [ :update, :destroy ], controller: "topic_slugs"
     resource :triage, only: :show, controller: "topic_triages" do
       get "files/:id", action: :file, as: :file
+      get "test_patch/:id", action: :test_patch, as: :test_patch
+    end
+    resource :bug_review, only: :update, controller: "bug_reviews" do
+      post :agree
+      post :group
+      post :link
+      post :relink
+      post :dismiss
+      post :unlink
+      post :revert
+      post :take_llm
     end
   end
   resources :activities, only: [ :index ] do

@@ -156,10 +156,10 @@ function palette() {
 
 const esc = (s) => echarts.format.encodeHTML(String(s ?? ""))
 
-// gray items skip the categorical slots
+// gray items skip the categorical slots; slot pins an item to one
 function slotColors(items, p) {
   let n = 0
-  return items.map((s) => s.gray ? p.gray : p.slots[n++ % p.slots.length])
+  return items.map((s) => s.gray ? p.gray : s.slot != null ? p.slots[s.slot % p.slots.length] : p.slots[n++ % p.slots.length])
 }
 
 const base = (p) => ({
@@ -505,6 +505,35 @@ function stack(data, p) {
   return o
 }
 
+// two or more bar series side by side per category; an open last
+// category is faded
+// data: { categories: [], series: [{ label, values, slot, gray }], open: [bool] }
+function grouped(data, p) {
+  const o = base(p)
+  const colors = slotColors(data.series, p)
+  const open = (j) => !!data.open?.[j]
+  o.tooltip.trigger = "axis"
+  o.tooltip.axisPointer = { type: "shadow" }
+  o.tooltip.formatter = (ps) => {
+    const j = ps[0].dataIndex
+    const note = open(j) ? ` <span style="color:${p.muted}">in progress, partial</span>` : ""
+    return `<b>${esc(ps[0].name)}</b>${note}` +
+      ps.map((x) => `<br>${esc(x.seriesName)}: ${Number(data.series[x.seriesIndex].values[j]).toLocaleString()}`).join("")
+  }
+  o.legend = { data: data.series.map((s) => s.label), bottom: 0, left: 0, itemWidth: 10, itemHeight: 10,
+               textStyle: { color: p.muted, fontSize: 11 } }
+  o.grid = { left: 4, right: 16, top: 8, bottom: 24, containLabel: true }
+  o.xAxis = { type: "category", data: data.categories, axisTick: { show: false },
+              axisLine: { lineStyle: { color: p.border } }, axisLabel: { fontSize: 10, color: p.muted, hideOverlap: true } }
+  o.yAxis = { type: "value", min: 0, splitLine: { lineStyle: { color: p.border } }, axisLabel: { fontSize: 10, color: p.muted } }
+  o.series = data.series.map((s, i) => ({
+    name: s.label, type: "bar", barGap: "10%", barCategoryGap: "30%",
+    itemStyle: { color: colors[i], borderRadius: [2, 2, 0, 0] },
+    data: s.values.map((v, j) => open(j) ? { value: v, itemStyle: { opacity: 0.45 } } : v),
+  }))
+  return o
+}
+
 function fade(color, alpha) {
   const el = document.createElement("span")
   el.style.color = color
@@ -574,4 +603,4 @@ function bump(data, p) {
   return o
 }
 
-const BUILDERS = { spark: bars, bars, share, histogram, strips, scatter, ranked, rows, trend, stack, heatmap, bump }
+const BUILDERS = { spark: bars, bars, share, histogram, strips, scatter, ranked, rows, trend, stack, grouped, heatmap, bump }

@@ -37,4 +37,15 @@ RSpec.describe FeatureGroup do
     expect(build(:feature_group_topic, source: "human")).to be_human
     expect(build(:feature_group_topic)).not_to be_human
   end
+
+  it "logs group_merge for seeded members only" do
+    a, b = create_list(:feature_group, 2)
+    seeded = create(:bug_state)
+    plain = create(:topic)
+    create(:feature_group_topic, feature_group: a, topic: seeded.topic)
+    create(:feature_group_topic, feature_group: a, topic: plain)
+    a.merge_into!(b)
+    expect(BugEdit.where(kind: "group_merge").sole).to have_attributes(
+      topic_id: seeded.topic_id, user_id: nil, diff: { "feature_group_id" => [ a.id, b.id ] })
+  end
 end

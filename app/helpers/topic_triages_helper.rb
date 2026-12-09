@@ -1,14 +1,35 @@
 module TopicTriagesHelper
-  HELD_LABELS = { "security" => "held: security", "dry" => "held: dry run, not public" }.freeze
-  EVIDENCE_LABELS = { "same_fix" => "same fix", "same_test" => "same test", "same_signature" => "same failure", "judged" => "judged by the agent" }.freeze
+  HELD_LABELS = { "security" => "held: security" }.freeze
+  EVIDENCE_LABELS = { "same_fix" => "same fix", "same_test" => "same test", "same_signature" => "same failure", "judged" => "judged by the agent", "human" => "same bug (human)" }.freeze
 
-  def triage_headline(header)
-    model = [ header[:model], header[:effort] ].compact_blank.join("-")
-    [ "Triage", header[:date]&.strftime("%Y-%m-%d"), model.presence, "run #{header[:run_id]}" ].compact.join(" - ")
+  def triage_dialog_subtitle(run)
+    model = [ run.model, ("#{run.effort} effort" if run.effort.present?) ].compact_blank.join(", ")
+    [ "LLM run ##{run.id}", model.presence, (run.finished_at || run.created_at)&.strftime("%-d %b %Y") ].compact.join(" - ")
   end
 
-  def triage_tag_line(tags)
-    tags.map { |t| t.tr("-", " ") }.join(" - ").upcase_first
+  def triage_also(run, commits)
+    version = commits.find { |c| c[:role] == "introduced" && c[:version].present? }&.dig(:version)
+    regression = version ? "regression in #{version}" : "regression"
+    [
+      (regression if run.regression),
+      Triage::Ingestor::REPRO_TAG[run.repro_status]&.tr("-", " "),
+      ("hardening" if run.hardening),
+      ("has test" if run.has_test)
+    ].compact
+  end
+
+  def triage_verdict_line(verdict, impact)
+    [ triage_words(verdict).upcase_first.presence, ("#{impact} impact" if impact.present?) ].compact.join(", ")
+  end
+
+  def triage_commit_line(c)
+    sha = c[:commit] ? link_to(triage_sha(c[:sha]), commit_web_url(c[:commit].sha), target: "_blank", rel: "noopener") : tag.code(triage_sha(c[:sha]))
+    safe_join([
+      sha,
+      (" #{c[:commit].subject}" if c[:commit]),
+      (" (#{c[:version]})" if c[:version].present?),
+      tag.span(", found by #{c[:found_by]}", class: "triage-muted")
+    ].compact)
   end
 
   def triage_held_label(run)

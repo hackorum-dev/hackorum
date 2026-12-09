@@ -1,0 +1,62 @@
+- filter = @filter
+nav.bug-tabs
+  - [ [ "threads", "Threads (#{number_with_delimiter(@dashboard.total)})" ], [ "statistics", "Statistics" ], [ "changes", "Recent changes" ], [ "clusters", "Related clusters (#{number_with_delimiter(@clusters.size)})" ] ].each do |tab, label|
+    = link_to label, bugs_path(filter.with("tab" => (tab == "threads" ? nil : tab))), class: ("is-on" if @tab == tab), aria: { current: (@tab == tab) || nil }
+
+- if @tab == "statistics"
+  = render "bugs/statistics"
+- else
+  section.bug-card.bug-tables
+    - case @tab
+    - when "threads"
+      - if @states.any?
+        table.bug-list
+          thead
+            tr
+              th Thread
+              th Verdict
+              th Impact
+              th Fix state
+              th Group
+              th Waiting
+              th Triage
+          tbody
+            - @states.each do |s|
+              tr
+                td = link_to s.topic.title, bug_triage_path(s.topic)
+                td = BugsHelper::BUG_VERDICT_LABELS[s.verdict]
+                td
+                  - if s.impact
+                    span class="bug-badge is-#{s.impact}" = s.impact
+                td = bug_fix_state(s)
+                td = @state_groups[s.topic_id]&.name || "-"
+                td = bug_waiting(s)
+                td = bug_triage_badge(s)
+        = paginate @states
+      - else
+        p.bug-small No threads match.
+    - when "changes"
+      - if @edits.any?
+        ul.bug-edits
+          - @edits.each do |edit|
+            li.bug-edit
+              = link_to edit.topic.title, bug_triage_path(edit.topic)
+              = " - "
+              = bug_edit_line(edit)
+              span.bug-small = " #{edit.created_at.strftime('%Y-%m-%d %H:%M')}"
+        p = link_to "All recent changes", changes_bugs_path
+      - else
+        p.bug-small No changes yet.
+    - when "clusters"
+      p.bug-small = link_to "Threads with fix-together links: #{number_with_delimiter(@fix_together)}", bugs_path(filter.with("relation" => "fix_together"))
+      - if @clusters.any?
+        ul.bug-clusters
+          - @clusters.each do |cluster|
+            li
+              = pluralize(cluster.size, "thread")
+              = ": "
+              = safe_join(cluster.first(4).filter_map { |id| @cluster_topics[id] }.map { |t| link_to(t.title, bug_triage_path(t)) }, ", ")
+              - if cluster.size > 4
+                = " and #{cluster.size - 4} more"
+      - else
+        p.bug-small No related clusters.

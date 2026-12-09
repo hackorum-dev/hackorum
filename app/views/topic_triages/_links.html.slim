@@ -1,0 +1,55 @@
+- frame = TopicTriagesController::FRAME
+- can_review = state && user_signed_in?
+- lv = state&.lock_version
+- if links.any? || can_review
+  h3.triage-heading Linked bugs
+  ul.triage-links
+    - links.each do |link|
+      - other = link[:topic]
+      li
+        = link_to other.title, topic_path(other), target: "_top"
+        span.triage-tag = triage_words(link[:relation] || "same_bug")
+        - if link[:source] == "human"
+          span.triage-tag = adders[other.id] ? "by #{adders[other.id].username}" : triage_evidence("human")
+        - else
+          span.triage-tag = triage_evidence(link[:evidence])
+        - if state && link[:source] != "human" && state.reviewed_at && link[:updated_at] > state.reviewed_at
+          span.bug-earlier added since review
+        - if can_review
+          - flip = link[:relation] == "fix_together" ? "same_bug" : "fix_together"
+          = button_to "mark as #{triage_words(flip)}", relink_topic_bug_review_path(topic), method: :post, params: { other_topic_id: other.id, relation: flip, lock_version: lv }, class: "triage-act", form: { class: "triage-inline-form", data: { turbo_frame: frame } }
+          = button_to "remove", unlink_topic_bug_review_path(topic), method: :post, params: { other_topic_id: other.id, lock_version: lv }, class: "triage-act is-danger", form: { class: "triage-inline-form", data: { turbo_frame: frame } }
+        - if (detail = triage_link_detail(link[:details]))
+          div.triage-muted = detail
+        - if not_public.(:links, other.id)
+          span.triage-admin-mark not public
+  - if can_review
+    details.triage-link-add
+      summary + Link a thread
+      = form_with url: link_topic_bug_review_path(topic), method: :post, class: "triage-link-form", data: { turbo_frame: frame } do
+        = hidden_field_tag :lock_version, lv, id: nil
+        div.autocomplete data-controller="autocomplete" data-autocomplete-url-value=threads_bugs_path(exclude: topic.id)
+          = text_field_tag :other_topic_query, nil, id: nil, placeholder: "Thread title, id or link", "aria-label": "Thread title, id or link", data: { autocomplete_target: "input" }
+          = hidden_field_tag :other_topic_id, nil, id: nil, data: { autocomplete_target: "value" }
+          ul.autocomplete-list data-autocomplete-target="list"
+        = button_tag "same bug", type: "submit", name: "relation", value: "same_bug", class: "button-small"
+        = button_tag "fix together", type: "submit", name: "relation", value: "fix_together", class: "button-small"
+
+- if suggestions.any?
+  h3.triage-heading Suggested by the LLM
+  ul.triage-links.triage-suggestions
+    - suggestions.each do |s|
+      - other = s[:topic]
+      li
+        = link_to other.title, topic_path(other), target: "_top"
+        - if s[:relation].present?
+          span.triage-tag = triage_words(s[:relation])
+        - if can_review
+          span.triage-acts
+            - [ [ "same bug", "same_bug" ], [ "fix together", "fix_together" ] ].each do |label, relation|
+              = button_to label, link_topic_bug_review_path(topic), method: :post, params: { other_topic_id: other.id, relation: relation, lock_version: lv }, class: "triage-act", form: { class: "triage-inline-form", data: { turbo_frame: frame } }
+            = button_to "dismiss", dismiss_topic_bug_review_path(topic), method: :post, params: { other_topic_id: other.id, lock_version: lv }, class: "triage-act", form: { class: "triage-inline-form", data: { turbo_frame: frame } }
+        - if not_public.(:related, other.id)
+          span.triage-admin-mark not public
+        - if s[:evidence].present?
+          div.triage-muted = s[:evidence].to_s

@@ -2,7 +2,7 @@ class Activity < ApplicationRecord
   belongs_to :user
   belongs_to :subject, polymorphic: true
 
-  TYPES = %w[topic_message_received note_created note_mentioned].freeze
+  TYPES = %w[topic_message_received note_created note_mentioned bug_changed].freeze
 
   scope :visible, -> { where(hidden: false) }
   scope :unread, -> { visible.where(read_at: nil) }

@@ -39,6 +39,8 @@ class ActivitiesController < ApplicationController
       topic_path(subject.topic, anchor: subject.message_id ? helpers.message_dom_id(subject.message) : "thread-notes")
     when Message
       topic_path(subject.topic, anchor: helpers.message_dom_id(subject))
+    when BugEdit
+      helpers.bug_triage_path(subject.topic)
     else
       activities_path
     end

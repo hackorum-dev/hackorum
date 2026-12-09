@@ -1,0 +1,16 @@
+- content_for :title, "Recent bug changes"
+
+.bugs-page
+  p.triage-back = link_to "Back to bugs", bugs_path
+  h1 Recent changes
+  - if @edits.any?
+    ul.bug-edits
+      - @edits.each do |edit|
+        li.bug-edit
+          = link_to edit.topic.title, bug_triage_path(edit.topic)
+          = " - "
+          = bug_edit_line(edit)
+          span.triage-muted = " #{edit.created_at.strftime('%Y-%m-%d %H:%M')}"
+  - else
+    p.triage-muted No changes yet.
+  = paginate @edits

@@ -25,6 +25,11 @@ class User < ApplicationRecord
   enum :mention_restriction, { anyone: "anyone", teammates_only: "teammates_only" }, default: :anyone
 
   UNVERIFIED_TTL = 3.days
+  BOT_USERNAMES = [ Triage::BOT_USERNAME, Classify::BOT_USERNAME ].freeze
+
+  def bot?
+    BOT_USERNAMES.include?(username)
+  end
 
   scope :verified, -> { where.not(verified_at: nil) }
   scope :unverified, -> { where(verified_at: nil) }

@@ -1,6 +1,7 @@
 class TriageLink < ApplicationRecord
-  EVIDENCE = %w[same_fix same_test same_signature judged].freeze
-  SOURCES = %w[agent server].freeze
+  EVIDENCE = %w[human same_fix same_test same_signature judged].freeze
+  SOURCES = %w[agent server human].freeze
+  RELATIONS = %w[same_bug fix_together].freeze
 
   attr_accessor :mechanical
 
@@ -10,6 +11,7 @@ class TriageLink < ApplicationRecord
 
   validates :evidence, inclusion: { in: EVIDENCE }
   validates :source, inclusion: { in: SOURCES }
+  validates :relation, inclusion: { in: RELATIONS }
   validate :ordered_pair
 
   scope :for_topic, ->(topic_id) { where(topic_id: topic_id).or(where(other_topic_id: topic_id)) }

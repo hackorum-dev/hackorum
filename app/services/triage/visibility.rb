@@ -1,7 +1,6 @@
 module Triage
   class Visibility
-    PUBLIC_FILE_NAMES = %w[test.json test.patch debug.patch custom_builds.json].freeze
-    AGENT_LOGS = Triage::Processor::Uploads::AGENT_LOGS
+    PUBLIC_FILE_NAMES = %w[test.patch].freeze
     TEST_FILE_NAMES = Triage::TopicMerge::TEST_FILES
 
     attr_reader :topic, :user
@@ -65,7 +64,7 @@ module Triage
     private
 
     def name_visible?(name)
-      admin? || PUBLIC_FILE_NAMES.include?(name) || (name.match?(Triage::Ingestor::LOG_NAME) && AGENT_LOGS.exclude?(name))
+      admin? || PUBLIC_FILE_NAMES.include?(name)
     end
 
     def held?(topic_id)

@@ -1,0 +1,8 @@
+.bug-explain
+  p
+    | Every bug thread here was triaged by an LLM: it tried to reproduce the bug, judged its impact, found the affected branches and grouped it with related reports.
+    = " "
+    strong None of this is final.
+    = " "
+    | Anyone signed in can check a triage, agree with it, or correct it - every change is public, like a wiki. Numbers below use the corrected values where people changed them.
+  = link_to "Check the triage of a random unchecked bug", random_bugs_path(@filter.to_h), class: "bug-cta"

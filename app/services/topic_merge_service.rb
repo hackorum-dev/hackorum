@@ -34,6 +34,7 @@ class TopicMergeService
       move_commit_links!
       Classify::TopicMerge.call(source: source_topic, target: target_topic, source_bot_note_ids:)
       Triage::TopicMerge.call(source: source_topic, target: target_topic, source_bot_note_ids: source_triage_note_ids)
+      Bugs::TopicMerge.call(source: source_topic, target: target_topic)
       move_patch_branches!
       move_lineage!
       copy_mailing_lists!

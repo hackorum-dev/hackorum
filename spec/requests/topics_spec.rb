@@ -946,6 +946,56 @@ RSpec.describe 'Topics show — drafts sidebar', type: :request do
     expect(items.first.css('.drafts-target').text.strip).to eq('#1')
   end
 
+  describe "triage sidebar block" do
+    let(:topic) { create(:topic, title: "Crash in hash join") }
+    let!(:run) { create(:triage_run, topic:, verdict: "confirmed_bug", impact: "high") }
+
+    before { create(:message, topic:) }
+
+    def triage_block
+      Nokogiri::HTML(response.body).css("section.sidebar-block").find { |b| b.at_css(".sidebar-block-label")&.text == "Triage" }
+    end
+
+    it "shows the verdict, the review status and the dialog link" do
+      create(:bug_state, topic:, triage_run: run, impact: "high")
+
+      get topic_path(topic)
+
+      block = triage_block
+      expect(block.text).to include("Confirmed bug, high impact", "LLM triage, not checked yet", "Open ›")
+      anchor = block.at_css("[data-controller=modal]")
+      expect(anchor["data-modal-src-value"]).to eq(topic_triage_path(topic))
+      expect(anchor["data-modal-auto-open-value"]).to be_nil
+      expect(block.at_css("dialog.modal-xl turbo-frame#topic-triage-modal")).to be_present
+    end
+
+    it "opens the dialog from the url" do
+      get topic_path(topic, triage: "open")
+      anchor = triage_block.at_css("[data-controller=modal]")
+      expect(anchor["data-modal-auto-open-value"]).to eq("true")
+      expect(anchor["data-modal-src-value"]).to eq(topic_triage_path(topic))
+
+      get topic_path(topic, triage: run.id)
+      expect(triage_block.at_css("[data-controller=modal]")["data-modal-src-value"]).to eq(topic_triage_path(topic, run: run.id))
+
+      get topic_path(topic, triage: "junk")
+      expect(triage_block.at_css("[data-controller=modal]")["data-modal-src-value"]).to eq(topic_triage_path(topic))
+    end
+
+    it "gives members no block for a held thread" do
+      run.update!(held: "security")
+      create(:triage_hold, topic:, reason: "security")
+      sign_in_as(create(:user))
+
+      get topic_path(topic, triage: "open")
+
+      expect(triage_block).to be_nil
+      expect(response.body).not_to include("topic-triage-modal")
+      frame_get topic_triage_path(topic)
+      expect(response).to have_http_status(:not_found)
+    end
+  end
+
   describe "GET /topics/:id/patchsets_details" do
     let!(:creator) { create(:alias) }
     let!(:topic)   { create(:topic, creator: creator) }

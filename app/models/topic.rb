@@ -35,6 +35,8 @@ class Topic < ApplicationRecord
   has_many :commit_topics, dependent: :destroy
   has_many :commits, through: :commit_topics
   has_many :patchset_runs, dependent: :destroy
+  has_one :bug_state, dependent: :destroy
+  has_many :bug_edits, dependent: :destroy
 
   scope :active, -> { where(merged_into_topic_id: nil) }
   scope :merged, -> { where.not(merged_into_topic_id: nil) }

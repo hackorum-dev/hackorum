@@ -13,6 +13,24 @@ RSpec.describe TriageLink do
     expect(link.other(a.id)).to eq(b.id)
   end
 
+  it "keeps a human link over agent evidence" do
+    a, b = create_list(:topic, 2)
+    described_class.upsert_pair!(a.id, b.id, evidence: "human", source: "human")
+    described_class.upsert_pair!(a.id, b.id, evidence: "same_fix", source: "server")
+    expect(described_class.sole).to have_attributes(evidence: "human", source: "human")
+  end
+
+  it "is a same bug link unless told otherwise" do
+    a, b = create_list(:topic, 2)
+    link = described_class.upsert_pair!(a.id, b.id, evidence: "judged", source: "agent")
+    expect(link.reload.relation).to eq("same_bug")
+    link.relation = "fix_together"
+    expect(link).to be_valid
+    link.relation = "bogus"
+    expect(link).not_to be_valid
+    expect { link.update_column(:relation, "bogus") }.to raise_error(ActiveRecord::StatementInvalid)
+  end
+
   it "refuses a link of a topic with itself" do
     a = create(:topic)
     expect { described_class.upsert_pair!(a.id, a.id, evidence: "judged", source: "agent") }.to raise_error(ArgumentError)

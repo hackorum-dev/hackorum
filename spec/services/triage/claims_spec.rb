@@ -104,15 +104,15 @@ RSpec.describe Triage::Claims do
     bug_thread
     @run = described_class.claim(worker: "w")
     upload({ exit_code: 0, model: "claude-opus-5-5-high", input_tokens: 10, failure_kind: "x", duration_s: 12.5 })
-    expect(@run.reload).to have_attributes(status: "done", held: "dry", model: "claude-opus-5-5-high",
+    expect(@run.reload).to have_attributes(status: "done", held: nil, model: "claude-opus-5-5-high",
                                            input_tokens: 10, failure_kind: nil, duration_s: 12.5)
     expect(@run.files.count).to eq(3)
   end
 
-  it "publishes a valid upload when publishing is on" do
+  it "publishes a valid upload" do
     topic = bug_thread
     @run = described_class.claim(worker: "w")
-    with_env("TRIAGE_PUBLISH" => "1") { upload }
+    upload
     expect(@run.reload).to have_attributes(status: "done", held: nil)
     expect(topic.notes.where(author: Triage.bot_user)).to exist
   end

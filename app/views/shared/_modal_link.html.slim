@@ -1,5 +1,5 @@
 - size = local_assigns.fetch(:size, "md")
-.modal-anchor data-controller="modal" data-modal-src-value=src data-action=local_assigns[:anchor_action]
+.modal-anchor data-controller="modal" data-modal-src-value=src data-modal-auto-open-value=(local_assigns[:auto_open] ? "true" : nil) data-action=local_assigns[:anchor_action]
   a href=src class=local_assigns[:link_class] data-action="modal#open" data-turbo="false" data-modal-trigger="true" title=local_assigns[:link_title] = label
   dialog class="modal modal-#{size}" data-modal-target="dialog" data-action="click->modal#backdrop click->modal#jump" aria-label=title
     .modal-head

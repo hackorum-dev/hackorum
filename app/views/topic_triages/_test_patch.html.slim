@@ -1,0 +1,12 @@
+- name = "triage-#{topic.id}-test.patch"
+- stats = PatchStats.count(text)
+details.attachment
+  summary.attachment-info
+    span.attachment-summary-row
+      span.filename = name
+      = link_to "Download", file_topic_triage_path(topic, file), class: "attachment-download", download: name, data: { turbo: false }
+      - if stats[:added].positive? || stats[:removed].positive?
+        span.patchset-stats aria-label="Patch line changes" title="Lines added and removed by this patch"
+          span.patchset-added +#{stats[:added]}
+          span.patchset-removed -#{stats[:removed]}
+  = turbo_frame_tag "triage-test-patch-#{file.id}", src: test_patch_topic_triage_path(topic, file), loading: :lazy

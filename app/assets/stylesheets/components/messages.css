@@ -317,35 +317,35 @@
     gap: var(--spacing-2);
     margin-bottom: var(--spacing-3);
   }
+}
 
-  & code.diff-highlighted {
-    display: block;
-  }
+.attachment-content code.diff-highlighted {
+  display: block;
+}
 
-  & .diff-line {
-    display: block;
-    padding: 0 var(--spacing-2);
-    margin: 0 calc(-1 * var(--spacing-2));
-  }
+.attachment-content .diff-line {
+  display: block;
+  padding: 0 var(--spacing-2);
+  margin: 0 calc(-1 * var(--spacing-2));
+}
 
-  & .diff-line-add {
-    background: var(--color-success-soft);
-    color: var(--color-success);
-  }
+.attachment-content .diff-line-add {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
 
-  & .diff-line-del {
-    background: var(--color-danger-soft);
-    color: var(--color-danger);
-  }
+.attachment-content .diff-line-del {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
 
-  & .diff-line-hunk {
-    background: var(--color-info-soft);
-    color: var(--color-info);
-  }
+.attachment-content .diff-line-hunk {
+  background: var(--color-info-soft);
+  color: var(--color-info);
+}
 
-  & .diff-line-header {
-    color: var(--color-text-muted);
-  }
+.attachment-content .diff-line-header {
+  color: var(--color-text-muted);
 }
 
 .attachment {

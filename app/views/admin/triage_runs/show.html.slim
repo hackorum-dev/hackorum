@@ -53,8 +53,6 @@
           pre = @run.error
   - unless @topic.merged_into_topic_id
     = button_to "Re-queue thread", requeue_admin_triage_run_path(@run), method: :post, class: "button-secondary button-small", form: { data: { turbo_confirm: "Queue this thread for another triage run?" } }
-  - if @releasable
-    = button_to "Release", release_admin_triage_run_path(@run), method: :post, class: "button-secondary button-small", form: { data: { turbo_confirm: "Publish this run?" } }
 
   - if (matrix = @page.matrix)
     h2 Checks

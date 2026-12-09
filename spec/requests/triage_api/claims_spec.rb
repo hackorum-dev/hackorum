@@ -113,7 +113,7 @@ RSpec.describe "Triage API claims", type: :request do
     run = claim!
     post result_api_triage_claim_path(run), params: result_params, headers: headers
     expect(response).to have_http_status(:ok)
-    expect(JSON.parse(response.body)).to include("status" => "done", "held" => "dry")
+    expect(JSON.parse(response.body)).to include("status" => "done", "held" => nil)
     expect(run.reload.status).to eq("done")
     expect(TriageFile.where(triage_run_id: run.id).pluck(:name))
       .to match_array(%w[test.json test.patch matrix.json logs/17-debug.txt])

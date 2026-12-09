@@ -109,6 +109,7 @@ class TopicsController < ApplicationController
     load_commit_summary
     @related = Topics::RelatedThreads.new(@topic)
     @triage_run = Triage::Visibility.new(@topic, current_user).page_run
+    @triage_param = params[:triage].presence if params[:triage].is_a?(String)
     @lineage = Lineage::ThreadPresenter.new(@topic, ordinals: @message_numbers)
     # lazy object, not a load_* call like its neighbours - the view decides
     # whether anything is needed, so this must not query on its own

@@ -39,9 +39,13 @@ class FeatureGroup < ApplicationRecord
     raise ArgumentError, "cannot merge into itself" if other.id == id
 
     transaction do
+      moved = FeatureGroupTopic.where(feature_group_id: id).pluck(:topic_id)
       FeatureGroupTopic.where(feature_group_id: id).update_all(feature_group_id: other.id)
       FeatureGroup.where(merged_into_id: id).update_all(merged_into_id: other.id)
       update!(merged_into: other)
+      BugState.where(topic_id: moved).pluck(:topic_id).each do |topic_id|
+        Bugs::Log.record!(topic_id: topic_id, kind: "group_merge", diff: { "feature_group_id" => [ id, other.id ] })
+      end
     end
   end
 

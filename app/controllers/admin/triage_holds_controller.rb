@@ -8,7 +8,6 @@ class Admin::TriageHoldsController < Admin::BaseController
   def index
     @holds = TriageHold.active.includes(:topic, :triage_run).order(created_at: :desc, id: :desc).to_a
     @current_runs = TriageRun.done.latest_for(@holds.map(&:topic_id)).index_by(&:topic_id)
-    @dry_count = Triage::Holds.releasable_dry.count
   end
 
   def release

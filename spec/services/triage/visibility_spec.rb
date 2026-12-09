@@ -29,7 +29,7 @@ RSpec.describe Triage::Visibility do
     it "shows the latest published run to everyone but admins, who get the latest done run" do
       old = run_on(age: 3)
       published = run_on(age: 2)
-      held = run_on(age: 1, held: "dry")
+      held = run_on(age: 1, held: "security")
       run_on(status: "failed")
 
       expect(vis(nil).page_run).to eq(published)
@@ -48,17 +48,17 @@ RSpec.describe Triage::Visibility do
 
     it "selects an unpublished run by id for admins only" do
       run_on(age: 2)
-      dry = run_on(age: 1, held: "dry")
+      unpub = run_on(age: 1, held: "security")
       failed = run_on(status: "failed")
 
-      expect(vis(nil).page_run(dry.id)).to be_nil
-      expect(vis(member).page_run(dry.id)).to be_nil
-      expect(vis(admin).page_run(dry.id)).to eq(dry)
+      expect(vis(nil).page_run(unpub.id)).to be_nil
+      expect(vis(member).page_run(unpub.id)).to be_nil
+      expect(vis(admin).page_run(unpub.id)).to eq(unpub)
       expect(vis(admin).page_run(failed.id)).to be_nil
     end
 
     it "serves a released held run to everyone" do
-      released = run_on(held: "dry", released_at: Time.current)
+      released = run_on(held: "security", released_at: Time.current)
 
       expect(vis(nil).page_run).to eq(released)
     end
@@ -154,9 +154,9 @@ RSpec.describe Triage::Visibility do
       expect(vis(admin).file_visible?(patch)).to be(true)
     end
 
-    it "withholds a reused test while the owner run is dry-held and unreleased" do
+    it "withholds a reused test while the owner run is security-held and unreleased" do
       run_on(owner, age: 1).then { |r| file_of(r, "test.patch") }
-      source = run_on(owner, held: "dry")
+      source = run_on(owner, held: "security")
       patch = file_of(source, "test.patch")
       run = reusing_run
 
@@ -181,12 +181,13 @@ RSpec.describe Triage::Visibility do
       names = %w[test.json debug.patch custom_builds.json logs/16-debug.txt]
       visible = names.index_with { |name| vis(nil).file_visible?(file_of(source, name)) }
 
-      expect(visible).to eq("test.json" => true, "debug.patch" => true, "custom_builds.json" => false, "logs/16-debug.txt" => false)
+      expect(visible).to eq("test.json" => false, "debug.patch" => false, "custom_builds.json" => false, "logs/16-debug.txt" => false)
+      expect(names.map { |name| vis(admin).file_visible?(source.files.find_by(name:)) }).to eq([ true, true, false, false ])
     end
 
     it "does not serve an owner's test through a thread that only has unpublished reusing runs" do
       patch = file_of(run_on(owner), "test.patch")
-      run_on(test_topic_id: owner.id, held: "dry")
+      run_on(test_topic_id: owner.id, held: "security")
 
       expect(vis(nil).file_visible?(patch)).to be(false)
       expect(vis(admin).file_visible?(patch)).to be(true)
@@ -196,14 +197,15 @@ RSpec.describe Triage::Visibility do
   describe "#file_visible?" do
     let(:run) { run_on }
 
-    it "serves the public files and cell logs to everyone" do
-      names = Triage::Visibility::PUBLIC_FILE_NAMES + %w[logs/16-debug.txt]
+    it "shows members only test.patch" do
+      %w[test.patch test.json debug.patch custom_builds.json logs/16-debug.txt matrix.json].each { |n| file_of(run, n) }
 
-      expect(names.map { |name| vis(nil).file_visible?(file_of(run, name)) }).to all(be(true))
+      expect(run.files.select { |f| vis(member).file_visible?(f) }.map(&:name)).to eq([ "test.patch" ])
+      expect(run.files.count { |f| vis(admin).file_visible?(f) }).to eq(6)
     end
 
     it "serves the agent logs, the matrix and the proofs to admins only" do
-      names = Triage::Visibility::AGENT_LOGS + %w[matrix.json points.json bisect.json]
+      names = Triage::Processor::Uploads::AGENT_LOGS + %w[matrix.json points.json bisect.json]
       files = names.map { |name| file_of(run, name) }
 
       expect(files.map { |f| vis(member).file_visible?(f) }).to all(be(false))
@@ -211,7 +213,7 @@ RSpec.describe Triage::Visibility do
     end
 
     it "serves the files of an unpublished run to admins only" do
-      patch = file_of(run_on(held: "dry"), "test.patch")
+      patch = file_of(run_on(held: "security"), "test.patch")
 
       expect(vis(member).file_visible?(patch)).to be(false)
       expect(vis(admin).file_visible?(patch)).to be(true)
@@ -257,14 +259,14 @@ RSpec.describe Triage::Visibility do
 
     it "hides a link made by a run that is not published from non-admins" do
       run_on(other)
-      dry = run_on(held: "dry")
+      unpub = run_on(held: "security")
       link = link_to(other)
-      link.update!(triage_run: dry)
+      link.update!(triage_run: unpub)
 
       expect(vis(nil).link_visible?(link)).to be(false)
       expect(vis(admin).link_visible?(link)).to be(true)
 
-      dry.update!(released_at: Time.current)
+      unpub.update!(released_at: Time.current)
       expect(vis(nil).link_visible?(link.reload)).to be(true)
     end
 
@@ -286,7 +288,7 @@ RSpec.describe Triage::Visibility do
     end
 
     it "hides a link to a thread without a public triage from non-admins" do
-      run_on(other, held: "dry")
+      run_on(other, held: "security")
       link = link_to(other)
 
       expect(vis(nil).link_visible?(link)).to be(false)

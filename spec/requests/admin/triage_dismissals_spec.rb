@@ -113,4 +113,12 @@ RSpec.describe "Admin::TriageDismissals", type: :request do
       end
     end
   end
+
+  it "logs link_remove for an admin dismissal" do
+    sign_in_as(create(:user, admin: true))
+    create(:bug_state, topic: topic)
+    link_pair
+    post link_admin_triage_dismissals_path, params: { topic_id: topic.id, other_topic_id: other.id }
+    expect(BugEdit.where(topic_id: topic.id, kind: "link_remove").sole.diff).to eq({ "other_topic_id" => other.id })
+  end
 end

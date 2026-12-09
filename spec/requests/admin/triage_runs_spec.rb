@@ -5,7 +5,7 @@ RSpec.describe "Admin::TriageRuns", type: :request do
     sign_in_as(create(:user, admin: false))
     get admin_triage_runs_path
     expect(response).to redirect_to(root_path)
-    post release_admin_triage_run_path(create(:triage_run))
+    post requeue_admin_triage_run_path(create(:triage_run))
     expect(response).to redirect_to(root_path)
   end
 
@@ -21,9 +21,6 @@ RSpec.describe "Admin::TriageRuns", type: :request do
       create(:triage_run, topic: create(:topic, title: "Crash in foo"), model: "claude-opus", effort: "high", verdict: "confirmed_bug",
                           repro_status: "reproduced", input_tokens: 4321, duration_s: 12.0, result: { "summary" => "<b>boom</b>" })
     end
-    let!(:dry) do
-      create(:triage_run, topic: create(:topic, title: "Dry thread"), held: "dry", input_tokens: 10, verdict: "needs_info", result: { "summary" => "s" })
-    end
     let!(:secure) do
       create(:triage_run, topic: create(:topic, title: "Secure thread"), held: "security")
     end
@@ -34,9 +31,9 @@ RSpec.describe "Admin::TriageRuns", type: :request do
     it "lists every run with counts" do
       get admin_triage_runs_path(sort: "tokens")
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("Crash in foo", "Dry thread", "Secure thread", "Broken run", "4321", "schema")
-      expect(response.body).to include("requeue:", "first:", "remaining", "failed: 1", "done: 3", "held dry: 1", "held security: 1")
-      expect(response.body.index("Crash in foo")).to be < response.body.index("Dry thread")
+      expect(response.body).to include("Crash in foo", "Secure thread", "Broken run", "4321", "schema")
+      expect(response.body).to include("requeue:", "first:", "remaining", "failed: 1", "done: 2", "held security: 1")
+      expect(response.body.index("Crash in foo")).to be < response.body.index("Secure thread")
     end
 
     it "filters by status, phase and held" do
@@ -44,17 +41,13 @@ RSpec.describe "Admin::TriageRuns", type: :request do
       expect(response.body).to include("Broken run")
       expect(response.body).not_to include("Crash in foo")
 
-      get admin_triage_runs_path(held: "dry")
-      expect(response.body).to include("Dry thread")
-      expect(response.body).not_to include("Secure thread")
-
       get admin_triage_runs_path(held: "security")
       expect(response.body).to include("Secure thread")
-      expect(response.body).not_to include("Dry thread")
+      expect(response.body).not_to include("Crash in foo")
 
       get admin_triage_runs_path(held: "none", status: "done")
       expect(response.body).to include("Crash in foo")
-      expect(response.body).not_to include("Dry thread", "Secure thread", "Broken run")
+      expect(response.body).not_to include("Secure thread", "Broken run")
 
       create(:triage_run, topic: create(:topic, title: "Requeued one"), phase: "requeue")
       get admin_triage_runs_path(phase: "requeue")
@@ -89,7 +82,7 @@ RSpec.describe "Admin::TriageRuns", type: :request do
 
     it "sorts by duration" do
       get admin_triage_runs_path(sort: "duration")
-      expect(response.body.index("Crash in foo")).to be < response.body.index("Dry thread")
+      expect(response.body.index("Crash in foo")).to be < response.body.index("Secure thread")
     end
 
     it "shows a run with files, matrix, commits, links and escaped logs" do
@@ -117,14 +110,6 @@ RSpec.describe "Admin::TriageRuns", type: :request do
     it "shows the error and renders a bare run" do
       get admin_triage_run_path(failed)
       expect(response.body).to include("schema: bad", "schema")
-      expect(response.body).not_to include("Release")
-    end
-
-    it "shows the release button for a dry run only" do
-      get admin_triage_run_path(dry)
-      expect(response.body).to include("Release")
-      get admin_triage_run_path(secure)
-      expect(response.body).not_to include(release_admin_triage_run_path(secure))
     end
 
     it "404s an unknown run" do
@@ -149,33 +134,6 @@ RSpec.describe "Admin::TriageRuns", type: :request do
         target = create(:topic)
         done.topic.update!(merged_into_topic_id: target.id)
         expect { post requeue_admin_triage_run_path(done) }.not_to change(TriageRequest, :count)
-        expect(flash[:alert]).to be_present
-      end
-    end
-
-    describe "release" do
-      it "publishes a dry run" do
-        post release_admin_triage_run_path(dry)
-        expect(dry.reload.released_at).to be_present
-        expect(dry.released_by).to eq(admin)
-        expect(flash[:notice]).to be_present
-      end
-
-      it "refuses a done, a security-held and an already released run" do
-        post release_admin_triage_run_path(done)
-        expect(flash[:alert]).to be_present
-        post release_admin_triage_run_path(secure)
-        expect(secure.reload.released_at).to be_nil
-        expect(flash[:alert]).to be_present
-        post release_admin_triage_run_path(dry)
-        post release_admin_triage_run_path(dry)
-        expect(flash[:alert]).to include("already released")
-      end
-
-      it "refuses a dry run of a thread under a security hold" do
-        create(:triage_hold, topic: dry.topic, reason: "security")
-        post release_admin_triage_run_path(dry)
-        expect(dry.reload.released_at).to be_nil
         expect(flash[:alert]).to be_present
       end
     end

@@ -1,0 +1,23 @@
+h3.modal-side-heading Thread
+- if facts
+  dl.triage-thread
+    div
+      dt Replies
+      dd = facts.has_replies ? "yes" : "no"
+    div
+      dt Patch posted
+      dd = facts.has_patch ? "yes" : "no"
+    div
+      dt Commitfest
+      dd
+        - if patches.any?
+          = safe_join(patches.map { |p| link_to(p.title, "https://commitfest.postgresql.org/patch/#{p.external_id}/", target: "_blank", rel: "noopener") }, ", ")
+        - else
+          = facts.in_commitfest ? "yes" : "not in a commitfest"
+    div
+      dt Fix commit
+      dd = facts.fixed_at ? facts.fixed_at.strftime("%-d %b %Y") : "none"
+- elsif facts_visible
+  p.triage-muted.triage-thread Thread facts are not computed yet.
+- else
+  p.triage-muted.triage-thread Thread facts are not available.

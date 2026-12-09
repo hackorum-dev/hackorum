@@ -1,179 +1,127 @@
-- content_for :title, "Triage - #{@topic.title}"
-- header = @page.header
+- frame = TopicTriagesController::FRAME
+- state = @bug_state
 - matrix = @page.matrix
 - commits = @page.commits
-- files = @page.files
+- test_file = @page.files.find { |e| e[:file].name == "test.patch" }
 - files_note = @page.files_note
 - checked = @page.checked
 - prose = @page.prose
-- links = @page.links
-- related = @page.related
-- builds = @page.custom_builds
-- others = @page.earlier_runs
+- builds = @page.custom_builds if current_admin?
 - not_public = ->(kind, id) { @public_ids && !@public_ids[kind].include?(id) }
+- summary = state ? state.summary : prose[:summary]
+- impact_note = state ? state.impact_note : Bugs::Values.text_from_run(@run)["impact_note"]
 
-.triage-page
-  p.triage-back = link_to "Back to thread", topic_path(@topic)
-  h1 = @topic.title
-  - if current_admin? && (held = triage_held_label(@run))
-    .triage-banner = held
-  - if @current && @current != @run
-    p.triage-notice
-      | Not the current triage of this thread.
-      = " "
-      = link_to "Current triage", topic_triage_path(@topic)
-  p.triage-headline = triage_headline(header)
-  - if header[:tags].any?
-    p.triage-tags = triage_tag_line(header[:tags])
-  - if current_admin?
-    .triage-admin
-      = link_to "Admin run page", admin_triage_run_path(@run)
-      - if @hold
-        = link_to "Active #{@hold.reason} hold", admin_triage_holds_path
-      = button_to "Re-queue thread", requeue_admin_triage_run_path(@run), method: :post, class: "button-secondary button-small", form: { data: { turbo_confirm: "Queue this thread for another triage run?" } }
-      - if @run.held == "dry" && @run.released_at.nil? && @hold.nil?
-        = button_to "Release dry run", release_admin_triage_run_path(@run), method: :post, class: "button-secondary button-small", form: { data: { turbo_confirm: "Publish this run?" } }
+= turbo_frame_tag frame, target: "_top"
+  .triage-dialog
+    - flash.each do |type, message|
+      .flash class=type data-controller="flash"
+        = flash_icon(type)
+        span.flash-message = message
+        button.flash-close type="button" aria-label="Dismiss message" data-action="flash#dismiss" x
 
-  - if matrix
-    = render "topic_triages/matrix", matrix: matrix
+    .triage-dialog-head
+      span.modal-subtitle = triage_dialog_subtitle(@run)
+      - if current_admin?
+        = link_to "admin run page", admin_triage_run_path(@run), target: "_top", class: "triage-admin-link"
 
-  - fix_missing = @run.verdict == "confirmed_bug" && commits.none? { |c| c[:role] == "fix" }
-  - if commits.any? || fix_missing
-    ul.triage-list.triage-commits
-      - commits.each do |c|
-        li
-          = c[:role] == "fix" ? "Fixed by " : "Introduced by "
-          - if c[:commit]
-            = link_to triage_sha(c[:sha]), commit_web_url(c[:commit].sha), target: "_blank", rel: "noopener"
-            = " #{c[:commit].subject}"
-          - else
-            code = triage_sha(c[:sha])
-          - if c[:version].present?
-            = " (#{c[:version]})"
-          span.triage-muted = ", found by #{c[:found_by]}"
-      - if fix_missing
-        li No fix found.
+    - if current_admin? && (held = triage_held_label(@run))
+      .triage-banner = held
+    - if @current && @current != @run
+      p.triage-notice
+        | Not the current triage of this thread.
+        =< link_to "Current triage", topic_triage_path(@topic), data: { turbo_frame: frame }
+    - if current_admin?
+      .triage-admin
+        - if @hold
+          = link_to "Active #{@hold.reason} hold", admin_triage_holds_path, target: "_top"
+        = button_to "Re-queue thread", requeue_admin_triage_run_path(@run), method: :post, class: "button-secondary button-small", form: { data: { turbo_confirm: "Queue this thread for another triage run?" } }
 
-  - if current_admin? && @commit_links.any?
-    p.triage-label Commit links from triage
-    ul.triage-list
-      - @commit_links.each do |ct|
-        li
-          code = triage_sha(ct.commit.sha)
-          = " #{ct.commit.subject}"
-          = button_to "Remove", commit_admin_triage_dismissals_path, method: :post, params: { topic_id: @topic.id, commit_id: ct.commit_id }, class: "button-danger-secondary button-small", form: { class: "triage-inline-form", data: { turbo_confirm: "Remove this commit link for good?" } }
+    = render "topic_triages/classification", state: state, run: @run, topic: @topic, endorsers: @endorsers, llm_values: @llm_values, group: @group, also: triage_also(@run, commits), draft: @bug_draft
 
-  - if files.any? || files_note
-    h2 Files
-    - if files.any?
-      ul.triage-list.triage-files
-        - files.each do |entry|
-          - f = entry[:file]
-          li
-            = link_to f.name, file_topic_triage_path(@topic, f), data: { turbo: false }
-            span.triage-muted = " #{number_to_human_size(f.byte_size)}"
-            - if entry[:owner_topic].id != @topic.id
-              span.triage-muted = " test from thread "
-              = link_to entry[:owner_topic].title, topic_path(entry[:owner_topic])
-            - if not_public.(:files, f.id)
-              span.triage-admin-mark not public
-    - if files_note
-      p.triage-muted = files_note
+    .modal-split.triage-body
+      .modal-main.triage-main
+        - if summary.present?
+          h3.triage-heading Summary
+          .triage-prose = simple_format(h(summary))
 
-  - if checked
-    p.triage-muted = [ "Checked #{checked[:at].strftime('%Y-%m-%d')}", ("master @ #{triage_sha(checked[:master_sha])}" if checked[:master_sha].present?) ].compact.join(", ")
+        - if prose[:findings].any?
+          h3.triage-heading Findings
+          ul.triage-findings
+            - prose[:findings].each do |finding|
+              li = finding
 
-  - if prose[:summary]
-    h2 Summary
-    .triage-prose = simple_format(h(prose[:summary]))
+        - repro_text = [ prose[:repro_how], prose[:repro_reason] ].compact
+        - if matrix || repro_text.any? || test_file || files_note
+          h3.triage-heading Reproduction
+          - if matrix
+            = render "topic_triages/matrix", matrix: matrix
+          - if checked
+            p.triage-muted = [ "Checked #{checked[:at].strftime('%Y-%m-%d')}", ("master @ #{triage_sha(checked[:master_sha])}" if checked[:master_sha].present?) ].compact.join(", ")
+          - if repro_text.any?
+            .triage-prose
+              - repro_text.each do |text|
+                = simple_format(h(text))
+          - if test_file
+            - f = test_file[:file]
+            = render "topic_triages/test_patch", topic: @topic, file: f, text: patch_text(f)
+            - if test_file[:owner_topic].id != @topic.id || not_public.(:files, f.id)
+              p.triage-download
+                - if test_file[:owner_topic].id != @topic.id
+                  span.triage-muted = " test from thread "
+                  = link_to test_file[:owner_topic].title, topic_path(test_file[:owner_topic]), target: "_top"
+                - if not_public.(:files, f.id)
+                  span.triage-admin-mark not public
+          - if files_note
+            p.triage-muted = files_note
 
-  - if prose[:findings].any?
-    h2 Findings
-    ul.triage-findings
-      - prose[:findings].each do |finding|
-        li = finding
+        - if impact_note.present?
+          h3.triage-heading Why this impact
+          .triage-prose = simple_format(h(impact_note))
 
-  - if prose[:repro_how] || prose[:repro_reason]
-    h2 Reproduction
-    .triage-prose
-      - [ prose[:repro_how], prose[:repro_reason] ].compact.each do |text|
-        = simple_format(h(text))
+        - if @run.hardening && prose[:hardening_reason]
+          h3.triage-heading Hardening
+          .triage-prose = simple_format(h(prose[:hardening_reason]))
 
-  - effect_line = [ ("Effect: #{triage_words(prose[:effect])}" if prose[:effect]), ("reach: #{triage_words(prose[:reach])}" if prose[:reach]) ].compact.join(", ")
-  - if effect_line.present? || prose[:rationale]
-    h2 Effect and reach
-    .triage-prose
-      - if effect_line.present?
-        p = effect_line
-      - if prose[:rationale]
-        = simple_format(h(prose[:rationale]))
+        - fixes = commits.select { |c| c[:role] == "fix" }
+        - introduced = commits.reject { |c| c[:role] == "fix" }
+        - if commits.any? || @run.verdict == "confirmed_bug" || prose[:fix_evidence]
+          h3.triage-heading Commits
+          dl.triage-kv
+            - introduced.each do |c|
+              dt Introduced by
+              dd = triage_commit_line(c)
+            - if introduced.any? && prose[:introduced_evidence]
+              dt
+              dd.triage-muted = prose[:introduced_evidence]
+            - if fixes.any?
+              - fixes.each do |c|
+                dt Fix
+                dd = triage_commit_line(c)
+            - else
+              dt Fix
+              dd = [ "none found", prose[:fix_evidence] ].compact.join(" - ")
 
-  - if prose[:production_effect]
-    h2 Release builds
-    .triage-prose = simple_format(h(prose[:production_effect]))
+        - if current_admin? && @commit_links.any?
+          p.triage-label Commit links from triage
+          ul.triage-list
+            - @commit_links.each do |ct|
+              li
+                code = triage_sha(ct.commit.sha)
+                = " #{ct.commit.subject}"
+                = button_to "Remove", commit_admin_triage_dismissals_path, method: :post, params: { topic_id: @topic.id, commit_id: ct.commit_id }, class: "button-danger-secondary button-small", form: { class: "triage-inline-form", data: { turbo_frame: frame, turbo_confirm: "Remove this commit link for good?" } }
 
-  - if @run.hardening && prose[:hardening_reason]
-    h2 Hardening
-    .triage-prose = simple_format(h(prose[:hardening_reason]))
+        = render "topic_triages/links", topic: @topic, state: state, links: @page.links, suggestions: (state ? @suggestions : @page.related), adders: @link_adders || {}, not_public: not_public
 
-  - if prose[:fix_evidence] || prose[:introduced_evidence]
-    h2 Fix
-    .triage-prose
-      - if prose[:fix_evidence]
-        = simple_format(h(prose[:fix_evidence]))
-      - if prose[:introduced_evidence]
-        p.triage-label Introducing commit
-        = simple_format(h(prose[:introduced_evidence]))
+        - if builds.present?
+          h3.triage-heading Custom builds
+          ul.triage-list
+            - builds.each do |build|
+              li
+                = triage_custom_build(build)
+                - if build["why"].is_a?(String) && build["why"].present?
+                  div.triage-muted = build["why"]
 
-  - if links.any?
-    h2 Same bug as
-    ul.triage-list
-      - links.each do |link|
-        li
-          = link_to link[:topic].title, topic_path(link[:topic])
-          span.triage-muted = " - #{triage_evidence(link[:evidence])} - "
-          = link_to "triage", topic_triage_path(link[:topic])
-          - if current_admin?
-            = button_to "Remove link", link_admin_triage_dismissals_path, method: :post, params: { topic_id: @topic.id, other_topic_id: link[:topic].id }, class: "button-danger-secondary button-small", form: { class: "triage-inline-form", data: { turbo_confirm: "Remove this same-bug link for good?" } }
-          - if (detail = triage_link_detail(link[:details]))
-            div.triage-muted = detail
-          - if not_public.(:links, link[:topic].id)
-            span.triage-admin-mark not public
-
-  - if related.any?
-    h2 Related threads
-    ul.triage-list
-      - related.each do |entry|
-        li
-          = link_to entry[:topic].title, topic_path(entry[:topic])
-          - if entry[:relation].present?
-            span.triage-muted = " #{triage_words(entry[:relation])}"
-          - if not_public.(:related, entry[:topic].id)
-            span.triage-admin-mark not public
-          - if entry[:evidence].present?
-            div.triage-muted = entry[:evidence].to_s
-
-  - if builds.present?
-    h2 Custom builds
-    ul.triage-list
-      - builds.each do |build|
-        li
-          = triage_custom_build(build)
-          - if build["why"].is_a?(String) && build["why"].present?
-            div.triage-muted = build["why"]
-
-  - if others.any?
-    h2 Other runs
-    ul.triage-list
-      - others.each do |r|
-        li
-          - label = "#{(r.finished_at || r.created_at).strftime('%Y-%m-%d')} - run #{r.id}"
-          - if r.status == "done"
-            = link_to label, topic_triage_path(@topic, run: r.id)
-            - if (tags = Triage::Ingestor.tags_for(r)).any?
-              span.triage-muted = " #{triage_tag_line(tags)}"
-            - if current_admin? && (held = triage_held_label(r))
-              span.triage-admin-mark = held
-          - else
-            = current_admin? ? link_to(label, admin_triage_run_path(r)) : label
-            span.triage-muted = " #{[ r.status, r.failure_kind.presence ].compact.join(': ')}"
+      aside.modal-side.triage-side
+        = render "topic_triages/thread", facts: @facts, facts_visible: @facts_visible, patches: @commitfest_patches
+        - if state
+          = render "topic_triages/history", state: state, topic: @topic, run: @run, edits: @bug_edits

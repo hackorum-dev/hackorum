@@ -15,7 +15,8 @@ RSpec.describe "Thread page triage links", type: :request do
   it "shows the block with tag line and link for a published run" do
     published_run
     get topic_path(topic)
-    expect(sidebar.at_css(".sidebar-line").text).to include("Reproduced", "confirmed bug", "impact-high".tr("-", " "))
+    expect(sidebar.at_css(".sidebar-line").text).to eq("Confirmed bug, high impact")
+    expect(sidebar.at_css(".triage-sidebar-also").text).to eq("reproduced - has test")
     expect(sidebar.at_css("a")["href"]).to eq(topic_triage_path(topic))
   end
 
@@ -45,7 +46,7 @@ RSpec.describe "Thread page triage links", type: :request do
     published_run
     sign_in_as(admin)
     get topic_path(topic)
-    expect(sidebar.at_css(".sidebar-line").text).to include("Reproduced")
+    expect(sidebar.at_css(".sidebar-line").text).to eq("Confirmed bug, high impact")
     expect(sidebar.at_css(".triage-admin-mark")).to be_nil
   end
 
@@ -62,7 +63,7 @@ RSpec.describe "Thread page triage links", type: :request do
       NoteBuilder.new(author: create(:user)).create!(topic:, body: "people note @global #needs-review")
       get topic_path(topic)
       links = Nokogiri::HTML(response.body).css(".note-triage-link a")
-      expect(links.map { |a| a["href"] }).to eq([ topic_triage_path(topic) ])
+      expect(links.map { |a| a["href"] }).to eq([ topic_path(topic, triage: "open") ])
       expect(response.body.scan("Triage details").size).to eq(1)
     end
   end

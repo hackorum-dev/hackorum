@@ -40,7 +40,6 @@ RSpec.describe Triage::Page do
       expect(page.links).to eq([])
       expect(page.related).to eq([])
       expect(page.custom_builds).to be_nil
-      expect(page.earlier_runs).to eq([])
       expect(page.prose).to include(repro_how: nil, effect: nil, hardening_reason: nil, summary: "many bugs", findings: [])
     end
 
@@ -140,7 +139,7 @@ RSpec.describe Triage::Page do
 
       page = page_for(run)
 
-      expect(page.files.map { |e| [ e[:file].name, e[:owner_topic] ] }).to match_array([ [ "custom_builds.json", topic ], [ "test.patch", owner ] ])
+      expect(page.files.map { |e| [ e[:file].name, e[:owner_topic] ] }).to match_array([ [ "test.patch", owner ] ])
       expect(page.files_note).to be_nil
     end
 
@@ -195,7 +194,7 @@ RSpec.describe Triage::Page do
     it "costs the same queries for one link or several" do
       run = run_on
       others = create_list(:topic, 3).each { |t| run_on(t) }
-      unpublished = create(:topic).tap { |t| run_on(t, held: "dry") }
+      unpublished = create(:topic).tap { |t| run_on(t, held: "security") }
       create(:triage_link, pair: [ topic.id, others[0].id ].sort, triage_run: run)
       one = captured_queries { page_for(run, nil).links }.size
 
@@ -229,11 +228,12 @@ RSpec.describe Triage::Page do
     it "parses valid json and ignores garbage" do
       run = run_on
       file_of(run, "custom_builds.json", '[{"name":"b"}]')
-      expect(page_for(run).custom_builds).to eq([ { "name" => "b" } ])
+      expect(page_for(run).custom_builds).to be_nil
+      expect(page_for(run, admin).custom_builds).to eq([ { "name" => "b" } ])
 
       bad = run_on
       file_of(bad, "custom_builds.json", "{nope")
-      expect(page_for(bad).custom_builds).to be_nil
+      expect(page_for(bad, admin).custom_builds).to be_nil
     end
   end
 
@@ -244,26 +244,7 @@ RSpec.describe Triage::Page do
       page = page_for(run)
 
       expect(page.prose).to include(repro_how: nil, effect: nil, fix_evidence: nil, summary: "s")
-      expect(page.custom_builds).to eq([ { "a" => 1 } ])
-    end
-  end
-
-  describe "#earlier_runs" do
-    it "gives other published runs to members and every other run to admins" do
-      old = run_on(age: 3)
-      held = run_on(age: 2, held: "security")
-      failed = run_on(age: 1, status: "failed")
-      current = run_on
-      run_on(create(:topic))
-
-      expect(page_for(current).earlier_runs).to eq([ old ])
-      expect(page_for(current, admin).earlier_runs).to eq([ failed, held, old ])
-    end
-
-    it "does not load the results" do
-      run_on(age: 1)
-
-      expect(page_for(run_on).earlier_runs.sole.has_attribute?(:result)).to be(false)
+      expect(page_for(run, admin).custom_builds).to eq([ { "a" => 1 } ])
     end
   end
 

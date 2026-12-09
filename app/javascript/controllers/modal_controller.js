@@ -2,7 +2,21 @@ import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
   static targets = ["dialog", "frame"]
-  static values = { src: String }
+  static values = { src: String, autoOpen: Boolean }
+
+  connect() {
+    if (this.autoOpenValue && !this.dialogTarget.open) {
+      this.open()
+      this.dropTriageParam()
+    }
+  }
+
+  dropTriageParam() {
+    const url = new URL(location.href)
+    if (!url.searchParams.has("triage")) return
+    url.searchParams.delete("triage")
+    history.replaceState(history.state, "", url.pathname + url.search + url.hash)
+  }
 
   open(event) {
     event?.preventDefault()

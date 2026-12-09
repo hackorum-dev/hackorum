@@ -48,26 +48,37 @@ RSpec.describe "Topic triage page", type: :request do
       file_of(run, "custom_builds.json", [ { "base" => "17", "flavor" => "debug", "opts" => [ "--enable-injection-points" ],
                                              "patches" => [ "/job/debug.patch" ], "why" => "needs <injection> points", "ok" => true } ].to_json)
 
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
 
       expect(response).to have_http_status(:ok)
       body = response.body
-      expect(body).to include("Crash in hash join", "run #{run.id}", "claude-opus-5-5-high")
-      expect(body).to include("Reproduced - confirmed bug - impact high - regression - has test")
+      expect(body).to include('id="topic-triage-modal"', "LLM run ##{run.id} - claude-opus-5-5, high effort")
+      expect(body).to include("confirmed bug", "regression in 16 - reproduced - has test")
       expect(body).to include(">FAIL<", ">pass<", ">broken*<", "custom build")
-      expect(body).to include("d9d873bac67", "16-debug.txt", "test.patch", file_topic_triage_path(topic, run.files.find_by(name: "test.patch")))
-      expect(body).not_to include("agent-events", "matrix.json")
+      expect(body).to include("d9d873bac67", "triage-#{topic.id}-test.patch", file_topic_triage_path(topic, run.files.find_by(name: "test.patch")))
+      expect(body).not_to include("agent-events", "matrix.json", "16-debug.txt", "logs/", "Other runs")
       expect(body).to include("master @ 9526a19")
       expect(body).to include("Ran the reporter", "Release builds return wrong rows.", "No commit touches this path.", "Bisected to the planner change.")
-      expect(body).to include("Effect and reach", "Release builds", "Reproduction", "Fix")
-      expect(body).to include("Custom builds", "17 debug, options --enable-injection-points, patches debug.patch", "needs &lt;injection&gt; points")
-      expect(body).not_to include("/job/")
+      expect(body).to include("Summary", "Reproduction", "Why this impact", "Commits")
+      expect(body).not_to include("Custom builds", "injection", "/job/", "admin run page")
+    end
+
+    it "shows custom builds to admins" do
+      run = published_run
+      file_of(run, "custom_builds.json", [ { "base" => "17", "flavor" => "debug", "opts" => [ "--enable-injection-points" ],
+                                             "patches" => [ "/job/debug.patch" ], "why" => "needs <injection> points", "ok" => true } ].to_json)
+      sign_in_as(admin)
+
+      frame_get topic_triage_path(topic)
+
+      expect(response.body).to include("Custom builds", "17 debug, options --enable-injection-points, patches debug.patch", "needs &lt;injection&gt; points")
+      expect(response.body).not_to include("/job/")
     end
 
     it "escapes everything that comes from the result" do
       published_run
 
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
 
       expect(response.body).to include("&lt;script&gt;alert(1)&lt;/script&gt;")
       expect(response.body).not_to include("<script>alert(1)")
@@ -76,40 +87,27 @@ RSpec.describe "Topic triage page", type: :request do
     it "answers 404 without a published run" do
       run_on(status: "failed")
 
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
       expect(response).to have_http_status(:not_found)
 
-      get topic_triage_path(create(:topic))
+      frame_get topic_triage_path(create(:topic))
       expect(response).to have_http_status(:not_found)
     end
 
     it "answers 404 for a held-only thread to everyone but admins" do
       run = published_run(held: "security")
 
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
       expect(response).to have_http_status(:not_found)
 
       sign_in_as(member)
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
       expect(response).to have_http_status(:not_found)
 
       sign_in_as(admin)
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("held: security", "run #{run.id}")
-    end
-
-    it "shows admins a dry-held run with its banner and no banner on a public run" do
-      published_run(age: 1)
-      dry = published_run(held: "dry")
-      sign_in_as(admin)
-
-      get topic_triage_path(topic)
-      expect(response.body).to include("held: dry run, not public", "run #{dry.id}")
-
-      dry.update!(released_at: Time.current)
-      get topic_triage_path(topic)
-      expect(response.body).not_to include("held:")
+      expect(response.body).to include("held: security", "run ##{run.id}")
     end
 
     it "renders a multi-report run with its findings and no matrix" do
@@ -121,17 +119,17 @@ RSpec.describe "Topic triage page", type: :request do
         "findings" => [ "VACUUM loops on <toast>", "pg_dump misses a grant" ], "summary" => "Several reports"
       })
 
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Findings", "VACUUM loops on &lt;toast&gt;", "pg_dump misses a grant", "Several reports")
-      expect(response.body).not_to include("triage-matrix", "Reproduction")
+      expect(response.body).not_to include("triage-matrix", ">Reproduction<")
     end
 
     it "renders a run without a result" do
       run_on(result: nil)
 
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
 
       expect(response).to have_http_status(:ok)
     end
@@ -140,12 +138,12 @@ RSpec.describe "Topic triage page", type: :request do
       reasoned = result.merge("hardening" => { "is" => false, "reason" => "Not reachable from SQL." })
       run = published_run(hardening: false, result: reasoned)
 
-      get topic_triage_path(topic)
-      expect(response.body).not_to include("<h2>Hardening</h2>", "Not reachable from SQL.")
+      frame_get topic_triage_path(topic)
+      expect(response.body).not_to include(">Hardening<", "Not reachable from SQL.")
 
       run.update!(hardening: true, result: reasoned.merge("hardening" => { "is" => true, "reason" => "Missing check on input." }))
-      get topic_triage_path(topic)
-      expect(response.body).to include("<h2>Hardening</h2>", "Missing check on input.")
+      frame_get topic_triage_path(topic)
+      expect(response.body).to include(">Hardening<", "Missing check on input.")
     end
 
     it "links commits hackorum knows and shows others as plain shas" do
@@ -154,7 +152,7 @@ RSpec.describe "Topic triage page", type: :request do
       create(:triage_commit, triage_run: run, role: "fix", sha: known.sha, commit: known, found_by: "bisect")
       create(:triage_commit, triage_run: run, role: "introduced", sha: "e" * 40, version: "14")
 
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
 
       body = response.body
       expect(body).to include(%(href="https://github.com/postgres/postgres/commit/#{known.sha}"), "found by bisect")
@@ -173,30 +171,26 @@ RSpec.describe "Topic triage page", type: :request do
                   { "topic_id" => held.id, "relation" => "duplicate", "evidence" => "held evidence" } ]
       published_run(result: result.merge("related" => related))
 
-      get topic_triage_path(topic)
-      expect(response.body).to include("Same bug as", "Public twin", "same fix", "Related threads", "has fix", "same &lt;area&gt;")
+      frame_get topic_triage_path(topic)
+      expect(response.body).to include("Linked bugs", "Public twin", "same fix", "Suggested by the LLM", "has fix", "same &lt;area&gt;")
       expect(response.body).not_to include("Held twin", "held evidence")
 
       sign_in_as(admin)
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
       expect(response.body).to include("Public twin", "Held twin", "held evidence", "not public")
     end
 
-    it "lists earlier published runs for readers and every run for admins" do
+    it "lists no other runs, admins get the run page link" do
       old = published_run(age: 3)
-      dry = published_run(age: 2, held: "dry")
-      failed = run_on(age: 1, status: "failed")
       current = published_run
 
-      get topic_triage_path(topic)
-      expect(response.body).to include(topic_triage_path(topic, run: old.id))
-      expect(response.body).not_to match(/run #{dry.id}\b|run #{failed.id}\b/)
+      frame_get topic_triage_path(topic)
+      expect(response.body).not_to include(topic_triage_path(topic, run: old.id), "Other runs", "admin run page")
 
       sign_in_as(admin)
-      get topic_triage_path(topic)
-      expect(response.body).to include("run #{current.id}", topic_triage_path(topic, run: dry.id), "run #{failed.id}", "failed")
-      expect(response.body).not_to include(topic_triage_path(topic, run: failed.id))
-      expect(response.body).to include("Other runs")
+      frame_get topic_triage_path(topic)
+      expect(response.body).to include("admin run page", admin_triage_run_path(current))
+      expect(response.body).not_to include("Other runs", admin_triage_run_path(old))
     end
   end
 
@@ -219,7 +213,7 @@ RSpec.describe "Topic triage page", type: :request do
 
       [ nil, member ].each do |user|
         sign_in_as(user) if user
-        get topic_triage_path(topic)
+        frame_get topic_triage_path(topic)
         expect(response).to have_http_status(:ok)
         expect(response.body).to include("Public twin")
         expect(response.body).not_to include("/admin", "Re-queue", "Remove", "Commit links", "Fix hash join rows", "run page")
@@ -227,66 +221,86 @@ RSpec.describe "Topic triage page", type: :request do
       end
     end
 
-    it "gives admins the run pages, re-queue and the removal of links and triage commit links" do
+    it "gives admins the run pages, re-queue and the removal of triage commit links" do
       failed = admin_setup
       run = published_run
 
       sign_in_as(admin)
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
 
       body = response.body
-      expect(body).to include(%(href="#{admin_triage_run_path(run)}"), %(href="#{admin_triage_run_path(failed)}"), requeue_admin_triage_run_path(run))
-      expect(body).to include(link_admin_triage_dismissals_path, %(name="other_topic_id" value="#{twin.id}"))
+      expect(body).to include(%(href="#{admin_triage_run_path(run)}"), requeue_admin_triage_run_path(run))
+      expect(body).not_to include(admin_triage_run_path(failed))
+      expect(body).not_to include(link_admin_triage_dismissals_path, "Remove link")
       expect(body).to include(commit_admin_triage_dismissals_path, %(name="commit_id" value="#{fix.id}"), "Fix hash join rows")
       expect(body).not_to include(%(name="commit_id" value="#{trailer.id}"), "Trailer commit")
-      expect(body).not_to include(release_admin_triage_run_path(run), admin_triage_holds_path)
+      expect(body).not_to include(admin_triage_holds_path)
+    end
+  end
+
+  describe "linked bugs" do
+    let(:twin) { create(:topic, title: "Public twin") }
+    let!(:state) { create(:bug_state, topic: topic, triage_run: published_run) }
+
+    before { create(:triage_link, pair: [ topic.id, twin.id ].sort) }
+
+    it "gives admins the remove act but no hard remove" do
+      sign_in_as(admin)
+      frame_get topic_triage_path(topic)
+
+      expect(response.body).to include(unlink_topic_bug_review_path(topic))
+      expect(response.body).not_to include("Remove link", link_admin_triage_dismissals_path)
     end
 
-    it "offers the release of a dry run while the thread has no active hold" do
-      dry = published_run(held: "dry")
-      sign_in_as(admin)
+    it "offers a link form with search and both relations" do
+      sign_in_as(member)
+      frame_get topic_triage_path(topic)
 
-      get topic_triage_path(topic)
-      expect(response.body).to include(release_admin_triage_run_path(dry))
-
-      hold(topic)
-      get topic_triage_path(topic)
-      expect(response.body).not_to include(release_admin_triage_run_path(dry))
-      expect(response.body).to include(admin_triage_holds_path)
+      page = Nokogiri::HTML(response.body)
+      form = page.at_css("details.triage-link-add form[action='#{link_topic_bug_review_path(topic)}']")
+      expect(page.at_css("details.triage-link-add > summary").text).to include("Link a thread")
+      expect(form["data-turbo-frame"]).to eq(TopicTriagesController::FRAME)
+      expect(form.at_css("input[name=lock_version]")["value"]).to eq(state.lock_version.to_s)
+      expect(form.at_css("[data-controller~=autocomplete]")["data-autocomplete-url-value"]).to eq(threads_bugs_path(exclude: topic.id))
+      query = form.at_css("input[name=other_topic_query]")
+      expect(query["placeholder"]).to eq("Thread title, id or link")
+      expect(query["data-autocomplete-target"]).to eq("input")
+      expect(form.at_css("input[type=hidden][name=other_topic_id]")["data-autocomplete-target"]).to eq("value")
+      expect(form.css("button[name=relation], input[type=submit][name=relation]").map { |b| b["value"] }).to eq(%w[same_bug fix_together])
     end
   end
 
   describe "?run=" do
     let!(:old) { published_run(age: 3) }
-    let!(:dry) { published_run(age: 2, held: "dry") }
+    let!(:unpub) { published_run(age: 2, held: "security") }
     let!(:failed) { run_on(age: 1, status: "failed") }
     let!(:current) { published_run }
 
     it "selects an earlier published run for anyone" do
-      get topic_triage_path(topic, run: old.id)
+      frame_get topic_triage_path(topic, run: old.id)
 
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("run #{old.id}")
+      expect(response.body).to include("run ##{old.id}")
     end
 
     it "answers 404 for a run the reader may not see, with no fallback" do
-      [ dry.id, failed.id, run_on(create(:topic)).id, "junk", "#{old.id}x" ].each do |id|
-        get topic_triage_path(topic, run: id)
+      [ unpub.id, failed.id, run_on(create(:topic)).id, "junk", "#{old.id}x" ].each do |id|
+        frame_get topic_triage_path(topic, run: id)
         expect(response).to have_http_status(:not_found), "run=#{id}"
       end
 
-      get topic_triage_path(topic), params: { run: { id: old.id } }
+      frame_get topic_triage_path(topic), params: { run: { id: old.id } }
       expect(response).to have_http_status(:not_found)
     end
 
     it "lets admins select any done run of the topic" do
       sign_in_as(admin)
 
-      get topic_triage_path(topic, run: dry.id)
+      frame_get topic_triage_path(topic, run: unpub.id)
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("held: dry run, not public")
+      expect(response.body).to include("held: security")
 
-      get topic_triage_path(topic, run: failed.id)
+      frame_get topic_triage_path(topic, run: failed.id)
       expect(response).to have_http_status(:not_found)
     end
   end
@@ -296,11 +310,17 @@ RSpec.describe "Topic triage page", type: :request do
 
     before { topic.update!(merged_into_topic: target) }
 
-    it "redirects the page to the final topic's page" do
-      get topic_triage_path(topic, run: 7)
+    it "redirects the frame to the final topic's frame" do
+      frame_get topic_triage_path(topic, run: 7)
 
       expect(response).to have_http_status(:moved_permanently)
       expect(response).to redirect_to(topic_triage_path(target, run: 7))
+    end
+
+    it "redirects a direct visit to the final topic page with the dialog open" do
+      get topic_triage_path(topic, run: 7)
+
+      expect(response).to redirect_to(topic_path(target, triage: "7"))
     end
 
     it "redirects a file to the same file of the final topic" do
@@ -308,6 +328,56 @@ RSpec.describe "Topic triage page", type: :request do
 
       expect(response).to have_http_status(:moved_permanently)
       expect(response).to redirect_to(file_topic_triage_path(target, 12))
+    end
+  end
+
+  describe "the test.patch viewer" do
+    let!(:run) { published_run }
+    let!(:patch) { file_of(run, "test.patch", "--- a/x\n+++ b/x\n-old\n+new\n+more\n") }
+    let(:name) { "triage-#{topic.id}-test.patch" }
+
+    it "shows the row, stats and a lazy frame" do
+      frame_get topic_triage_path(topic)
+
+      body = response.body
+      expect(body).to include("details", "attachment-info", name, "Download", "patchset-added", "+2", "-1")
+      expect(body).to include('id="triage-test-patch-%d"' % patch.id, test_patch_topic_triage_path(topic, patch), 'loading="lazy"')
+    end
+
+    it "serves the patch in the lazy frame" do
+      get test_patch_topic_triage_path(topic, patch), headers: { "Turbo-Frame" => "triage-test-patch-#{patch.id}" }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('id="triage-test-patch-%d"' % patch.id, 'data-controller="diff-highlight"', "+more")
+      expect(response.body).to match(/<pre class="attachment-content">\s*<code[^>]*data-controller="diff-highlight"/)
+    end
+
+    it "downloads under the topic-specific name" do
+      get file_topic_triage_path(topic, patch)
+
+      expect(response.headers["Content-Disposition"]).to include(%(filename="#{name}"))
+    end
+
+    it "does not serve other files through the frame action" do
+      log = file_of(run, "logs/16-debug.txt")
+      get test_patch_topic_triage_path(topic, log), headers: { "Turbo-Frame" => "x" }
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "404s for a held run" do
+      hold(topic)
+      get test_patch_topic_triage_path(topic, patch), headers: { "Turbo-Frame" => "x" }
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "serves a held run to an admin" do
+      hold(topic)
+      sign_in_as(admin)
+      get test_patch_topic_triage_path(topic, patch), headers: { "Turbo-Frame" => "x" }
+
+      expect(response).to have_http_status(:ok)
     end
   end
 
@@ -322,15 +392,13 @@ RSpec.describe "Topic triage page", type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.media_type).to eq("text/plain")
       expect(response.headers["Content-Type"]).to include("charset=utf-8")
-      expect(response.headers["Content-Disposition"]).to start_with("attachment").and include('filename="test.patch"')
+      expect(response.headers["Content-Disposition"]).to start_with("attachment").and include(%(filename="triage-#{topic.id}-test.patch"))
       expect(response.headers["X-Content-Type-Options"]).to eq("nosniff")
       expect(response.headers["Cache-Control"]).to eq("private, no-store")
       expect(response.body).to eq("diff --git a/x b/x\n")
 
       get file_topic_triage_path(topic, log)
-      expect(response.media_type).to eq("text/plain")
-      expect(response.headers["Content-Disposition"]).to include('filename="16-debug.txt"')
-      expect(response.body).to eq("<html>not html</html>")
+      expect(response).to have_http_status(:not_found)
     end
 
     it "serves the agent logs and the proofs to admins only" do
@@ -367,16 +435,16 @@ RSpec.describe "Topic triage page", type: :request do
 
     it "answers 404 for files of an unpublished run and unknown ids" do
       published_run(age: 1)
-      dry_patch = file_of(published_run(held: "dry"), "test.patch")
+      unpub_patch = file_of(published_run(held: "security"), "test.patch")
       failed_patch = file_of(run_on(status: "failed"), "test.patch")
 
-      [ dry_patch.id, failed_patch.id, 0, "junk", "9" * 30 ].each do |id|
+      [ unpub_patch.id, failed_patch.id, 0, "junk", "9" * 30 ].each do |id|
         get file_topic_triage_path(topic, id)
         expect(response).to have_http_status(:not_found), "file #{id}"
       end
 
       sign_in_as(admin)
-      get file_topic_triage_path(topic, dry_patch)
+      get file_topic_triage_path(topic, unpub_patch)
       expect(response).to have_http_status(:ok)
     end
 
@@ -392,7 +460,7 @@ RSpec.describe "Topic triage page", type: :request do
         expect(response).to have_http_status(:not_found)
       end
 
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
       expect(response).to have_http_status(:ok)
       expect(response.body).to include(withheld, ">FAIL<", "Ran the reporter")
       expect(response.body).not_to include(file_topic_triage_path(topic, patch))
@@ -401,7 +469,7 @@ RSpec.describe "Topic triage page", type: :request do
       sign_in_as(admin)
       get file_topic_triage_path(topic, patch)
       expect(response).to have_http_status(:ok)
-      get topic_triage_path(topic)
+      frame_get topic_triage_path(topic)
       expect(response.body).to include("Files withheld: the thread has an active hold.", file_topic_triage_path(topic, patch))
     end
 
@@ -411,7 +479,7 @@ RSpec.describe "Topic triage page", type: :request do
       let!(:run) { published_run(test_topic_id: owner.id) }
 
       it "is served from the owner's run and named on the page" do
-        get topic_triage_path(topic)
+        frame_get topic_triage_path(topic)
         expect(response.body).to include("test from thread", "Original report", file_topic_triage_path(topic, owner_patch))
 
         get file_topic_triage_path(topic, owner_patch)
@@ -436,16 +504,195 @@ RSpec.describe "Topic triage page", type: :request do
         get file_topic_triage_path(topic, owner_patch)
         expect(response).to have_http_status(:not_found)
 
-        get topic_triage_path(topic)
+        frame_get topic_triage_path(topic)
         expect(response).to have_http_status(:ok)
         expect(response.body).to include(withheld)
         expect(response.body).not_to include("Original report", file_topic_triage_path(topic, owner_patch))
         expect(response.body).not_to match(/withheld|active hold|reviewed/i)
 
         sign_in_as(admin)
-        get topic_triage_path(topic)
+        frame_get topic_triage_path(topic)
         expect(response.body).to include("Test withheld")
       end
+    end
+  end
+
+  describe "direct visits" do
+    it "redirect to the topic page with the dialog open" do
+      run = published_run
+
+      get topic_triage_path(topic)
+      expect(response).to redirect_to(topic_path(topic, triage: "open"))
+
+      get topic_triage_path(topic, run: run.id)
+      expect(response).to redirect_to(topic_path(topic, triage: run.id.to_s))
+    end
+
+    it "keep the flash for the topic page" do
+      published_run
+      sign_in_as(member)
+      state = create(:bug_state, topic: topic, triage_run: TriageRun.last)
+
+      post agree_topic_bug_review_path(topic), params: { lock_version: state.lock_version }
+      follow_redirect!
+      expect(response).to redirect_to(topic_path(topic, triage: "open"))
+      follow_redirect!
+      expect(response.body).to include("Agreed")
+    end
+  end
+
+  describe "the dialog" do
+    let!(:run) { published_run }
+    let!(:state) { create(:bug_state, topic: topic, triage_run: run, impact: "high", effect: "wrong_results", affected_versions: %w[16 17], summary: "Edited summary text", impact_note: "Edited impact note") }
+
+    it "shows one classification row, the main column and the side column" do
+      file_of(run, "test.patch")
+      file_of(run, "logs/16-debug.txt")
+      group = create(:feature_group, name: "Executor")
+      FeatureGroupTopic.create!(topic:, feature_group: group, source: "llm")
+
+      frame_get topic_triage_path(topic)
+
+      body = response.body
+      html = Nokogiri::HTML(body)
+      row = html.at_css(".triage-classif")
+      expect(row.text).to include("confirmed bug", "high", "wrong results", "16, 17", "Executor", "LLM triage, not checked yet")
+      expect(html.css(".triage-classif").size).to eq(1)
+      expect(body).to include("Edited summary text", "Edited impact note", "triage-#{topic.id}-test.patch")
+      expect(body).not_to include("Hash join drops rows", "Other runs", "16-debug.txt", "<footer")
+      expect(html.at_css(".triage-side").text).to include("Thread", "History", "LLM triage, run ##{run.id}")
+    end
+
+    it "dialog without facts" do
+      frame_get topic_triage_path(topic)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Thread facts are not computed yet.")
+    end
+
+    it "shows the thread facts with the commitfest entry" do
+      create(:bug_thread, topic:, has_replies: true, has_patch: true, in_commitfest: true, fixed_at: Time.zone.local(2026, 3, 4))
+      cf = create(:commitfest_patch, external_id: 4242, title: "Fix hash join")
+      create(:commitfest_patch_topic, commitfest_patch: cf, topic:)
+
+      frame_get topic_triage_path(topic)
+
+      side = Nokogiri::HTML(response.body).at_css(".triage-thread").text
+      expect(side).to include("Replies", "yes", "Patch posted", "Commitfest", "Fix commit", "4 Mar 2026")
+      expect(response.body).to include("https://commitfest.postgresql.org/patch/4242/")
+      expect(side).not_to include("not computed")
+    end
+
+    it "hides thread facts of a held thread from members" do
+      held_run = published_run(held: "security", created_at: 1.hour.from_now)
+      state.update!(triage_run: held_run)
+      commit = create(:commit, committed_at: Time.zone.local(2026, 3, 4))
+      create(:triage_commit, triage_run: held_run, commit:, role: "fix")
+      Bugs::ThreadFacts.rebuild!
+      hold(topic)
+      expect(BugThread.find_by(topic_id: topic.id).fixed_at).to be_present
+
+      sign_in_as(member)
+      frame_get topic_triage_path(topic)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Thread facts are not available.", "LLM run ##{run.id}")
+      expect(response.body).not_to include("4 Mar 2026", "not computed")
+
+      sign_in_as(admin)
+      frame_get topic_triage_path(topic)
+      expect(response.body).to include("4 Mar 2026")
+    end
+
+    it "gives members the forms aimed at the frame" do
+      sign_in_as(member)
+      frame_get topic_triage_path(topic)
+
+      html = Nokogiri::HTML(response.body)
+      forms = html.css("form")
+      expect(forms).not_to be_empty
+      expect(forms.map { |f| f["data-turbo-frame"] }.uniq).to eq([ "topic-triage-modal" ])
+      edit = html.at_css("form.bug-form")
+      expect(edit.at_css("select[name='bug[verdict]']")).to be_present
+      expect(edit.at_css("select[name='feature_group']")).to be_nil
+      expect(edit.at_css("[data-controller='autocomplete'] input[name='feature_group_name'][data-autocomplete-target='input']")).to be_present
+      expect(edit.at_css("[data-controller='autocomplete'] input[type=hidden][name='feature_group'][data-autocomplete-target='value']")).to be_present
+      expect(edit.at_css("[data-controller='autocomplete']")["data-autocomplete-url-value"]).to eq(groups_bugs_path)
+      expect(edit.css("label.bug-chip input[type=checkbox][name='bug[affected_versions][]']")).not_to be_empty
+      expect(edit.at_css("input[type=checkbox][name='bug[affected_versions][]'][value='17'][checked]")).to be_present
+      expect(edit.at_css("textarea[name='bug[summary]']").text).to include("Edited summary text")
+      expect(edit.at_css("textarea[name='bug[impact_note]']").text).to include("Edited impact note")
+      expect(edit.css("textarea").map { |t| t["maxlength"] }).to eq([ Bugs::Values::TEXT_LIMIT.to_s ] * 2)
+      expect(response.body).to include(">Agree<", ">Edit<")
+    end
+
+    it "opens thread links in the whole page" do
+      other = create(:topic, title: "Public twin")
+      published_run(other)
+      create(:triage_link, pair: [ topic.id, other.id ].sort, evidence: "same_fix", source: "server")
+
+      frame_get topic_triage_path(topic)
+
+      link = Nokogiri::HTML(response.body).css("a").find { |a| a.text == "Public twin" }
+      expect(link["target"]).to eq("_top")
+    end
+
+    it "shows the review status of a checked bug" do
+      alice = create(:user, username: "alice")
+      Bugs::Log.record!(topic_id: topic.id, kind: "agree", user: alice)
+
+      frame_get topic_triage_path(topic)
+
+      expect(response.body).to include("Checked by alice")
+      expect(response.body).not_to include("not checked yet")
+    end
+  end
+
+  describe "review panel" do
+    let!(:run) { published_run }
+    let!(:state) { create(:bug_state, topic: topic, triage_run: run, impact: "high", human: true) }
+
+    it "shows values and endorsers to signed-in users on the current run" do
+      other = create(:user, username: "carol")
+      create(:bug_edit, topic: topic, user: other, kind: "agree")
+      state.update!(endorsement_count: 1)
+      sign_in_as(member)
+      frame_get topic_triage_path(topic)
+      expect(response.body).to include("carol")
+      expect(response.body).to include("Agree")
+      expect(response.body).to include("name=\"lock_version\"")
+    end
+
+    it "flags LLM differences with a take button" do
+      state.update!(llm_differs: true)
+      sign_in_as(member)
+      frame_get topic_triage_path(topic)
+      expect(response.body).to include("Take LLM values")
+    end
+
+    it "marks earlier agreements" do
+      state.update!(edited_at: 1.hour.ago)
+      create(:bug_edit, topic: topic, user: member, kind: "agree", created_at: 2.hours.ago)
+      frame_get topic_triage_path(topic)
+      expect(response.body).to include("earlier version")
+    end
+
+    it "has no panel on an older run" do
+      newer = published_run(age: -1)
+      frame_get topic_triage_path(topic, run: run.id)
+      expect(response.body).not_to include("bug-review-status")
+      frame_get topic_triage_path(topic)
+      expect(response.body).to include("bug-review-status")
+      expect(newer).to be_present
+    end
+
+    it "marks links added since the review" do
+      state.update!(reviewed_at: 2.days.ago)
+      other = create(:topic, title: "Twin")
+      published_run(other)
+      TriageLink.upsert_pair!(topic.id, other.id, evidence: "same_fix", source: "agent")
+      frame_get topic_triage_path(topic)
+      expect(response.body).to include("added since review")
     end
   end
 end

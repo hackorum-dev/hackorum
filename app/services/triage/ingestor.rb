@@ -79,6 +79,7 @@ module Triage
           held = Triage::Holds.decide!(@run, result: data, mechanical:)
           @run.finish!(status: "done", held:, **attrs)
           Triage::Publisher.call(@run)
+          Bugs::Seed.from_run!(@run)
         end
       rescue ActiveRecord::ActiveRecordError => e
         @run.reload

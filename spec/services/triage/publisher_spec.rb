@@ -21,7 +21,7 @@ RSpec.describe Triage::Publisher do
     held = create(:triage_run, held: "security", verdict: "confirmed_bug", result: triage_result)
     failed = create(:triage_run, status: "failed")
     old = create(:triage_run, verdict: "needs_info", repro_status: "unclear", created_at: 2.days.ago, result: triage_result("summary" => "old"))
-    create(:triage_run, topic: old.topic, held: "dry", verdict: "confirmed_bug", result: triage_result)
+    create(:triage_run, topic: old.topic, held: "security", verdict: "confirmed_bug", result: triage_result)
     [ held, failed, old ].each { |run| described_class.call(run) }
     expect(Note.where(author_id: Triage.bot_user.id).count).to eq(0)
     expect(CommitTopic.count).to eq(0)

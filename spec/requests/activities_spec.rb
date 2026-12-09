@@ -159,4 +159,29 @@ RSpec.describe "Activities", type: :request do
       expect(Nokogiri::HTML(activity_page(reader)).css(".activity-mark-read").size).to eq(1)
     end
   end
+
+  describe "bug changes" do
+    it "shows the thread title and the change line, and opens the triage page" do
+      state = seeded
+      state.topic.update!(title: "Crash in vacuum")
+      Bugs::Log.record!(topic_id: state.topic_id, kind: "agree", user: author)
+      Bugs::Log.record!(topic_id: state.topic_id, kind: "edit", user: reader, diff: { "impact" => %w[low high] })
+
+      page = activity_page(author)
+      expect(page).to include("Bug classification changed", "Crash in vacuum", "bob changed impact low -&gt; high")
+
+      activity = author.activities.sole
+      get read_activity_path(activity)
+      expect(response).to redirect_to(topic_path(state.topic, triage: "open"))
+    end
+
+    it "withholds the line once the thread is held" do
+      state = seeded
+      Bugs::Log.record!(topic_id: state.topic_id, kind: "agree", user: author)
+      Bugs::Log.record!(topic_id: state.topic_id, kind: "edit", user: reader, diff: { "impact" => %w[low high] })
+      create(:triage_hold, topic: state.topic)
+
+      expect(activity_page(author)).to include(missing)
+    end
+  end
 end

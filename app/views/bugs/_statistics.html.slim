@@ -1,0 +1,20 @@
+- monthly = @timeline.monthly
+- cumulative = @timeline.cumulative
+- totals = cumulative[:totals]
+
+.bug-halves
+  = render "bugs/fixing"
+  = render "bugs/categorization"
+
+p.bug-note = "The two charts below show all bug threads since #{Bugs::SINCE.strftime('%b %Y')}, also those that never needed a triage; the filters do not apply to them."
+
+section.bug-card
+  h2 Bugs reported and closed per month
+  p.bug-desc = "all bug threads since #{Bugs::SINCE.strftime('%b %Y')} - reported by the month of the first message, closed by the month of the first fix commit or of the person confirming the triage (#{Date.strptime(monthly[:categories].last, '%Y-%m').strftime('%B')} is partial)"
+  = stats_chart "grouped", bug_monthly_chart(monthly), css_class: "stats-chart bug-chart", label: "Bugs reported and closed per month"
+
+section.bug-card
+  h2 Reported and closed so far
+  p.bug-desc = "running totals of the chart above: #{number_with_delimiter(totals[:reported])} reported, #{number_with_delimiter(totals[:closed])} closed, #{number_with_delimiter(totals[:likely_closed])} most likely closed, #{number_with_delimiter(totals[:open])} open"
+  = stats_chart "stack", bug_running_chart(cumulative), css_class: "stats-chart bug-chart", label: "Reported and closed so far"
+  p.bug-small Most likely closed: the LLM says "not a bug" or "already fixed" but no fix commit is known. These become closed when a person confirms the triage, and count as closed in the month of that confirmation.

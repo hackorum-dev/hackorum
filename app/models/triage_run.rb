@@ -1,7 +1,7 @@
 class TriageRun < ApplicationRecord
   STATUSES = %w[claimed done failed timeout].freeze
   PHASES = %w[requeue first].freeze
-  HELD = %w[security dry].freeze
+  HELD = %w[security].freeze
   CLAIM_TTL = 1.hour
   TEXT_LIMITS = { error: 4000, failure_kind: 40, model: 100, effort: 100 }.freeze
 

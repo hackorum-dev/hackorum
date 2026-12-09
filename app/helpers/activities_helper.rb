@@ -10,6 +10,8 @@ module ActivitiesHelper
       else
         "Topic message received"
       end
+    when "bug_changed"
+      "Bug classification changed"
     else
       activity.activity_type.humanize
     end

@@ -64,7 +64,7 @@ module Triage
       published = TriageRun.published.where(topic_id: all.map { |l| l.other(topic.id) }).distinct.pluck(:topic_id).to_set unless visibility.admin?
       all.select { |l| visibility.link_visible?(l, published_topic_ids: published) }
         .sort_by { |l| [ EVIDENCE_ORDER.index(l.evidence) || EVIDENCE_ORDER.size, l.id ] }
-        .map { |l| { topic: l.topic_id == topic.id ? l.other_topic : l.topic, evidence: l.evidence, source: l.source, details: l.details } }
+        .map { |l| { topic: l.topic_id == topic.id ? l.other_topic : l.topic, evidence: l.evidence, relation: l.relation, source: l.source, details: l.details, updated_at: l.updated_at } }
     end
 
     def related
@@ -84,12 +84,6 @@ module Triage
       parsed.is_a?(Array) ? parsed.grep(Hash) : nil
     rescue JSON::ParserError, EncodingError
       nil
-    end
-
-    def earlier_runs
-      scope = TriageRun.without_result.where(topic_id: topic.id).where.not(id: run.id)
-      scope = scope.published unless visibility.admin?
-      scope.order(created_at: :desc, id: :desc).to_a
     end
 
     def prose

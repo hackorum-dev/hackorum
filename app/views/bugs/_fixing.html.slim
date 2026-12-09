@@ -1,0 +1,66 @@
+- filter = @filter
+- d = @dashboard
+- funnel = d.funnel
+- confirmed = { "verdict" => "confirmed_bug" }
+- open_confirmed = confirmed.merge("closure" => "open")
+.bug-half
+  p.bug-half-title Fixing
+
+  section.bug-card
+    h2 From report to fix - confirmed bugs
+    p.bug-desc each step counts the bugs that got at least that far
+    .bug-flow
+      - [ [ "Confirmed", :confirmed, confirmed ], [ "Got a reply", :replied, nil ], [ "Patch posted", :patch, nil ], [ "In commitfest", :commitfest, nil ], [ "Committed", :committed, confirmed.merge("closure" => "fixed") ] ].each do |label, key, changes|
+        .bug-step
+          .bug-step-label = label
+          - if changes
+            = link_to number_with_delimiter(funnel[key]), bugs_path(filter.with(changes)), class: "bug-step-value"
+          - else
+            .bug-step-value = number_with_delimiter(funnel[key])
+          .bug-step-bar
+            i style="width: #{bug_bar_width(funnel[key], funnel[:confirmed])}"
+    p.bug-small = funnel[:open_no_reply] == 1 ? "1 open bug has no reply at all." : "#{number_with_delimiter(funnel[:open_no_reply])} open bugs have no reply at all."
+
+  section.bug-card
+    - by_impact = d.open_by_impact
+    - open_total = by_impact.values.sum { |steps| steps.values.sum }
+    - max = by_impact.values.map { |steps| steps.values.sum }.max.to_i
+    h2 Open bugs by impact and state
+    p.bug-desc = "#{number_with_delimiter(open_total)} open confirmed #{'bug'.pluralize(open_total)} - each bug counted once, at its furthest step"
+    .bug-bars.is-narrow
+      - by_impact.each do |impact, steps|
+        - row = open_confirmed.merge("impact" => impact)
+        = bug_hbar impact == "none" ? "no impact set" : impact.humanize, steps.values.sum, max, filter, row, segments: steps.map { |step, n| [ n, BugsHelper::BUG_STEP_CLASSES[step], row.merge("step" => step) ] }
+    .bug-legend
+      - d.open_step_totals.each do |step, n|
+        = link_to bugs_path(filter.with(open_confirmed.merge("step" => step))), class: "bug-legend-item #{BugsHelper::BUG_STEP_CLASSES[step]}" do
+          = BugsHelper::BUG_STEP_LABELS[step]
+          strong = number_with_delimiter(n)
+
+  .bug-mini
+    section.bug-card
+      h2 Waiting time, open bugs
+      - waiting = d.waiting
+      = render "bugs/cols", rows: waiting.map { |k, n| [ Bugs::Dashboard::WAITING_LABELS[k], n, confirmed.merge("waiting" => k) ] }
+    section.bug-card
+      h2 Time to fix, fixed bugs
+      - fix = @timeline.time_to_fix
+      = render "bugs/cols", rows: fix.map { |k, n| [ Bugs::Dashboard::FIX_LABELS[k], n, nil ] }
+      p.bug-small = "first message to first fix commit, all fixed bug threads since #{Bugs::SINCE.strftime('%b %Y')} - the filters do not apply"
+
+  section.bug-card
+    - all_verdicts = filter.to_h["all"] == "1"
+    - versions = d.versions(all: all_verdicts)
+    - vmax = versions.map(&:last).max.to_i
+    h2 = all_verdicts ? "Branches, all verdicts" : "Branches, open bugs"
+    p.bug-desc
+      - if all_verdicts
+        = link_to "Open confirmed bugs only", bugs_path(filter.with("all" => nil))
+      - else
+        = link_to "All verdicts", bugs_path(filter.with("all" => "1"))
+    - if versions.any?
+      .bug-bars.is-narrow
+        - versions.each do |v, n|
+          = bug_hbar v, n, vmax, filter, { "version" => v }.merge(all_verdicts ? {} : open_confirmed)
+    - else
+      p.bug-small No branches recorded.

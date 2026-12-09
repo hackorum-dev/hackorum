@@ -1,0 +1,80 @@
+- filter = @filter
+- d = @dashboard
+- total = d.total
+- checked = d.checked
+.bug-half
+  p.bug-half-title Categorization
+
+  section.bug-card
+    h2 How much of the triage people checked
+    p.bug-desc = "#{number_with_delimiter(total)} triaged #{'thread'.pluralize(total)}"
+    - parts = [ [ "LLM only", checked[:llm_only], { "review" => "unreviewed" }, "is-r4" ], [ "changed since checked", checked[:stale], { "review" => "stale" }, "is-gray" ], [ "checked by 1 person", checked[:once], { "review" => "once" }, "is-r3" ], [ "checked by 2+", checked[:two_plus], { "review" => "reviewed" }, "is-r2" ] ]
+    - parts_total = parts.sum { |p| p[1] }
+    .bug-share
+      - parts.each do |label, n, changes, css|
+        - next if n.zero?
+        = link_to "", bugs_path(filter.with(changes)), class: "bug-seg #{css}", style: "flex: #{n}", title: "#{label}: #{n}", aria: { label: "#{label}: #{n}" }
+      - if parts_total.zero?
+        span.bug-seg.is-empty
+    .bug-legend
+      - parts.each do |label, n, changes, css|
+        = link_to bugs_path(filter.with(changes)), class: "bug-legend-item #{css}" do
+          = label
+          strong = number_with_delimiter(n)
+    - if checked[:llm_differs].positive?
+      p.bug-small = bug_filter_link("LLM re-run disagrees:", checked[:llm_differs], filter, "llm_differs" => "1")
+
+  section.bug-card
+    - verdicts = d.verdicts
+    - vmax = verdicts.values.map(&:first).max.to_i
+    h2 Verdicts
+    p.bug-desc
+      | bar = all threads, darker part = checked by people
+    .bug-bars
+      - verdicts.each do |verdict, (n, people)|
+        - row = { "verdict" => verdict }
+        = bug_hbar BugsHelper::BUG_VERDICT_LABELS[verdict], n, vmax, filter, row, segments: [ [ people, "is-r2", row ], [ n - people, "is-r4", row ] ]
+    - nab = d.not_a_bug
+    p.bug-small
+      | Not a bug:
+      = " "
+      = link_to "LLM #{number_with_delimiter(nab[:llm])}", bugs_path(filter.with("not_a_bug" => "llm"))
+      = ", "
+      = link_to "people #{number_with_delimiter(nab[:human])}", bugs_path(filter.with("not_a_bug" => "human"))
+      = ", they disagree on #{number_with_delimiter(nab[:llm_only] + nab[:human_only])}"
+      - if (nab[:llm_only] + nab[:human_only]).positive?
+        = " ("
+        = link_to "only the LLM #{number_with_delimiter(nab[:llm_only])}", bugs_path(filter.with("not_a_bug" => "llm_only"))
+        = ", "
+        = link_to "only people #{number_with_delimiter(nab[:human_only])}", bugs_path(filter.with("not_a_bug" => "human_only"))
+        = ")"
+
+  section.bug-card
+    - effects = d.effects
+    - emax = effects.values.max.to_i
+    h2 Effect
+    p.bug-desc confirmed bugs
+    .bug-bars
+      - effects.sort_by { |_, n| -n }.each do |effect, n|
+        = bug_hbar effect.humanize, n, emax, filter, { "effect" => effect, "verdict" => "confirmed_bug" }
+
+  section.bug-card
+    - groups = @groups
+    - ungrouped = groups.find { |g, _| g.nil? }&.last.to_i
+    - named = groups.select(&:first)
+    - grouped = named.sum(&:last)
+    - gmax = named.map(&:last).max.to_i
+    h2 Feature groups
+    p.bug-desc
+      = "#{number_with_delimiter(grouped)} grouped, "
+      = link_to "#{number_with_delimiter(ungrouped)} without a group", bugs_path(filter.with("group" => "none"))
+    - if named.any?
+      .bug-bars.is-wide
+        - named.first(5).each do |g, n|
+          = bug_hbar g.name, n, gmax, filter, { "group" => g.slug }
+      - if named.size > 5
+        details.bug-more
+          summary = "all #{named.size} groups"
+          .bug-bars.is-wide
+            - named.drop(5).each do |g, n|
+              = bug_hbar g.name, n, gmax, filter, { "group" => g.slug }

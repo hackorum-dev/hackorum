@@ -37,14 +37,4 @@ RSpec.describe Triage::Setup do
     expect(Triage::TAGS).to eq(Triage::REPRO_TAGS + Triage::VERDICT_TAGS + Triage::IMPACT_TAGS + Triage::FLAG_TAGS)
     expect(Triage::TAGS.size).to eq(15)
   end
-
-  describe ".publish?" do
-    it "is off by default" do
-      with_env("TRIAGE_PUBLISH" => nil) { expect(Triage.publish?).to be(false) }
-    end
-
-    it "is on with TRIAGE_PUBLISH=1" do
-      with_env("TRIAGE_PUBLISH" => "1") { expect(Triage.publish?).to be(true) }
-    end
-  end
 end

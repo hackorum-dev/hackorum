@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_02_120000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_10_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -91,6 +91,56 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_120000) do
     t.datetime "updated_at", null: false
     t.integer "byte_size", default: 0, null: false
     t.index ["message_id"], name: "index_attachments_on_message_id"
+  end
+
+  create_table "bug_edits", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.bigint "user_id"
+    t.string "kind", null: false
+    t.jsonb "diff", default: {}, null: false
+    t.boolean "endorses", default: true, null: false
+    t.bigint "reverted_edit_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["created_at"], name: "index_bug_edits_on_created_at"
+    t.index ["topic_id", "id"], name: "index_bug_edits_on_topic_id_and_id"
+    t.index ["user_id"], name: "index_bug_edits_on_user_id"
+  end
+
+  create_table "bug_states", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.bigint "triage_run_id"
+    t.string "verdict", null: false
+    t.string "impact"
+    t.string "effect"
+    t.string "affected_versions", default: [], null: false, array: true
+    t.boolean "human", default: false, null: false
+    t.boolean "llm_differs", default: false, null: false
+    t.datetime "edited_at"
+    t.datetime "reviewed_at"
+    t.integer "endorsement_count", default: 0, null: false
+    t.integer "lock_version", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.text "summary"
+    t.text "impact_note"
+    t.index ["affected_versions"], name: "index_bug_states_on_affected_versions", using: :gin
+    t.index ["human", "endorsement_count"], name: "index_bug_states_on_human_and_endorsement_count"
+    t.index ["topic_id"], name: "index_bug_states_on_topic_id", unique: true
+    t.index ["triage_run_id"], name: "index_bug_states_on_triage_run_id"
+    t.index ["verdict"], name: "index_bug_states_on_verdict"
+  end
+
+  create_table "bug_threads", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.datetime "reported_at", null: false
+    t.boolean "has_replies", default: false, null: false
+    t.boolean "has_patch", default: false, null: false
+    t.boolean "in_commitfest", default: false, null: false
+    t.datetime "fixed_at"
+    t.datetime "refreshed_at", null: false
+    t.index ["reported_at"], name: "index_bug_threads_on_reported_at"
+    t.index ["topic_id"], name: "index_bug_threads_on_topic_id", unique: true
   end
 
   create_table "classification_runs", force: :cascade do |t|
@@ -1369,8 +1419,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_120000) do
     t.jsonb "details", default: {}, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "relation", default: "same_bug", null: false
     t.index ["other_topic_id"], name: "index_triage_links_on_other_topic_id"
     t.index ["topic_id", "other_topic_id"], name: "index_triage_links_on_topic_id_and_other_topic_id", unique: true
+    t.check_constraint "relation::text = ANY (ARRAY['same_bug'::character varying::text, 'fix_together'::character varying::text])", name: "triage_links_relation"
     t.check_constraint "topic_id < other_topic_id", name: "triage_links_ordered"
   end
 
@@ -1472,6 +1524,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_02_120000) do
   add_foreign_key "aliases", "users"
   add_foreign_key "api_tokens", "users"
   add_foreign_key "attachments", "messages"
+  add_foreign_key "bug_edits", "topics"
+  add_foreign_key "bug_edits", "users"
+  add_foreign_key "bug_states", "topics"
+  add_foreign_key "bug_states", "triage_runs", on_delete: :nullify
+  add_foreign_key "bug_threads", "topics", on_delete: :cascade
   add_foreign_key "classification_runs", "feature_groups", on_delete: :nullify
   add_foreign_key "classification_runs", "topics"
   add_foreign_key "commit_files", "commits"
