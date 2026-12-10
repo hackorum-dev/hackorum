@@ -543,9 +543,9 @@ In this order:
    Expect `restore ok`, a gap in `up{job="hackorum_web"}`, Grafana up throughout, the same DKIM `.public.dns.txt` as
    before. Then set `STAGING_WIPE_DRILL=true`.
 
-## Feature dashboard rollout
+## Bug and feature dashboard rollout
 
-Run in this order with `bin/rails` (on the box: `$DCH exec web bin/rails ...`). Prod gets it together with the bug dashboard.
+Run in this order with `bin/rails` (on the box: `$DCH exec web bin/rails ...`). Covers the bug dashboard, feature tree and feature dashboard, which reach prod together.
 
 1. Pre-flight, before migrating: the `managed_by` migration stops if people used managed tags
    (classify and triage tags) in active global notes. Find them first and fix or delete the notes:
@@ -561,14 +561,21 @@ Run in this order with `bin/rails` (on the box: `$DCH exec web bin/rails ...`). 
            'impact-medium','impact-low','hardening','regression','has-test');
 
    The migration lists the offending topic ids if it still fails.
-2. `db:migrate`
+   Stop the classify and triage processors (drain their claims) before the deploy and keep them stopped until
+   step 9: before `classify:states` every topic looks unclassified to the classify queue and the triage queue
+   finds no bug threads; before `feature_groups:apply` new LLM groups have no area parent.
+2. `db:migrate` (bug dashboard, feature tree and feature dashboard migrations together)
 3. `classify:setup`. The classification dialog fails until this has run.
 4. `triage:setup`
 5. `classify:states`. Prints how many states it made and every run it skipped as invalid. Report the skipped ones.
-6. `classify:sync_notes`. Writes or rewrites one bot note per state (about 28k on dev). Slow, safe to repeat.
-7. `features:facts[all]`
-8. `feature_groups:apply`. Applies the area pass files from `db/data/feature_groups` (once per file, repeatable).
-9. Open `/dashboard/features` and check boxes, tabs and a feature page.
+6. `triage:publish`, then `bugs:backfill`, then `triage:rescore` (bug states and triage bot notes, then the
+   committed impact rating files).
+7. `feature_groups:apply`. Applies all files in `db/data/feature_groups` in order: tree, groups, triaged bugs, area
+   pass (each once, repeatable).
+8. `classify:sync_notes`. Writes or rewrites one bot note per state (about 28k on dev). Slow, safe to repeat.
+9. `bugs:facts` (needs step 5: the bug thread set comes from classification states) and `features:facts[all]`.
+   Processors can run again from here.
+10. Open `/dashboard/bugs`, `/dashboard/features` and a feature page and check them.
 
 Area pass export (offline): `bin/rails runner script/feature_area_export.rb OUT.jsonl [--since YYYY-MM-DD]`.
 
