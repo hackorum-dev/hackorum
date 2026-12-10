@@ -150,7 +150,7 @@ module FeatureGroups
         next :conflict if node.category?
 
         membership = FeatureGroupTopic.lock.find_by(topic_id: topic.id)
-        next :human if membership&.human?
+        next :human if membership&.human? || ClassificationState.human.exists?(topic_id: topic.id)
 
         current = membership&.feature_group&.surviving
         next :unchanged if current == node
@@ -158,7 +158,7 @@ module FeatureGroups
 
         membership ||= FeatureGroupTopic.new(topic_id: topic.id)
         membership.update!(feature_group_id: node.id, source: "llm", classification_run_id: nil)
-        Bugs::Log.record!(topic_id: topic.id, kind: "group_auto",
+        Wiki::Log.record!(domain: "classification", topic_id: topic.id, kind: "tree_apply",
                           diff: { "feature_group_id" => [ current&.id, node.id ] }, endorses: false)
         refresh.concat([ current&.id, node.id ].compact)
         :applied

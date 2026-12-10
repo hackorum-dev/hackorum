@@ -1,0 +1,5 @@
+- if @changes.any?
+  ul.bug-edits
+    = render "feature_dashboard/entries", edits: @changes, ids: @node&.subtree_ids, ago: false, max: 50, klass: "bug-edit"
+- else
+  p.triage-muted No changes yet.

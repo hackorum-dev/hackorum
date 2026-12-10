@@ -46,10 +46,11 @@ module Classify
 
     def self.unclassified(topics)
       topics.where.not(id: ClassificationRun.select(:topic_id))
+            .where.not(id: ClassificationState.select(:topic_id))
             .joins("JOIN LATERAL (SELECT min(m.created_at) AS first_at FROM messages m WHERE m.topic_id = topics.id) f ON true")
     end
 
-    # latest run done, new messages since, not fully locked; due_at from the backoff
+    # latest run done, new messages since, no human state; due_at from the backoff
     def self.recheck
       latest = ClassificationRun.latest_for(ClassificationRun.done.select(:topic_id))
       Scope.topics
@@ -76,28 +77,9 @@ module Classify
            SQL
            .where("topics.message_count > r.message_count")
            .where.not(id: ClassificationRun.claimed.select(:topic_id))
-           .where("NOT #{fully_locked_sql}")
+           .where.not(id: ClassificationState.human.select(:topic_id))
     end
 
-    # as BotNote#locked?, and no membership the bot may still change
-    def self.fully_locked_sql
-      bot_id = User.where(username: BOT_USERNAME).pick(:id)
-      return "false" unless bot_id
-
-      <<~SQL.squish
-        (EXISTS (
-           SELECT 1 FROM (
-             SELECT n.deleted_at, n.last_editor_id FROM notes n
-             WHERE n.topic_id = topics.id AND n.global AND n.author_id = #{bot_id}
-             ORDER BY n.id DESC LIMIT 1
-           ) bn
-           WHERE bn.deleted_at IS NOT NULL OR (bn.last_editor_id IS NOT NULL AND bn.last_editor_id <> #{bot_id})
-         )
-         AND NOT EXISTS (
-           SELECT 1 FROM feature_group_topics fgt WHERE fgt.topic_id = topics.id AND fgt.source <> 'human'
-         ))
-      SQL
-    end
-    private_class_method :unclassified, :recheck, :fully_locked_sql
+    private_class_method :unclassified, :recheck
   end
 end

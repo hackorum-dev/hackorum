@@ -6,9 +6,9 @@ ul.bug-history
     li.bug-edit
       = bug_edit_line(edit)
       span.triage-when = edit.created_at.strftime("%-d %b %Y %H:%M")
-      - if edit.kind == "agree" && state.edited_at && edit.created_at < state.edited_at
+      - if edit.domain == "bug" && edit.kind == "agree" && state.edited_at && edit.created_at < state.edited_at
         span.bug-earlier earlier version
-      - texts = text_names.keys.select { |field| edit.diff.is_a?(Hash) && edit.diff[field].is_a?(Array) }
+      - texts = edit.domain == "bug" ? text_names.keys.select { |field| edit.diff.is_a?(Hash) && edit.diff[field].is_a?(Array) } : []
       - if texts.any?
         details.bug-text-change
           summary show text
@@ -21,8 +21,10 @@ ul.bug-history
             .bug-text-new
               span.triage-muted After
               = simple_format(h(new_text.presence || "(empty)"))
-      - if signed_in && BugEdit::REVERTIBLE.include?(edit.kind)
+      - if signed_in && edit.revertible? && edit.domain == "bug"
         = button_to "Revert", revert_topic_bug_review_path(topic), method: :post, params: { edit_id: edit.id, lock_version: state.lock_version }, class: "triage-act", form: { class: "triage-inline-form", data: { turbo_frame: TopicTriagesController::FRAME } }
+      - elsif signed_in && edit.revertible? && local_assigns[:classification_state]
+        = button_to "Revert", revert_topic_classification_review_path(topic), method: :post, params: { edit_id: edit.id, lock_version: classification_state.lock_version, from: "triage" }, class: "triage-act", form: { class: "triage-inline-form", data: { turbo_frame: TopicTriagesController::FRAME } }
   li.bug-edit
     = state.triage_run_id ? "LLM triage, run ##{state.triage_run_id}" : "LLM triage"
     - if (seed_at = state.triage_run&.finished_at || state.created_at)

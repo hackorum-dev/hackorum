@@ -1,0 +1,18 @@
+- versions = @page.versions
+section.bug-card.fd-card
+  h2 Versions
+  p.fd-desc Per major release, from linked commits and thread activity. New or improved is the LLM's call, shown for shipped releases only.
+  - if versions.empty?
+    p.triage-muted No version data yet.
+  - versions.each do |v|
+    - listed = v.topic_ids.filter_map { |id| @page.version_topics[id] }
+    .fp-ver
+      span.fp-maj = "PG#{v.major}"
+      span
+        span.fp-vs class="fp-vs-#{v.status.to_s.parameterize}" = v.status.to_s.tr("-", " ")
+      span
+        = feature_version_summary(v)
+        - if listed.any?
+          ul.fp-version-threads
+            - listed.each do |t|
+              li = link_to t.title, topic_path(t)

@@ -1,0 +1,14 @@
+section#fp-history.bug-card.fd-card
+  h2 History
+  p.fd-desc Changes to this feature and its threads, newest first.
+  - edits = @page.history
+  - if edits.empty?
+    p.triage-muted No changes yet.
+  - else
+    ul.fp-hist
+      = render "feature_dashboard/entries", edits: edits, ids: @group.subtree_ids, ago: true, max: 30, klass: nil
+  - if user_signed_in?
+    - if feature_group_user_agrees?(@group, current_user)
+      p.fd-desc You agreed with this feature.
+    - else
+      = button_to "Agree with this feature", agree_feature_group_review_path(@group.slug), method: :post, params: { lock_version: @group.lock_version }, class: "button button-secondary button-small", form: { class: "triage-inline-form" }

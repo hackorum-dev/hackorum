@@ -1,0 +1,7 @@
+.fd-toggle role="group" aria-label="View"
+  - if current == :overview
+    span.is-on aria-current="page" Overview
+    = link_to "Feature page", feature_group_path(group.slug)
+  - else
+    = link_to "Overview", feature_dashboard_path(node: group.slug)
+    span.is-on aria-current="page" Feature page

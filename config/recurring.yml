@@ -40,6 +40,9 @@ production:
   bug_thread_facts:
     class: BugThreadFactsJob
     schedule: every 10 minutes
+  feature_facts:
+    class: FeatureFactsJob
+    schedule: every 10 minutes
   stats_warm:
     command: "system('ruby', Rails.root.join('script', 'warm_stats.rb').to_s)"
     schedule: every day at 6am

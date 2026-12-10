@@ -1,0 +1,9 @@
+section.sidebar-block
+  .sidebar-block-head
+    span.sidebar-block-label Classification
+    = render "shared/modal_link", label: "Open ›", src: topic_classification_path(topic), frame_id: TopicClassificationsController::FRAME, title: "Classification", size: "lg", link_class: "sidebar-block-more", auto_open: open.present?
+  - if state
+    .sidebar-line = classification_summary(state, node)
+    .sidebar-muted = classification_status(state, classification_endorsers(state))
+  - else
+    .sidebar-muted Not classified yet

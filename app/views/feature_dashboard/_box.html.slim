@@ -1,0 +1,50 @@
+- node = box.node
+- slug = node ? node.slug : "none"
+- name = node ? node.name : "No area yet"
+- klass = ["fd-box", ("is-none" unless node), ("is-direct" if box.direct)].compact.join(" ")
+div class=klass
+  h3
+    span.fd-name
+      - if node && !box.direct
+        = link_to name, feature_node_path(node)
+        - if node.area?
+          = link_to "page", feature_group_path(node.slug), class: "fd-pagelink"
+      - elsif box.direct
+        = link_to name, feature_group_path(node.slug)
+        |  (threads placed here directly)
+      - else
+        = name
+    - if box.children_count > 0
+      small = pluralize(box.children_count, node.category? ? "area" : "group")
+  .fd-msgs
+    span = "#{number_with_delimiter(box.total_messages)} messages"
+    - if box.total_messages > 0
+      span title="share of messages in feature and performance threads" = "feature work #{feature_share(box.kind_messages, box.total_messages)}%"
+  = feature_kind_bar(box.kind_messages, box.total_messages)
+  .fd-facts
+    span
+      b = number_with_delimiter(box.feature_threads)
+      |  threads
+    span
+      b = number_with_delimiter(box.started)
+      |  started
+    span
+      b = number_with_delimiter(box.commits)
+      |  commits
+    span
+      b = number_with_delimiter(box.people_count)
+      |  people
+  - if box.sizes.any?
+    .fd-bugline.fd-sizeline = feature_size_line(box)
+  .fd-bugline = feature_bug_line(slug, open: box.open_bugs, high: box.open_high, medium: box.open_medium, closed: box.closed_bugs)
+  - if box.top_people.any?
+    = feature_avatars(box.top_people, total: box.people_count)
+  - if box.top_children.any?
+    ul.fd-sublist
+      - box.top_children.each do |child, threads, messages, committers|
+        li
+          = link_to child.name, feature_node_path(child)
+          span.fd-n = pluralize(threads, "thread")
+          span.fd-n = pluralize(messages, "msg")
+      - if box.more_children > 0
+        li.fd-more-row = link_to "+#{box.more_children} more", feature_dash_path(node: node)

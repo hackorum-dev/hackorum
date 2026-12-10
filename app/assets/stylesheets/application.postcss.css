@@ -30,6 +30,7 @@
 @import "components/release-stats.css";
 @import "components/help.css";
 @import "components/feature-groups.css";
+@import "components/feature-dashboard.css";
 @import "components/triage.css";
 @import "components/bugs.css";
 @import "components/pagination.css";

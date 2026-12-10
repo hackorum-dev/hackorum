@@ -18,11 +18,11 @@ module Classify
       ActiveRecord::Base.transaction do
         human = FeatureGroupTopic.where(topic_id: topic.id, source: "human").exists?
         group = resolve_group(data["group"], create: !human)
-        Classify::BotNote.new(topic).write!(tags_for(data))
         old_id, new_id = apply_membership(topic, group)
         join_linked(topic, group, data["join_linked"]) if group && !group.area? && !human
         @run.finish!(status: "done", result: data, kind: data["kind"], size: data["size"], enhancement: Classify::SIZED_KINDS.include?(data["kind"]) ? data["enhancement"] : nil,
                      not_a_bug: data["not_a_bug"], feature_group_id: group&.id)
+        Classify::BotNote.new(topic).write_state!(Classify::States.from_run!(@run))
         FeatureGroups::Versions.refresh_isolated!([ old_id, new_id ].compact)
       end
       @run
@@ -51,13 +51,6 @@ module Classify
       raise Error, "group id and new_name together" if group["id"] && group["new_name"].present?
       raise Error, "new_parent_id without new_name" if group["new_parent_id"] && group["new_name"].blank?
       raise Error, "new group needs an area parent" if group["new_name"].present? && new_parent(group).nil?
-    end
-
-    def tags_for(data)
-      tags = [ data["kind"], data["size"] ]
-      tags << Classify::ENHANCEMENT_TAG if data["enhancement"]
-      tags << "not-a-bug" if data["not_a_bug"] && data["kind"] == "bug"
-      tags.compact
     end
 
     # create: false (human membership) ignores new names, so no orphan groups

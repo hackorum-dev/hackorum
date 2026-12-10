@@ -1,0 +1,77 @@
+- frame = FeatureGroupReviewsController::FRAME
+- name = draft.key?("name") ? draft["name"] : group&.name
+- summary = draft.key?("summary") ? draft["summary"] : group&.summary
+- parent_id = (draft.key?("parent_id") ? draft["parent_id"] : group&.parent_id).to_s
+- action = group ? feature_group_review_path(group.slug) : feature_groups_path
+.triage-dialog.classif-dialog
+  - flash.each do |type, message|
+    .flash class=type data-controller="flash"
+      = flash_icon(type)
+      span.flash-message = message
+      button.flash-close type="button" aria-label="Dismiss message" data-action="flash#dismiss" x
+
+  .triage-dialog-head
+    span.modal-subtitle = group ? "#{level} #{group.name}" : "new #{level}"
+
+  - if group
+    .classif-status
+      strong = feature_group_status(group, @endorsers)
+      - if !group.human
+        span.triage-muted Agree if it is right, or change what is wrong.
+
+  = form_with url: action, method: (group ? :patch : :post), class: "bug-form classif-form", data: { turbo_frame: frame } do
+    - if group
+      = hidden_field_tag :lock_version, group.lock_version, id: nil
+    - else
+      = hidden_field_tag :level, level, id: nil
+    .bug-field
+      = label_tag "feature_group_name", "Name"
+      = text_field_tag :name, name, id: "feature_group_name", maxlength: 200
+    .bug-field
+      = label_tag "feature_group_summary", "Summary"
+      = text_area_tag :summary, summary, id: "feature_group_summary", rows: 3
+    - if level != "category"
+      - if group
+        fieldset.bug-versions
+          legend Level and place
+          label.bug-chip
+            = radio_button_tag "level", "feature", level == "feature", id: "feature_group_level_feature"
+            span feature in an area
+          label.bug-chip
+            = radio_button_tag "level", "area", level == "area", id: "feature_group_level_area"
+            span area in a category
+      .bug-field
+        = label_tag "feature_group_parent", level == "area" ? "Category" : "Area"
+        select#feature_group_parent name="parent_id"
+          - if level == "area"
+            - @categories.each do |c|
+              option value=c.id selected=(c.id.to_s == parent_id) = c.name
+          - else
+            - @areas.each do |a|
+              option value=a.id selected=(a.id.to_s == parent_id) = a.display_name(" > ")
+          - if group
+            - other = level == "area" ? @areas : @categories
+            optgroup label=(level == "area" ? "Areas (for a feature)" : "Categories (for an area)")
+              - other.each do |o|
+                - next if o.id == group.id
+                option value=o.id selected=(o.id.to_s == parent_id) = o.display_name(" > ")
+      p.triage-muted Merging into another node: admins only, from the admin page.
+    .classif-actions
+      = button_tag group ? "Save" : "Create", type: "submit", class: "button button-primary button-small"
+      - if group
+        - if feature_group_user_agrees?(group, current_user)
+          span.bug-agreed.button.button-secondary.button-small aria-disabled="true" You agreed
+        - else
+          = button_to "Agree as is", agree_feature_group_review_path(group.slug), method: :post, params: { lock_version: group.lock_version }, class: "button button-secondary button-small", form: { class: "triage-inline-form", data: { turbo_frame: frame } }
+
+  - if group
+    h3.modal-side-heading History
+    ul.bug-history
+      - @edits.each do |edit|
+        li.bug-edit
+          = feature_group_edit_line(edit)
+          span.triage-when = edit.created_at.strftime("%-d %b %Y %H:%M")
+          - if edit.revertible?
+            = button_to "Revert", revert_feature_group_review_path(group.slug), method: :post, params: { edit_id: edit.id, lock_version: group.lock_version }, class: "triage-act", form: { class: "triage-inline-form", data: { turbo_frame: frame } }
+      - if @edits.empty?
+        li.bug-edit.triage-muted No changes yet

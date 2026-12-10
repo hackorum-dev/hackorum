@@ -24,7 +24,7 @@ RSpec.describe Bugs::Seed do
     run = triage_run
     state = described_class.from_run!(run)
     expect(state).to have_attributes(verdict: "confirmed_bug", impact: "high", effect: "crash", affected_versions: [ "17" ], triage_run_id: run.id, human: false)
-    expect(BugEdit.count).to eq(0)
+    expect(WikiEdit.count).to eq(0)
   end
 
   it "writes the LLM text on create and while nobody reviewed" do
@@ -33,7 +33,7 @@ RSpec.describe Bugs::Seed do
     expect(state).to have_attributes(summary: "LLM words", impact_note: "easy to hit server restarts Reach: ordinary.")
     rerun = create(:triage_run, topic: run.topic, verdict: "confirmed_bug", impact: "low", result: triage_result("summary" => "New LLM words"))
     expect(described_class.from_run!(rerun).reload.summary).to eq("New LLM words")
-    expect(BugEdit.count).to eq(0)
+    expect(WikiEdit.count).to eq(0)
   end
 
   it "rerun keeps edited text" do
@@ -51,8 +51,8 @@ RSpec.describe Bugs::Seed do
     second = create(:triage_run, topic: first.topic, verdict: "confirmed_bug", impact: "high", result: triage_result)
     state = described_class.from_run!(second)
     expect(state).to have_attributes(verdict: "confirmed_bug", triage_run_id: second.id, llm_differs: false)
-    expect(BugEdit.where(kind: "llm_rerun").sole.diff["verdict"]).to eq(%w[needs_info confirmed_bug])
-    expect(BugEdit.where(kind: "llm_rerun").sole.diff["triage_run_id"]).to eq(second.id)
+    expect(WikiEdit.where(kind: "llm_rerun").sole.diff["verdict"]).to eq(%w[needs_info confirmed_bug])
+    expect(WikiEdit.where(kind: "llm_rerun").sole.diff["triage_run_id"]).to eq(second.id)
   end
 
   it "logs nothing when an unreviewed re-run repeats the values" do
@@ -60,7 +60,7 @@ RSpec.describe Bugs::Seed do
     described_class.from_run!(first)
     second = triage_run(topic: first.topic)
     described_class.from_run!(second)
-    expect(BugEdit.count).to eq(0)
+    expect(WikiEdit.count).to eq(0)
     expect(BugState.sole.triage_run_id).to eq(second.id)
   end
 
@@ -69,7 +69,7 @@ RSpec.describe Bugs::Seed do
     second = rerun(first, "medium")
     described_class.from_run!(second)
     expect(state.reload).to have_attributes(impact: "high", llm_differs: true, triage_run_id: second.id)
-    row = BugEdit.where(kind: "llm_rerun").sole
+    row = WikiEdit.where(kind: "llm_rerun").sole
     expect(row.diff).to eq("impact" => %w[low medium], "triage_run_id" => second.id)
     expect(Activity.where(user: reviewer).count).to eq(1)
   end
@@ -79,7 +79,7 @@ RSpec.describe Bugs::Seed do
     second = rerun(first, "low")
     described_class.from_run!(second)
     expect(state.reload).to have_attributes(llm_differs: false, triage_run_id: second.id)
-    expect(BugEdit.where(kind: "llm_rerun")).to be_empty
+    expect(WikiEdit.where(kind: "llm_rerun")).to be_empty
     expect(Activity.where(user: reviewer)).to be_empty
   end
 

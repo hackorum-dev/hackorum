@@ -39,11 +39,14 @@ RSpec.describe Triage::Queue do
     expect(described_class.next).to eq([ fresh, "first" ])
   end
 
-  it "respects an admin's correction of the classification note" do
-    topic = bug_thread
-    note = Classify::BotNote.new(topic).note
-    NoteBuilder.new(author: create(:user, admin: true)).update!(note:, body: "@global #bug #not-a-bug")
-    expect(described_class.phase_scope("first")).not_to include(topic)
+  it "bug threads come from classification states" do
+    topic = create(:topic)
+    create(:message, topic:)
+    create(:classification_state, topic:, kind: "bug")
+    other = bug_thread
+    ClassificationState.where(topic_id: other.id).update_all(kind: "refactor")
+    expect(described_class.phase_scope("first")).to include(topic)
+    expect(described_class.phase_scope("first")).not_to include(other)
   end
 
   it "serves the oldest request first" do

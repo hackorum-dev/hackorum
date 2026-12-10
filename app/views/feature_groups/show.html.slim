@@ -1,42 +1,44 @@
 - content_for :title, @group.name
-.feature-group-page
-  p.feature-group-back = link_to "All features", feature_groups_path
-  - if @crumbs.any?
-    p.feature-group-crumb = safe_join(@crumbs.map { |c| link_to(c.name, feature_group_path(c.slug)) }, " \u203a ")
-  h1 = @group.name
+- p = @page
+.bugs-page.fd-page.fp-page
+  .fp-top
+    div
+      - if @crumbs.any?
+        p.fp-crumb.feature-group-crumb
+          = link_to "Features", feature_dashboard_path
+          - @crumbs.each do |c|
+            = " &rsaquo; ".html_safe
+            = link_to c.name, feature_group_path(c.slug)
+      p.fp-kind Feature page
+    - if @group.area?
+      = render "feature_groups/view_toggle", group: @group, current: :page
+  .fp-titlebar
+    h1 = @group.name
+    = render "feature_groups/actions", group: @group
+    .fp-wiki
+      = feature_group_status(@group, @endorsers)
+      = " - "
+      a href="#fp-history" History
   - if @group.summary.present?
-    p.feature-group-summary = @group.summary
-  - if @children.any?
-    h2 Groups
-    ul.feature-group-list
-      - @children.each do |c|
-        li = link_to c.name, feature_group_path(c.slug)
-  - if @versions.any?
-    h2 Versions
-    ul.feature-group-versions
-      - @versions.each do |v|
-        li
-          strong = feature_version_line(v)
-          - listed = v.topic_ids.filter_map { |id| @version_topics[id] }
-          - if listed.any?
-            ul.feature-group-version-threads
-              - listed.each do |t|
-                li
-                  = link_to t.title, topic_path(t)
-                  span.feature-group-meta
-                    - [ Classify.kind(@tags[t.id] || []), Classify.size(@tags[t.id] || []) ].compact.each do |tag|
-                      span.feature-group-tag = tag
-  h2 Threads
-  - if @topics.empty?
-    p.sidebar-muted No threads yet.
-  - else
-    ul.feature-group-list
-      - @topics.each do |t|
-        - tags = @tags[t.id] || []
-        li
-          = link_to t.title, topic_path(t)
-          span.feature-group-meta
-            - [ Classify.kind(tags), Classify.size(tags) ].compact.each do |tag|
-              span.feature-group-tag = tag
-            - if t.last_message_at
-              = " last activity #{time_ago_in_words(t.last_message_at)} ago"
+    p.fp-summary = @group.summary
+  .fp-chips
+    - p.chips.each do |chip|
+      span.fp-chip class=("is-hot" if chip[:hot]) = chip[:text]
+
+  = render "feature_groups/kpis"
+  = render "feature_groups/timeline"
+
+  .fp-cols
+    .fp-main
+      = render "feature_groups/wip"
+      = render "feature_groups/bugs"
+      = render "feature_groups/versions"
+      = render "feature_groups/threads"
+    .fp-side
+      - if @group.area?
+        = render "feature_groups/peers"
+        = render "feature_groups/related"
+      - else
+        = render "feature_groups/related"
+        = render "feature_groups/peers"
+      = render "feature_groups/history"

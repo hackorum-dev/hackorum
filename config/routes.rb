@@ -1,5 +1,6 @@
 Rails.application.routes.draw do
   scope path: "dashboard" do
+    get "features", to: "feature_dashboard#index", as: :feature_dashboard
     resources :bugs, only: :index do
       get :changes, on: :collection
       get :random, on: :collection
@@ -12,7 +13,15 @@ Rails.application.routes.draw do
       "/dashboard/bugs#{suffix}#{"?#{req.query_string}" if req.query_string.present?}"
     }, status: 301
   end
-  resources :feature_groups, path: "features", param: :slug, only: [ :index, :show ]
+  get "features/new", to: "feature_group_reviews#new", as: :new_feature_group
+  post "features", to: "feature_group_reviews#create"
+  get "features", to: redirect("/dashboard/features"), as: :feature_groups
+  resources :feature_groups, path: "features", param: :slug, only: :show do
+    resource :review, only: [ :edit, :update ], controller: "feature_group_reviews" do
+      post :agree
+      post :revert
+    end
+  end
   namespace :admin do
     root "dashboard#show"
     resources :patchset_runs, only: [ :index, :show ] do
@@ -258,6 +267,12 @@ Rails.application.routes.draw do
     resource :triage, only: :show, controller: "topic_triages" do
       get "files/:id", action: :file, as: :file
       get "test_patch/:id", action: :test_patch, as: :test_patch
+    end
+    resource :classification, only: :show, controller: "topic_classifications"
+    resource :classification_review, only: :update, controller: "classification_reviews" do
+      post :agree
+      post :take_llm
+      post :revert
     end
     resource :bug_review, only: :update, controller: "bug_reviews" do
       post :agree

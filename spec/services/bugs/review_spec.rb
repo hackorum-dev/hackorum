@@ -40,14 +40,14 @@ RSpec.describe Bugs::Review do
     state = create(:bug_state)
     review(state).agree!(lock_version: nil)
     expect { review(state).agree!(lock_version: nil) }.to raise_error(Bugs::Review::Invalid, "You already agree with this version")
-    expect(BugEdit.count).to eq(1)
+    expect(WikiEdit.count).to eq(1)
   end
 
   it "refuses an unchanged edit by someone who agrees" do
     state = create(:bug_state)
     review(state).agree!(lock_version: nil)
     expect { review(state).edit!(lock_version: nil, attrs: same_values(state.reload)) }.to raise_error(Bugs::Review::Invalid, "You already agree with this version")
-    expect(BugEdit.count).to eq(1)
+    expect(WikiEdit.count).to eq(1)
   end
 
   it "lets the same user agree again after another edit" do
@@ -108,7 +108,7 @@ RSpec.describe Bugs::Review do
     it "refuses bad values" do
       state = create(:bug_state)
       expect { review(state).edit!(lock_version: nil, attrs: same_values(state, impact: "huge")) }.to raise_error(Bugs::Review::Invalid)
-      expect(BugEdit.count).to eq(0)
+      expect(WikiEdit.count).to eq(0)
     end
 
     it "saves a state with odd LLM versions, refuses new junk" do
@@ -203,9 +203,44 @@ RSpec.describe Bugs::Review do
     expect(state.reload).to have_attributes(impact: "high", effect: "crash", affected_versions: %w[16 17], llm_differs: false)
   end
 
+  describe "triage coupling" do
+    it "triage agree also agrees with the classification" do
+      state = create(:bug_state)
+      cls = create(:classification_state, topic: state.topic, kind: "bug")
+      review(state).agree!(lock_version: nil)
+      expect(WikiEdit.where(topic_id: state.topic_id).pluck(:domain, :kind)).to contain_exactly(%w[bug agree], %w[classification agree])
+      expect(cls.reload).to have_attributes(human: true, endorsement_count: 1)
+    end
+
+    it "does not agree twice with the classification" do
+      state = create(:bug_state)
+      create(:classification_state, topic: state.topic, kind: "bug")
+      Classify::Review.new(topic: state.topic, user: user).agree!(lock_version: nil)
+      review(state).agree!(lock_version: nil)
+      expect(WikiEdit.where(domain: "classification").count).to eq(1)
+    end
+
+    it "triage edit agrees with the classification" do
+      state = create(:bug_state)
+      create(:classification_state, topic: state.topic, kind: "bug")
+      review(state).edit!(lock_version: nil, attrs: same_values(state, impact: "high"))
+      expect(WikiEdit.where(domain: "classification", user: user).pluck(:kind)).to eq([ "agree" ])
+    end
+
+    it "group edit from the triage dialog logs one classification group row" do
+      state = create(:bug_state)
+      create(:classification_state, topic: state.topic, kind: "bug")
+      group = create(:feature_group, area: true)
+      review(state).set_group!(group, lock_version: state.lock_version)
+      rows = WikiEdit.where(topic_id: state.topic_id)
+      expect(rows.pluck(:domain, :kind)).to eq([ %w[classification group] ])
+    end
+  end
+
   describe "#set_group!" do
     it "moves the thread, logs and refreshes both groups" do
       state = create(:bug_state)
+      create(:classification_state, topic: state.topic, kind: "bug")
       old_group, new_group = create_list(:feature_group, 2)
       create(:feature_group_topic, topic: state.topic, feature_group: old_group)
       expect(FeatureGroups::Versions).to receive(:refresh_isolated!).with([ old_group.id, new_group.id ])
@@ -218,9 +253,20 @@ RSpec.describe Bugs::Review do
       topic = create(:topic)
       gone, kept = create_list(:feature_group, 2)
       gone.update!(merged_into: kept)
-      expect(review(topic).set_group!(gone, lock_version: 3)).to be_nil
+      expect(review(topic).set_group!(gone, lock_version: 3)).to have_attributes(kind: "group")
       expect(FeatureGroupTopic.find_by(topic_id: topic.id)).to have_attributes(feature_group_id: kept.id, source: "human")
-      expect(BugEdit.count).to eq(0)
+      expect(WikiEdit.pluck(:domain, :kind)).to eq([ %w[classification group] ])
+    end
+
+    it "logs one classification group row without a classification state, and reverts it" do
+      state = create(:bug_state)
+      group = create(:feature_group)
+      edit = review(state).set_group!(group, lock_version: state.lock_version)
+      expect(WikiEdit.pluck(:domain, :kind)).to eq([ %w[classification group] ])
+      expect(ClassificationState.count).to eq(0)
+      reverted = review(state).revert!(edit, lock_version: nil)
+      expect(reverted).to have_attributes(kind: "group", reverted_edit_id: edit.id)
+      expect(FeatureGroupTopic.find_by(topic_id: state.topic_id).feature_group_id).to be_nil
     end
 
     it "refuses a category" do
@@ -240,7 +286,7 @@ RSpec.describe Bugs::Review do
       expect(TriageLink.sole).to have_attributes(evidence: "human", source: "human")
       expect(TriageDismissal.count).to eq(0)
       expect(edit).to have_attributes(kind: "link_add", endorses: true, diff: { "other_topic_id" => other.topic_id, "relation" => "same_bug" })
-      mirror = BugEdit.find_by(topic_id: other.topic_id)
+      mirror = WikiEdit.find_by(topic_id: other.topic_id)
       expect(mirror).to have_attributes(kind: "link_add", endorses: false, user: user, diff: { "other_topic_id" => state.topic_id, "relation" => "same_bug" })
       expect(FeatureGroupTopic.find_by(topic_id: state.topic_id).source).to eq("human")
     end
@@ -251,7 +297,7 @@ RSpec.describe Bugs::Review do
       TriageLink.upsert_pair!(state.topic_id, other.topic_id, evidence: "judged", source: "agent")
       edit = review(state).remove_link!(other.topic, lock_version: state.lock_version)
       expect(edit).to have_attributes(kind: "link_remove", diff: { "other_topic_id" => other.topic_id })
-      expect(BugEdit.find_by(topic_id: other.topic_id)).to have_attributes(kind: "link_remove", endorses: false)
+      expect(WikiEdit.find_by(topic_id: other.topic_id)).to have_attributes(kind: "link_remove", endorses: false)
       expect(TriageLink.count).to eq(0)
       expect(TriageLink.upsert_pair!(state.topic_id, other.topic_id, evidence: "judged", source: "agent")).to be_nil
     end
@@ -262,7 +308,7 @@ RSpec.describe Bugs::Review do
       edit = review(state).add_link!(other.topic, lock_version: nil, relation: "fix_together")
       expect(TriageLink.sole).to have_attributes(relation: "fix_together", evidence: "human")
       expect(edit.diff).to eq("other_topic_id" => other.topic_id, "relation" => "fix_together")
-      expect(BugEdit.find_by(topic_id: other.topic_id).diff).to eq("other_topic_id" => state.topic_id, "relation" => "fix_together")
+      expect(WikiEdit.find_by(topic_id: other.topic_id).diff).to eq("other_topic_id" => state.topic_id, "relation" => "fix_together")
       expect { review(state).add_link!(seeded.topic, lock_version: nil, relation: "bogus") }.to raise_error(Bugs::Review::Invalid)
     end
 
@@ -273,7 +319,7 @@ RSpec.describe Bugs::Review do
       edit = review(state).set_link_relation!(other.topic, "fix_together", lock_version: state.lock_version)
       expect(TriageLink.sole.relation).to eq("fix_together")
       expect(edit).to have_attributes(kind: "link_relation", endorses: true, diff: { "other_topic_id" => other.topic_id, "relation" => %w[same_bug fix_together] })
-      expect(BugEdit.find_by(topic_id: other.topic_id))
+      expect(WikiEdit.find_by(topic_id: other.topic_id))
         .to have_attributes(kind: "link_relation", endorses: false, diff: { "other_topic_id" => state.topic_id, "relation" => %w[same_bug fix_together] })
       back = review(state).revert!(edit, lock_version: nil)
       expect(back).to have_attributes(kind: "link_relation", reverted_edit_id: edit.id, diff: { "other_topic_id" => other.topic_id, "relation" => %w[fix_together same_bug] })
@@ -327,7 +373,7 @@ RSpec.describe Bugs::Review do
       edit = review(state).dismiss_suggestion!(other, lock_version: state.lock_version)
       expect(edit).to have_attributes(kind: "suggestion_dismiss", endorses: true, diff: { "other_topic_id" => other.id })
       expect(TriageDismissal.sole).to have_attributes(dismissed_by: user, topic_id: [ state.topic_id, other.id ].min)
-      expect(BugEdit.where(topic_id: other.id)).to be_empty
+      expect(WikiEdit.where(topic_id: other.id)).to be_empty
       expect(suggested(state)).to eq([])
       back = review(state).revert!(edit, lock_version: nil)
       expect(back).to have_attributes(kind: "suggestion_dismiss", reverted_edit_id: edit.id, diff: { "other_topic_id" => other.id, "restored" => true })
@@ -381,6 +427,7 @@ RSpec.describe Bugs::Review do
 
     it "restores the old group" do
       state = create(:bug_state)
+      create(:classification_state, topic: state.topic, kind: "bug")
       group = create(:feature_group)
       changed = review(state).set_group!(group, lock_version: nil)
       edit = review(state).revert!(changed, lock_version: nil)

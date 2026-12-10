@@ -26,14 +26,18 @@
                 code = "##{gt.name}"
               td = gt.description.presence || "-"
               td = count
-              td = gt.retired? ? "Retired" : "Active"
+              td
+                = gt.retired? ? "Retired" : "Active"
+                - if gt.managed?
+                  br
+                  small = "managed by #{gt.managed_by}"
               td
                 = link_to "Edit", edit_admin_global_tag_path(gt), class: "button-secondary button-small"
                 - if gt.retired?
                   = button_to "Restore", unretire_admin_global_tag_path(gt), method: :post, class: "button-secondary button-small"
-                - else
+                - elsif !gt.managed?
                   = button_to "Retire", retire_admin_global_tag_path(gt), method: :post, class: "button-secondary button-small"
-                - if count.zero?
+                - if count.zero? && !gt.managed?
                   = button_to "Delete", admin_global_tag_path(gt), method: :delete, class: "button-danger-secondary button-small", form: { data: { turbo_confirm: "Delete ##{gt.name}?" } }
   - else
     p No global tags yet.

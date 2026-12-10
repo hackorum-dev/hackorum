@@ -21,10 +21,10 @@ module FeatureGroups
       # { major => { status:, commit_ids:, topic_ids:, size:, role:, changes:, lines_added:, lines_removed: } }
       def compute(topic_ids)
         topic_ids = Array(topic_ids).uniq
-        return {} if topic_ids.empty? || !User.exists?(username: Classify::BOT_USERNAME)
+        return {} if topic_ids.empty?
 
-        tags = Classify::BotNote.tags_by_topic(topic_ids)
-        sized = topic_ids.select { |id| Classify::SIZED_KINDS.include?(Classify.kind(tags[id] || [])) }
+        states = ClassificationState.where(topic_id: topic_ids, kind: Classify::SIZED_KINDS).index_by(&:topic_id)
+        sized = states.keys
         return {} if sized.empty?
 
         changes = changes_for(topic_ids)
@@ -36,11 +36,11 @@ module FeatureGroups
           contributing = feats.flat_map(&:topic_ids).uniq.intersection(sized).sort
           detail = { status: status, commit_ids: (feats + [ revert ]).compact.flat_map(&:ids).sort,
                      changes: feats.size, **line_totals(feats) }
-          [ major, detail.merge(summarize(contributing, tags)) ]
+          [ major, detail.merge(summarize(contributing, states)) ]
         end
         worked_on(sized, result.keys).each do |major, active|
           result[major] = { status: "worked-on", commit_ids: [], changes: 0, lines_added: nil, lines_removed: nil }
-                          .merge(summarize(active.sort, tags))
+                          .merge(summarize(active.sort, states))
         end
         result.sort.to_h
       end
@@ -95,11 +95,11 @@ module FeatureGroups
         version.except(:status, :role).transform_keys(&:to_s)
       end
 
-      def summarize(topic_ids, tags)
-        sizes = topic_ids.filter_map { |id| Classify.size(tags[id] || []) }
+      def summarize(topic_ids, states)
+        sizes = topic_ids.filter_map { |id| states[id]&.size }
         { topic_ids: topic_ids,
           size: Classify::SIZE_TAGS.find { |t| sizes.include?(t) },
-          role: topic_ids.all? { |id| Classify.enhancement?(tags[id] || []) } ? "improved" : "new" }
+          role: topic_ids.all? { |id| states[id]&.enhancement } ? "improved" : "new" }
       end
 
       def line_totals(feats)

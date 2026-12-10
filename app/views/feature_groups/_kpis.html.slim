@@ -1,0 +1,32 @@
+- k = @kpis
+- slug = @group.slug
+.fd-kpis
+  .fd-kpi
+    .fd-label = "Feature threads this cycle"
+    .fd-value = number_with_delimiter(k[:feature_threads])
+    .fd-hint = "#{k[:with_patch]} with a patch, #{k[:started]} started this cycle"
+  .fd-kpi
+    .fd-label Messages this cycle
+    .fd-value = number_with_delimiter(k[:messages])
+    .fd-hint = "by #{pluralize(k[:people], 'person')}"
+  .fd-kpi
+    .fd-label Committers this cycle
+    .fd-value = k[:committers].size
+    .fd-hint = feature_avatars(k[:committers])
+  .fd-kpi
+    .fd-label Commitfest entries open
+    .fd-value = k[:commitfest].values.sum
+    .fd-hint = k[:commitfest].map { |status, n| "#{n} #{status.downcase}" }.join(", ")
+  .fd-kpi
+    .fd-label Commits, all time
+    .fd-value = number_with_delimiter(k[:commits])
+    .fd-hint
+      - if k[:major]
+        = "#{k[:major][:changes]} in PG#{k[:major][:major]}"
+        - if k[:major][:lines_added]
+          = " (+#{number_to_human(k[:major][:lines_added], precision: 2, significant: true, format: '%n%u', units: { thousand: 'k' })} lines)"
+  .fd-kpi.is-bug
+    .fd-label Open bugs
+    .fd-value = link_to number_with_delimiter(k[:open_bugs]), feature_bugs_path(slug, verdict: "confirmed_bug", closure: "open")
+    .fd-hint
+      = link_to "#{number_with_delimiter(k[:closed_bugs])} closed", feature_bugs_path(slug, closure: "fixed")

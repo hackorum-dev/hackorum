@@ -38,13 +38,7 @@ module Triage
     end
 
     def note
-      Note.where(topic: @topic, global: true, author_id: bot.id).order(:id).last
-    end
-
-    def locked?
-      current = note
-      return false unless current
-      current.deleted_at.present? || (current.last_editor_id.present? && current.last_editor_id != bot.id)
+      Note.active.where(topic: @topic, global: true, author_id: bot.id).order(:id).last
     end
 
     def tags
@@ -57,7 +51,6 @@ module Triage
       unknown = tags - Triage::TAGS
       raise ArgumentError, "unknown tags: #{unknown.join(', ')}" if unknown.any?
       raise ArgumentError, "no tags" if tags.empty?
-      return :locked if locked?
 
       sorted = Triage::TAGS & tags
       body = "#{([ '@global' ] + sorted.map { |t| "##{t}" }).join(' ')}\n#{self.class.plain(text)}"

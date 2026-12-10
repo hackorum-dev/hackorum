@@ -4,7 +4,7 @@ RSpec.describe Bugs::ThreadFacts do
   def bug_topic(created_at: 1.month.ago, kind: "bug", not_a_bug: nil)
     topic = create(:topic, created_at: created_at)
     create(:message, topic: topic, sender: topic.creator)
-    create(:classification_run, topic: topic, kind: kind, not_a_bug: not_a_bug)
+    create(:classification_state, topic: topic, kind: kind, not_a_bug: not_a_bug == true)
     topic
   end
 
@@ -57,18 +57,40 @@ RSpec.describe Bugs::ThreadFacts do
     expect(row(triaged).fixed_at).to be_within(1.second).of(9.days.ago)
   end
 
-  it "uses the latest done classification" do
-    create(:classification_run, topic: full, kind: "bug", not_a_bug: true)
-    create(:classification_run, topic: not_bug, status: "failed", kind: "bug")
+  it "uses the classification state" do
+    ClassificationState.find_by(topic_id: full.id).update!(not_a_bug: true)
     described_class.rebuild!
     expect(row(full)).to be_nil
     expect(row(not_bug)).to be_nil
   end
 
+  it "keeps a thread with a bug_states row when the state is not bug" do
+    ClassificationState.find_by(topic_id: old_state.id).update!(kind: "refactor")
+    ClassificationState.find_by(topic_id: full.id).update!(kind: "refactor")
+    described_class.rebuild!
+    expect(row(old_state)).to be_present
+    expect(row(full)).to be_nil
+  end
+
+  it "drops a bug_states thread once a human sets a non-bug kind" do
+    ClassificationState.find_by(topic_id: old_state.id).update!(kind: "docs", human: true)
+    described_class.rebuild!
+    expect(row(old_state)).to be_nil
+    expect(BugState.exists?(topic_id: old_state.id)).to be(true)
+  end
+
+  it "keeps a bug_states thread for a human not_a_bug or an llm kind change" do
+    ClassificationState.find_by(topic_id: old_state.id).update!(not_a_bug: true, human: true)
+    ClassificationState.find_by(topic_id: triaged.id).update!(kind: "docs")
+    described_class.rebuild!
+    expect(row(old_state)).to be_present
+    expect(row(triaged)).to be_present
+  end
+
   it "drops rows that left the set" do
     described_class.rebuild!
-    ClassificationRun.where(topic_id: full.id).destroy_all
-    ClassificationRun.where(topic_id: old_state.id).destroy_all
+    ClassificationState.where(topic_id: full.id).destroy_all
+    ClassificationState.where(topic_id: old_state.id).destroy_all
     described_class.rebuild!
     expect(row(full)).to be_nil
     expect(row(old_state)).to be_present

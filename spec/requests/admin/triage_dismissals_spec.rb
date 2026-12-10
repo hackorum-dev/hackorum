@@ -119,6 +119,6 @@ RSpec.describe "Admin::TriageDismissals", type: :request do
     create(:bug_state, topic: topic)
     link_pair
     post link_admin_triage_dismissals_path, params: { topic_id: topic.id, other_topic_id: other.id }
-    expect(BugEdit.where(topic_id: topic.id, kind: "link_remove").sole.diff).to eq({ "other_topic_id" => other.id })
+    expect(WikiEdit.where(topic_id: topic.id, kind: "link_remove").sole.diff).to eq({ "other_topic_id" => other.id })
   end
 end

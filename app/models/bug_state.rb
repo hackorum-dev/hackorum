@@ -32,6 +32,8 @@ class BugState < ApplicationRecord
     SQL
   }
 
+  scope :listed, -> { where.not(topic_id: ClassificationState.hiding_bugs.select(:topic_id)) }
+
   scope :human_not_a_bug, -> { where(human: true, verdict: "likely_not_a_bug") }
 
   def review_state

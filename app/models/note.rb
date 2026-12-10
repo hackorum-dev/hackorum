@@ -61,6 +61,7 @@ class Note < ApplicationRecord
 
   def editable_by?(user)
     return false unless user
+    return false if author&.bot?
     author_id == user.id || (global? && user.admin?)
   end
 

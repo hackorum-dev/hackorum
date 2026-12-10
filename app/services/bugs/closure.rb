@@ -31,13 +31,13 @@ module Bugs
     end
 
     def confirmed_at_sql
-      kinds = BugEdit::HUMAN_KINDS.map { |k| "'#{k}'" }.join(", ")
+      kinds = WikiEdit::HUMAN_KINDS["bug"].map { |k| "'#{k}'" }.join(", ")
       <<~SQL.squish
-        (SELECT MIN(be.created_at) FROM bug_edits be
-         WHERE be.topic_id = bug_states.topic_id AND be.kind IN (#{kinds})
+        (SELECT MIN(be.created_at) FROM wiki_edits be
+         WHERE be.topic_id = bug_states.topic_id AND be.domain = 'bug' AND be.kind IN (#{kinds})
            AND be.endorses AND be.user_id IS NOT NULL
-           AND be.created_at >= COALESCE((SELECT MAX(ve.created_at) FROM bug_edits ve
-                                          WHERE ve.topic_id = bug_states.topic_id AND ve.kind = 'edit'
+           AND be.created_at >= COALESCE((SELECT MAX(ve.created_at) FROM wiki_edits ve
+                                          WHERE ve.topic_id = bug_states.topic_id AND ve.domain = 'bug' AND ve.kind = 'edit'
                                             AND ve.diff ->> 'verdict' IS NOT NULL), '-infinity'))
       SQL
     end

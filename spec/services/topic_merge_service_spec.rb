@@ -15,6 +15,19 @@ RSpec.describe TopicMergeService do
       )
     end
 
+    it "locks bug states before classification states" do
+      create(:bug_state, topic: source_topic)
+      create(:classification_state, topic: source_topic)
+      create(:classification_state, topic: target_topic)
+      locks = []
+      sub = ActiveSupport::Notifications.subscribe("sql.active_record") do |*, payload|
+        locks << payload[:sql][/FROM "(\w+)"/, 1] if payload[:sql].include?("FOR UPDATE") && payload[:sql].match?(/bug_states|classification_states/)
+      end
+      service.call
+      ActiveSupport::Notifications.unsubscribe(sub)
+      expect(locks.index("bug_states")).to be < locks.index("classification_states")
+    end
+
     it "copies the source mailing lists to the target" do
       list = create(:mailing_list)
       TopicMailingList.create!(topic: source_topic, mailing_list: list)
@@ -562,7 +575,7 @@ RSpec.describe TopicMergeService do
   describe "bug states" do
     it "merges the bug state with the topics" do
       create(:bug_state, topic: source_topic, human: true, verdict: "needs_info", impact: nil, effect: nil)
-      edit = create(:bug_edit, topic: source_topic, user: admin_user, kind: "agree")
+      edit = create(:wiki_edit, topic: source_topic, user: admin_user, kind: "agree")
       result = described_class.new(source_topic: source_topic, target_topic: target_topic,
                                    merged_by: admin_user).call
       expect(result.success?).to be(true)

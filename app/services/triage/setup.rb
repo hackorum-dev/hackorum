@@ -30,7 +30,7 @@ module Triage
           t.created_by = bot
           t.description = description
         end
-        tag.unretire! if tag.retired?
+        tag.update!(managed_by: "triage", retired_at: nil)
       end
       bot
     end

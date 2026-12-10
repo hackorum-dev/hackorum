@@ -29,7 +29,9 @@ module TriageFrameLoader
     @bug_state = BugState.find_by(topic_id: @topic.id)
     return unless @bug_state
 
+    @classification_state = ClassificationState.find_by(topic_id: @topic.id)
     @bug_edits = @bug_visibility.edits.where(topic_id: @topic.id).includes(:user).order(id: :desc).to_a
+    @history_edits = @bug_edits
     @endorsers = helpers.bug_endorsers(@bug_state)
     @llm_values = Bugs::Values.from_run(@bug_state.triage_run) if @bug_state.llm_differs && @bug_state.triage_run
     @group = FeatureGroupTopic.find_by(topic_id: @topic.id)&.feature_group&.surviving

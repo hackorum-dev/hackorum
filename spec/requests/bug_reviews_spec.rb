@@ -18,11 +18,11 @@ RSpec.describe "Bug review", type: :request do
     it "redirects agree to sign in" do
       post agree_topic_bug_review_path(topic), params: { lock_version: state.lock_version }
       expect(response).to redirect_to(new_session_path)
-      expect(BugEdit.count).to eq(0)
+      expect(WikiEdit.count).to eq(0)
     end
 
     it "shows no forms and no revert button" do
-      create(:bug_edit, topic: topic, kind: "edit", diff: { "impact" => [ "low", "high" ] })
+      create(:wiki_edit, topic: topic, kind: "edit", diff: { "impact" => [ "low", "high" ] })
       frame_get topic_triage_path(topic)
       expect(response.body).to include("changed impact low -&gt; high")
       expect(response.body).not_to include("Revert")
@@ -40,14 +40,14 @@ RSpec.describe "Bug review", type: :request do
       post agree_topic_bug_review_path(topic), params: { lock_version: state.lock_version }
       expect(response).to redirect_to(topic_triage_path(topic))
       expect(flash[:notice]).to eq("Agreed")
-      expect(BugEdit.where(topic: topic, kind: "agree", user: user)).to exist
+      expect(WikiEdit.where(topic: topic, kind: "agree", user: user)).to exist
     end
 
     it "404s for a held thread as non-admin" do
       create(:triage_hold, topic: topic, reason: "security")
       post agree_topic_bug_review_path(topic), params: { lock_version: state.lock_version }
       expect(response).to have_http_status(:not_found)
-      expect(BugEdit.count).to eq(0)
+      expect(WikiEdit.count).to eq(0)
     end
 
     it "edits and shows the change in history" do
@@ -102,7 +102,7 @@ RSpec.describe "Bug review", type: :request do
     it "treats a missing lock_version as stale" do
       post agree_topic_bug_review_path(topic)
       expect(flash[:alert]).to eq(stale_msg)
-      expect(BugEdit.count).to eq(0)
+      expect(WikiEdit.count).to eq(0)
     end
 
     it "links by bare id" do
@@ -153,7 +153,7 @@ RSpec.describe "Bug review", type: :request do
 
     it "reverts an edit" do
       patch topic_bug_review_path(topic), params: { lock_version: state.lock_version, bug: { verdict: "confirmed_bug", impact: "high", effect: "error", affected_versions: [ "17" ] } }
-      edit = BugEdit.find_by(kind: "edit")
+      edit = WikiEdit.find_by(kind: "edit")
       post revert_topic_bug_review_path(topic), params: { lock_version: state.reload.lock_version, edit_id: edit.id }
       expect(flash[:notice]).to eq("Reverted")
       expect(state.reload.impact).to eq("low")
@@ -252,7 +252,7 @@ RSpec.describe "Bug review", type: :request do
       expect(form.at_css("#bug_impact_note").text.strip).to eq("My note")
       expect(form.at_css("input[name=lock_version]")["value"]).to eq(state.reload.lock_version.to_s)
       expect(state).to have_attributes(verdict: "confirmed_bug", impact: "low", summary: nil)
-      expect(BugEdit).not_to exist
+      expect(WikiEdit).not_to exist
       expect(FeatureGroupTopic.find_by(topic_id: topic.id)).to be_nil
     end
 
@@ -315,19 +315,22 @@ RSpec.describe "Bug review", type: :request do
       expect(FeatureGroupTopic.find_by(topic_id: topic.id).feature_group_id).to eq(group.id)
     end
 
-    it "logs only the group row when only the group changes" do
+    it "logs the group row and endorses the bug when only the group changes" do
+      cls = create(:classification_state, topic: topic, kind: "bug")
       group = create(:feature_group, name: "Planner")
       patch topic_bug_review_path(topic), params: { lock_version: state.lock_version, feature_group: group.id.to_s,
                                                     bug: { verdict: "confirmed_bug", impact: "low", effect: "error", affected_versions: [ "17" ] } }
       expect(flash[:notice]).to eq("Saved")
-      expect(BugEdit.pluck(:kind)).to eq([ "group" ])
+      expect(WikiEdit.where(kind: "group").pluck(:domain)).to eq([ "classification" ])
+      expect(WikiEdit.pluck(:domain, :kind)).to contain_exactly(%w[classification group], %w[bug agree])
       expect(state.reload).to have_attributes(human: true, endorsement_count: 1)
+      expect(cls.reload).to have_attributes(human: true, endorsement_count: 1)
     end
 
     it "still agrees when nothing changes" do
       patch topic_bug_review_path(topic), params: { lock_version: state.lock_version, feature_group: "",
                                                     bug: { verdict: "confirmed_bug", impact: "low", effect: "error", affected_versions: [ "17" ] } }
-      expect(BugEdit.pluck(:kind)).to eq([ "agree" ])
+      expect(WikiEdit.pluck(:kind)).to eq([ "agree" ])
     end
 
     it "refuses a stale group-only save" do
@@ -335,7 +338,7 @@ RSpec.describe "Bug review", type: :request do
       patch topic_bug_review_path(topic), params: { lock_version: state.lock_version - 1, feature_group: group.id.to_s,
                                                     bug: { verdict: "confirmed_bug", impact: "low", effect: "error", affected_versions: [ "17" ] } }
       expect(flash[:alert]).to eq(stale_msg)
-      expect(BugEdit).not_to exist
+      expect(WikiEdit).not_to exist
     end
 
     it "keeps the group when it is not changed" do
@@ -344,7 +347,7 @@ RSpec.describe "Bug review", type: :request do
       patch topic_bug_review_path(topic), params: { lock_version: state.lock_version, feature_group: group.id.to_s,
                                                     bug: { verdict: "confirmed_bug", impact: "high", effect: "error", affected_versions: [ "17" ] } }
       expect(flash[:notice]).to eq("Saved")
-      expect(BugEdit.where(kind: "group")).not_to exist
+      expect(WikiEdit.where(kind: "group")).not_to exist
     end
 
     it "shows a summary edit in history with both texts" do
@@ -379,11 +382,17 @@ RSpec.describe "Bug review", type: :request do
 
   describe "history" do
     it "ends with the LLM triage" do
-      create(:bug_edit, topic: topic, kind: "edit", diff: { "impact" => [ "low", "high" ] })
+      create(:wiki_edit, topic: topic, kind: "edit", diff: { "impact" => [ "low", "high" ] })
       frame_get topic_triage_path(topic)
       body = response.body
       expect(body).to include("LLM triage, run ##{run.id}")
       expect(body.index("changed impact low -&gt; high")).to be < body.index("LLM triage, run")
+    end
+
+    it "lists each classification row once" do
+      create(:wiki_edit, domain: "classification", topic: topic, kind: "group_release", diff: {})
+      frame_get topic_triage_path(topic)
+      expect(response.body.scan("group released to the bot").size).to eq(1)
     end
 
     it "shows the LLM triage without edits" do
@@ -394,8 +403,8 @@ RSpec.describe "Bug review", type: :request do
 
   describe "a held linked thread" do
     let(:held) { public_bug("Secret twin").tap { |t| create(:triage_hold, topic: t, reason: "security") } }
-    let!(:llm_link) { create(:bug_edit, topic: topic, user: nil, kind: "llm_link", diff: { "other_topic_id" => held.id, "evidence" => "same_fix" }) }
-    let!(:added) { create(:bug_edit, topic: topic, kind: "link_add", diff: { "other_topic_id" => held.id, "evidence" => "human" }) }
+    let!(:llm_link) { create(:wiki_edit, topic: topic, user: nil, kind: "llm_link", diff: { "other_topic_id" => held.id, "evidence" => "same_fix" }) }
+    let!(:added) { create(:wiki_edit, topic: topic, kind: "link_add", diff: { "other_topic_id" => held.id, "evidence" => "human" }) }
 
     def expect_no_held_rows
       frame_get topic_triage_path(topic)
@@ -423,7 +432,7 @@ RSpec.describe "Bug review", type: :request do
       post revert_topic_bug_review_path(topic), params: { lock_version: state.lock_version, edit_id: added.id }
       expect(response).to redirect_to(topic_triage_path(topic))
       expect(flash[:alert]).to eq("No such change")
-      expect(BugEdit.count).to eq(2)
+      expect(WikiEdit.count).to eq(2)
     end
 
     it "gives non-admins no review panel on the held thread" do

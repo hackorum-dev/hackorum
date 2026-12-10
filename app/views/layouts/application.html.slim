@@ -62,6 +62,7 @@ html data-theme="light"
               = link_to "Topics", topics_path, class: "nav-link"
               = link_to "CI", ci_path, class: "nav-link"
               = link_to "Bugs", bugs_path, class: "nav-link"
+              = link_to "Features", feature_dashboard_path, class: "nav-link"
               - if user_signed_in?
                 - icon_class = starred_active ? "fa-solid fa-star" : "fa-regular fa-star"
                 - link_classes = ["nav-link"]
@@ -100,6 +101,7 @@ html data-theme="light"
             = link_to "Topics", topics_path, class: "nav-link"
             = link_to "CI", ci_path, class: "nav-link"
             = link_to "Bugs", bugs_path, class: "nav-link"
+            = link_to "Features", feature_dashboard_path, class: "nav-link"
             - search_link = content_for?(:search_sidebar) ? "#search" : topics_path(anchor: "search")
             = link_to "Search", search_link, class: "nav-link"
             = link_to "Reports", reports_path, class: "nav-link"

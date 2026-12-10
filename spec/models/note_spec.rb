@@ -78,6 +78,13 @@ RSpec.describe Note, type: :model do
       expect(described_class.new(author:, body: "x").editable_by?(admin)).to be(false)
     end
 
+    it "bot notes are not editable by admins" do
+      Classify::Setup.call!
+      note = described_class.new(author: Classify.bot_user, body: "x", global: true)
+      expect(note.editable_by?(admin)).to be(false)
+      expect(note.editable_by?(Classify.bot_user)).to be(false)
+    end
+
     it "rejects others and guests" do
       note = described_class.new(author:, body: "x", global: true)
       expect(note.editable_by?(other)).to be(false)

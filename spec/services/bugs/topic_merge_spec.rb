@@ -41,7 +41,7 @@ RSpec.describe Bugs::TopicMerge do
   end
 
   it "moves edits even without a source state" do
-    edit = create(:bug_edit, topic: source, user: alice, kind: "agree")
+    edit = create(:wiki_edit, topic: source, user: alice, kind: "agree")
     kept = create(:bug_state, topic: target)
     merge
     expect(edit.reload.topic_id).to eq(target.id)
@@ -50,13 +50,13 @@ RSpec.describe Bugs::TopicMerge do
 
   it "bumps edited_at so moved agreements stop counting" do
     state = create(:bug_state, topic: source, human: true, endorsement_count: 1)
-    create(:bug_edit, topic: source, user: alice, kind: "agree", created_at: 1.hour.ago)
+    create(:wiki_edit, topic: source, user: alice, kind: "agree", created_at: 1.hour.ago)
     Bugs::Log.recount!(state)
     expect(state.reload.endorsement_count).to eq(1)
     merge
     expect(state.reload).to have_attributes(topic_id: target.id, endorsement_count: 0)
     expect(state.edited_at).to be_present
-    expect(BugEdit.where(topic_id: target.id, kind: "agree").count).to eq(1)
+    expect(WikiEdit.where(topic_id: target.id, kind: "agree").count).to eq(1)
   end
 
   it "points the target at its current run" do
@@ -73,7 +73,7 @@ RSpec.describe Bugs::TopicMerge do
 
   it "leaves a seeded target alone when nothing moved" do
     state = create(:bug_state, topic: target, human: true)
-    create(:bug_edit, topic: target, user: alice, kind: "agree", created_at: 1.hour.ago)
+    create(:wiki_edit, topic: target, user: alice, kind: "agree", created_at: 1.hour.ago)
     Bugs::Log.recount!(state)
     before = state.reload.slice(:endorsement_count, :edited_at)
     merge

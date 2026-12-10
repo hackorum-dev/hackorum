@@ -6,7 +6,7 @@ RSpec.describe BugsHelper, type: :helper do
   before { user = viewer; helper.define_singleton_method(:current_user) { user } }
 
   def edit(kind, user: nil, **attrs)
-    build(:bug_edit, kind: kind, user: user, **attrs)
+    build(:wiki_edit, kind: kind, user: user, **attrs)
   end
 
   it "describes agreements and edits" do

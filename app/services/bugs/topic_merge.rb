@@ -15,7 +15,7 @@ module Bugs
         source_state.destroy!
         target_state.save!
       end
-      moved = BugEdit.where(topic_id: source.id).update_all(topic_id: target.id)
+      moved = WikiEdit.where(topic_id: source.id).update_all(topic_id: target.id)
 
       state = BugState.find_by(topic_id: target.id)
       return unless state

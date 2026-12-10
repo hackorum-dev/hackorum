@@ -11,6 +11,19 @@ RSpec.describe Bugs::Visibility do
     expect(described_class.new(create(:user, admin: true)).states.count).to eq(2)
   end
 
+  it "lists a state unless a human classified it as a non-bug kind" do
+    kept = seeded
+    hidden = seeded
+    llm = seeded
+    flagged = seeded
+    create(:classification_state, topic: hidden.topic, kind: "docs", human: true)
+    create(:classification_state, topic: llm.topic, kind: "docs")
+    create(:classification_state, topic: flagged.topic, kind: "bug", not_a_bug: true, human: true)
+    expected = [ kept, llm, flagged ].map(&:topic_id)
+    expect(described_class.new(create(:user)).states.pluck(:topic_id)).to match_array(expected)
+    expect(described_class.new(create(:user, admin: true)).states.pluck(:topic_id)).to match_array(expected)
+  end
+
   it "keeps link rows naming visible threads" do
     a = seeded
     b = seeded

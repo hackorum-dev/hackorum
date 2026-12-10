@@ -72,7 +72,7 @@ RSpec.describe "Triage API claims", type: :request do
   end
 
   it "answers 503 before setup ran" do
-    GlobalTag.find_by!(name: Triage::TAGS.first).retire!
+    GlobalTag.find_by!(name: Triage::TAGS.first).update_column(:retired_at, Time.current)
     post api_triage_claims_path, params: { worker: "box" }.to_json, headers: json_headers
     expect(response).to have_http_status(:service_unavailable)
   end

@@ -14,8 +14,8 @@ class BugReviewsController < ApplicationController
     act("Saved", refused: method(:keep_draft)) do
       BugState.transaction do
         group_changed = group_changed?
-        review.edit!(lock_version:, attrs: bug_params, agree_unchanged: !group_changed)
-        review.set_group!(find_group, lock_version: nil) if group_changed
+        edit = review.edit!(lock_version:, attrs: bug_params, agree_unchanged: !group_changed)
+        review.set_group!(find_group, lock_version: nil, endorse: edit.nil?) if group_changed
       end
     end
   end

@@ -1,0 +1,34 @@
+- rows = @page.open_bugs(all: @all_bugs)
+section.bug-card.fd-card
+  h2 Open bugs
+  p.fd-desc Open bug threads in this feature, with their triage.
+  - if rows.empty?
+    p.triage-muted No open bugs.
+  - else
+    table.bug-list
+      thead
+        tr
+          th Thread
+          th Triage
+          th Impact
+          th Waiting
+      tbody
+        - rows.each do |r|
+          tr
+            td = link_to r[:topic].title, topic_path(r[:topic])
+            td
+              = r[:verdict].to_s.tr("_", " ")
+              = " - "
+              = bug_triage_badge(r[:state])
+            td = [ r[:impact], r[:effect]&.tr("_", " ") ].compact.join(", ")
+            td = r[:fixed] ? "fixed" : r[:waiting]
+  p.fd-desc
+    - n = @kpis[:closed_bugs]
+    - if @all_bugs
+      = "Showing closed and not-a-bug threads too. "
+      = link_to "Hide them", feature_group_path(@group.slug, tab: @tab, sort: @sort, dir: @dir)
+    - else
+      = "#{pluralize(n, 'closed or not-a-bug thread')} #{n == 1 ? 'is' : 'are'} in All threads. "
+      = link_to "Show them here", feature_group_path(@group.slug, bugs: "all", tab: @tab, sort: @sort, dir: @dir)
+    = " - "
+    = link_to "Open in the bug dashboard", feature_bugs_path(@group.slug)

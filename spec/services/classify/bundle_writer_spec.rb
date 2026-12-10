@@ -124,7 +124,7 @@ RSpec.describe Classify::BundleWriter do
     committers = create(:topic, title: "pgsql: Add FOO option to COPY")
     create(:topic_mailing_list, topic: committers, mailing_list: create(:mailing_list, identifier: "pgsql-committers"))
     create(:topic_link, topic:, other_topic: committers, kind: "mention", direction: "out")
-    Classify::BotNote.new(other).write!(%w[bug])
+    create(:classification_state, topic: other, kind: "bug")
     group = create(:feature_group, name: "COPY improvements", summary: "Work on COPY")
     create(:feature_group_topic, topic: other, feature_group: group)
 

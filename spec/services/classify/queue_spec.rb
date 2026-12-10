@@ -121,34 +121,23 @@ RSpec.describe Classify::Queue do
     expect(scope("recheck")).to contain_exactly(changed, flagged, short, settled)
   end
 
-  it "never rechecks fully locked threads" do
-    Classify::Setup.call!
-    admin = create(:user, admin: true)
-    due = lambda do |tags: %w[feature minor], lock: nil, membership: nil|
-      topic = thread(first_at: 20.days.ago)
-      Classify::BotNote.new(topic).write!(tags)
-      note = Classify::BotNote.new(topic).note
-      note.update_columns(deleted_at: Time.current) if lock == :deleted
-      note.update_columns(last_editor_id: admin.id) if lock == :edited
-      note.update_columns(last_editor_id: Classify.bot_user.id) if lock == :bot
-      create(:feature_group_topic, topic:, source: membership) if membership
-      run(topic, at: 10.days.ago)
-      add_message(topic)
-      topic
-    end
+  it "recheck skips human states" do
+    human = thread(first_at: 20.days.ago)
+    run(human, at: 10.days.ago)
+    add_message(human)
+    create(:classification_state, topic: human, kind: "bug", human: true)
+    auto = thread(first_at: 20.days.ago)
+    run(auto, at: 10.days.ago)
+    add_message(auto)
+    create(:classification_state, topic: auto, kind: "bug")
+    expect(scope("recheck")).to contain_exactly(auto)
+  end
 
-    deleted_alone = due.call(lock: :deleted)
-    edited_human = due.call(lock: :edited, membership: "human")
-    edited_llm = due.call(lock: :edited, membership: "llm")
-    open_human = due.call(membership: "human")
-    bot_edited = due.call(lock: :bot)
-    no_note = thread(first_at: 20.days.ago)
-    run(no_note, at: 10.days.ago)
-    add_message(no_note)
-
-    expect(scope("recheck")).to contain_exactly(edited_llm, open_human, bot_edited, no_note)
-    expect(phases_of(deleted_alone)).to eq([])
-    expect(phases_of(edited_human)).to eq([])
+  it "backfill skips threads people classified first" do
+    topic = thread(first_at: 20.days.ago)
+    other = thread(first_at: 20.days.ago)
+    create(:classification_state, topic:, kind: "bug", human: true)
+    expect(scope("backfill")).to contain_exactly(other)
   end
 
   it "holds failed and claimed threads, releases stale claims on sweep" do

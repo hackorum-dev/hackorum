@@ -66,7 +66,7 @@ RSpec.describe "Classify API", type: :request do
   end
 
   it "answers 503 before setup ran" do
-    GlobalTag.find_by!(name: "bug").retire!
+    GlobalTag.find_by!(name: "bug").update_column(:retired_at, Time.current)
     post api_classify_claims_path, params: { worker: "box" }.to_json, headers: json_headers
     expect(response).to have_http_status(:service_unavailable)
     expect(JSON.parse(response.body)["error"]).to include("Classify::Setup")

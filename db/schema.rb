@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_10_130000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_11_100400) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -93,20 +93,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_10_130000) do
     t.index ["message_id"], name: "index_attachments_on_message_id"
   end
 
-  create_table "bug_edits", force: :cascade do |t|
-    t.bigint "topic_id", null: false
-    t.bigint "user_id"
-    t.string "kind", null: false
-    t.jsonb "diff", default: {}, null: false
-    t.boolean "endorses", default: true, null: false
-    t.bigint "reverted_edit_id"
-    t.datetime "created_at", null: false
-    t.datetime "updated_at", null: false
-    t.index ["created_at"], name: "index_bug_edits_on_created_at"
-    t.index ["topic_id", "id"], name: "index_bug_edits_on_topic_id_and_id"
-    t.index ["user_id"], name: "index_bug_edits_on_user_id"
-  end
-
   create_table "bug_states", force: :cascade do |t|
     t.bigint "topic_id", null: false
     t.bigint "triage_run_id"
@@ -173,6 +159,26 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_10_130000) do
     t.index ["feature_group_id"], name: "index_classification_runs_on_feature_group_id"
     t.index ["status", "claimed_at"], name: "index_classification_runs_on_status_and_claimed_at"
     t.index ["topic_id", "created_at"], name: "index_classification_runs_on_topic_id_and_created_at"
+  end
+
+  create_table "classification_states", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.bigint "classification_run_id"
+    t.string "kind", null: false
+    t.string "size"
+    t.boolean "enhancement"
+    t.boolean "not_a_bug", default: false, null: false
+    t.boolean "human", default: false, null: false
+    t.boolean "llm_differs", default: false, null: false
+    t.datetime "edited_at"
+    t.datetime "reviewed_at"
+    t.integer "endorsement_count", default: 0, null: false
+    t.integer "lock_version", default: 0, null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["classification_run_id"], name: "index_classification_states_on_classification_run_id"
+    t.index ["kind"], name: "index_classification_states_on_kind"
+    t.index ["topic_id"], name: "index_classification_states_on_topic_id", unique: true
   end
 
   create_table "commit_files", force: :cascade do |t|
@@ -408,9 +414,41 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_10_130000) do
     t.bigint "parent_id"
     t.boolean "area", default: false, null: false
     t.boolean "category", default: false, null: false
+    t.boolean "human", default: false, null: false
+    t.datetime "edited_at"
+    t.datetime "reviewed_at"
+    t.integer "endorsement_count", default: 0, null: false
+    t.integer "lock_version", default: 0, null: false
     t.index ["merged_into_id"], name: "index_feature_groups_on_merged_into_id"
     t.index ["parent_id"], name: "index_feature_groups_on_parent_id"
     t.index ["slug"], name: "index_feature_groups_on_slug", unique: true
+  end
+
+  create_table "feature_thread_cycle_people", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.string "cycle", null: false
+    t.bigint "person_id", null: false
+    t.integer "messages", default: 0, null: false
+    t.boolean "committer", default: false, null: false
+    t.index ["cycle", "person_id"], name: "index_feature_thread_cycle_people_on_cycle_and_person_id"
+    t.index ["cycle", "topic_id", "person_id"], name: "index_feature_cycle_people_unique", unique: true
+  end
+
+  create_table "feature_thread_cycles", force: :cascade do |t|
+    t.bigint "topic_id", null: false
+    t.string "cycle", null: false
+    t.integer "messages", default: 0, null: false
+    t.integer "people", default: 0, null: false
+    t.integer "committer_messages", default: 0, null: false
+    t.integer "patch_messages", default: 0, null: false
+    t.integer "commits", default: 0, null: false
+    t.boolean "started_in_cycle", default: false, null: false
+    t.datetime "first_message_at"
+    t.datetime "last_message_at"
+    t.string "commitfest_status"
+    t.datetime "refreshed_at", null: false
+    t.index ["cycle", "topic_id"], name: "index_feature_thread_cycles_on_cycle_and_topic_id", unique: true
+    t.index ["topic_id"], name: "index_feature_thread_cycles_on_topic_id"
   end
 
   create_table "feed_events", force: :cascade do |t|
@@ -442,6 +480,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_10_130000) do
     t.bigint "created_by_id", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "managed_by"
     t.index ["created_by_id"], name: "index_global_tags_on_created_by_id"
     t.index ["name"], name: "index_global_tags_on_name", unique: true
   end
@@ -1521,6 +1560,24 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_10_130000) do
     t.index ["username"], name: "index_users_on_username", unique: true
   end
 
+  create_table "wiki_edits", force: :cascade do |t|
+    t.bigint "topic_id"
+    t.bigint "user_id"
+    t.string "kind", null: false
+    t.jsonb "diff", default: {}, null: false
+    t.boolean "endorses", default: true, null: false
+    t.bigint "reverted_edit_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.string "domain", null: false
+    t.bigint "feature_group_id"
+    t.index ["created_at"], name: "index_wiki_edits_on_created_at"
+    t.index ["domain", "feature_group_id", "id"], name: "index_wiki_edits_on_domain_and_feature_group_id_and_id"
+    t.index ["domain", "topic_id", "id"], name: "index_wiki_edits_on_domain_and_topic_id_and_id"
+    t.index ["user_id"], name: "index_wiki_edits_on_user_id"
+    t.check_constraint "(topic_id IS NULL) <> (feature_group_id IS NULL)", name: "wiki_edits_one_target"
+  end
+
   add_foreign_key "activities", "users"
   add_foreign_key "admin_email_changes", "users", column: "performed_by_id"
   add_foreign_key "admin_email_changes", "users", column: "target_user_id"
@@ -1528,13 +1585,13 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_10_130000) do
   add_foreign_key "aliases", "users"
   add_foreign_key "api_tokens", "users"
   add_foreign_key "attachments", "messages"
-  add_foreign_key "bug_edits", "topics"
-  add_foreign_key "bug_edits", "users"
   add_foreign_key "bug_states", "topics"
   add_foreign_key "bug_states", "triage_runs", on_delete: :nullify
   add_foreign_key "bug_threads", "topics", on_delete: :cascade
   add_foreign_key "classification_runs", "feature_groups", on_delete: :nullify
   add_foreign_key "classification_runs", "topics"
+  add_foreign_key "classification_states", "classification_runs", on_delete: :nullify
+  add_foreign_key "classification_states", "topics"
   add_foreign_key "commit_files", "commits"
   add_foreign_key "commit_people", "commits"
   add_foreign_key "commit_people", "people"
@@ -1672,4 +1729,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_10_130000) do
   add_foreign_key "user_features", "users"
   add_foreign_key "user_tokens", "users"
   add_foreign_key "users", "people"
+  add_foreign_key "wiki_edits", "feature_groups"
+  add_foreign_key "wiki_edits", "topics"
+  add_foreign_key "wiki_edits", "users"
 end

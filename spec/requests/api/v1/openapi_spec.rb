@@ -297,6 +297,7 @@ RSpec.describe "API v1 OpenAPI document", type: :request do
       sources = Dir[Rails.root.join("app/{models,services,controllers,jobs}/**/*.rb")]
       created = sources.flat_map { |file| File.readlines(file).grep(/activity_type\b.*"/).flat_map { |line| line.scan(/"(\w+)"/) } }
 
+      created += Wiki::Notifier::TYPES.values
       expect(created.flatten.uniq).to match_array(Activity::TYPES)
       expect(schemas.dig("Activity", "properties", "type", "enum")).to match_array(Activity::TYPES)
       Activity::TYPES.each { |type| expect(schemas.dig("Activity", "properties", "type", "description")).to include("`#{type}`") }

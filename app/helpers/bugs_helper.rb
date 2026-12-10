@@ -21,7 +21,7 @@ module BugsHelper
   end
 
   def bug_user_agrees?(state, user)
-    BugEdit.where(topic_id: state.topic_id).endorsing_since(state.edited_at).exists?(user_id: user.id)
+    WikiEdit.domain("bug").where(topic_id: state.topic_id).endorsing_since(state.edited_at).exists?(user_id: user.id)
   end
 
   def bug_filter_link(label, count, filter, changes)
@@ -121,7 +121,7 @@ module BugsHelper
   end
 
   def bug_endorsers(state)
-    User.where(id: BugEdit.where(topic_id: state.topic_id).endorsing_since(state.edited_at).select(:user_id)).order(:username).to_a
+    User.where(id: WikiEdit.domain("bug").where(topic_id: state.topic_id).endorsing_since(state.edited_at).select(:user_id)).order(:username).to_a
   end
 
   def bug_review_status(state, endorsers)
@@ -129,15 +129,15 @@ module BugsHelper
 
     names = ->(users) { users.map(&:username).join(", ") }
     if state.review_state == "stale"
-      before = BugEdit.where(topic_id: state.topic_id).endorsing_since(nil)
-      before = before.where("bug_edits.created_at < ?", state.edited_at) if state.edited_at
+      before = WikiEdit.domain("bug").where(topic_id: state.topic_id).endorsing_since(nil)
+      before = before.where("wiki_edits.created_at < ?", state.edited_at) if state.edited_at
       checkers = User.where(id: before.select(:user_id)).order(:username).to_a
       return checkers.any? ? "Changed since #{names.(checkers)} checked it" : "Changed since it was checked"
     end
 
     editors = []
     if state.edited_at
-      rows = BugEdit.where(topic_id: state.topic_id, kind: "edit").endorsing_since(state.edited_at)
+      rows = WikiEdit.domain("bug").where(topic_id: state.topic_id, kind: "edit").endorsing_since(state.edited_at)
       editors = User.where(id: rows.select(:user_id)).order(:username).to_a
     end
     return "Checked by #{names.(endorsers)}" if editors.empty?
@@ -163,7 +163,7 @@ module BugsHelper
       when "llm_link" then "LLM linked #{bug_thread_ref(diff['other_topic_id'])} (#{diff['evidence']})"
       when "group_merge" then bug_group_merge(diff)
       when "group_release" then "group released to the bot"
-      when "group_auto" then "area pass #{bug_group_move(diff)}"
+      when "group_auto", "tree_apply" then "area pass #{bug_group_move(diff)}"
       else edit.kind.humanize
       end
     line += " (from #{bug_thread_ref(diff['other_topic_id'], id_only: true)})" unless edit.endorses || diff["other_topic_id"].blank?

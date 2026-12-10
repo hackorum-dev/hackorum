@@ -9,7 +9,7 @@ RSpec.describe Bugs::Notifier do
     Bugs::Log.record!(topic_id: state.topic_id, kind: "agree", user: alice)
     Bugs::Log.record!(topic_id: state.topic_id, kind: "edit", user: bob, diff: { "impact" => %w[low high] })
     expect(Activity.where(activity_type: "bug_changed").pluck(:user_id)).to eq([ alice.id ])
-    expect(Activity.find_by(user: alice).subject).to be_a(BugEdit)
+    expect(Activity.find_by(user: alice).subject).to be_a(WikiEdit)
   end
 
   context "with an active hold" do

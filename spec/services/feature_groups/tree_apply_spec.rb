@@ -233,12 +233,12 @@ RSpec.describe FeatureGroups::TreeApply do
     let(:topic) { create(:topic) }
 
     it "is idempotent" do
-      create(:bug_state, topic:)
       doc = { "kind" => "threads", "entries" => [ thread_entry(topic, "psql") ] }
       expect(described_class.apply!(doc)).to eq(applied: 1)
       expect(described_class.apply!(doc)).to eq(unchanged: 1)
-      expect(BugEdit.where(topic:, kind: "group_auto").count).to eq(1)
-      expect(BugEdit.find_by(topic:, kind: "group_auto")).to have_attributes(endorses: false, diff: { "feature_group_id" => [ nil, area.id ] })
+      expect(WikiEdit.where(topic:, kind: "tree_apply").count).to eq(1)
+      expect(WikiEdit.find_by(topic:, kind: "tree_apply")).to have_attributes(domain: "classification", endorses: false,
+                                                                           diff: { "feature_group_id" => [ nil, area.id ] })
       expect(FeatureGroupTopic.find_by(topic:)).to have_attributes(feature_group: area, source: "llm", classification_run_id: nil)
     end
 
@@ -260,6 +260,17 @@ RSpec.describe FeatureGroups::TreeApply do
         .to eq(human: 1, stale: 1)
       expect(FeatureGroupTopic.find_by(topic: human).feature_group).to eq(x)
       expect(FeatureGroupTopic.find_by(topic: other).feature_group).to eq(y)
+    end
+
+    it "skips a human classification state" do
+      create(:classification_state, topic:, human: true)
+      expect(run("threads", thread_entry(topic, "psql"))).to eq(human: 1)
+      expect(FeatureGroupTopic.find_by(topic:)).to be_nil
+    end
+
+    it "logs a tree_apply row without notification" do
+      expect(Wiki::Notifier).not_to receive(:call)
+      expect { run("threads", thread_entry(topic, "psql")) }.to change { WikiEdit.where(kind: "tree_apply").count }.by(1)
     end
 
     it "refreshes versions once for all moved threads" do

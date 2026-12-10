@@ -9,7 +9,7 @@ module Bugs
     end
 
     def states
-      admin? ? BugState.all : BugState.where(topic_id: visible_topics)
+      admin? ? BugState.listed : BugState.listed.where(topic_id: visible_topics)
     end
 
     def visible?(topic_id)
@@ -26,11 +26,11 @@ module Bugs
     end
 
     def edits
-      return BugEdit.all if admin?
+      return WikiEdit.where(domain: WikiEdit::BUG_STATE_DOMAINS) if admin?
 
-      BugEdit.where(topic_id: visible_topics).where(<<~SQL.squish, visible_topics.reselect(Arel.sql("topic_id::text")))
-        bug_edits.diff->>'other_topic_id' IS NULL
-        OR bug_edits.diff->>'other_topic_id' IN (?)
+      WikiEdit.where(domain: WikiEdit::BUG_STATE_DOMAINS, topic_id: visible_topics).where(<<~SQL.squish, visible_topics.reselect(Arel.sql("topic_id::text")))
+        wiki_edits.diff->>'other_topic_id' IS NULL
+        OR wiki_edits.diff->>'other_topic_id' IN (?)
       SQL
     end
 

@@ -1,0 +1,45 @@
+- tl = @page.timeline
+- quarters = tl.quarters
+section.bug-card.fd-card
+  h2 Activity and people
+  p.fd-desc
+    | Top: messages per quarter in this feature's threads. Below: the most active people, one row each; a bar where they were active that quarter, colored by the most significant thing they did (committed, authored a commit, reviewed, took part in discussion). Dashed lines: development cycle starts. Hover a cell for counts.
+  - if quarters.empty?
+    p.triage-muted No activity yet.
+  - else
+    - starts = tl.cycle_starts
+    - max = [ tl.totals.values.max.to_i, 1 ].max
+    .fp-tl style="--fp-n: #{quarters.size}"
+      .fp-lab
+      - quarters.each do |q|
+        .fp-cl class=("fp-cyc" if starts[q]) = starts[q]
+      .fp-lab.fd-sig Messages
+      - quarters.each do |q|
+        - n = tl.totals[q]
+        .fp-bar class=("fp-cyc" if starts[q]) title="#{q}: #{pluralize(n, 'message')}"
+          - if n > 0
+            i style="height: #{(n * 100.0 / max).round(1)}%"
+      .fp-sep
+      - tl.rows.each do |row|
+        - person = row[:person]
+        - name = person.default_alias&.name || "Unknown"
+        .fp-lab
+          = feature_avatars([ [ person, row[:committer], row[:total] ] ])
+          span = name
+        - quarters.each do |q|
+          - cell = row[:cells][q]
+          .fp-cell class=("fp-cyc" if starts[q])
+            - if cell
+              - what = [ ("committed #{cell[:committed]}" if cell[:committed] > 0), ("authored #{cell[:authored]}" if cell[:authored] > 0), ("reviewed #{cell[:reviewed]}" if cell[:reviewed] > 0), ("#{cell[:messages]} messages" if cell[:messages] > 0) ].compact
+              i class="fp-r-#{cell[:role]}" title="#{name}, #{q}: #{what.join(', ')}"
+      .fp-lab
+      - quarters.each do |q|
+        .fp-yr class=("fp-cyc" if starts[q]) = (q.sub(/-Q1\z/, "") if q.end_with?("Q1"))
+    .fp-tleg
+      span.fp-r-committed committed
+      span.fp-r-authored authored a commit
+      span.fp-r-reviewed reviewed (commit trailer)
+      span.fp-r-discussed took part in discussion
+      span.fp-r-bar messages (top bars)
+    p.fd-desc
+      = "#{pluralize(tl.people_count, 'person')} in total, the #{tl.rows.size} most active shown. Range starts at the first thread of this feature."

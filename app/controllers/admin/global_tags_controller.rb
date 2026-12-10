@@ -46,8 +46,12 @@ class Admin::GlobalTagsController < Admin::BaseController
   end
 
   def retire
-    @global_tag.retire!
-    redirect_to admin_global_tags_path, notice: "Global tag retired"
+    if @global_tag.managed?
+      redirect_to admin_global_tags_path, alert: "Managed by #{@global_tag.managed_by}, can not be retired"
+    else
+      @global_tag.retire!
+      redirect_to admin_global_tags_path, notice: "Global tag retired"
+    end
   end
 
   def unretire

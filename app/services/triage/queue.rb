@@ -31,12 +31,7 @@ module Triage
     end
 
     def self.scope_topics
-      bot_id = Classify.bot_user_id
-      return Topic.none unless bot_id
-
-      Topic.active
-           .where(tag_exists_sql("bug", bot_id))
-           .where("NOT #{tag_exists_sql('not-a-bug', bot_id)}")
+      Topic.active.where(id: ClassificationState.bug_threads.select(:topic_id))
     end
 
     def self.counts
@@ -76,16 +71,5 @@ module Triage
         ids.size
       end
     end
-
-    def self.tag_exists_sql(tag, bot_id)
-      <<~SQL.squish
-        EXISTS (
-          SELECT 1 FROM notes n JOIN note_tags nt ON nt.note_id = n.id
-          WHERE n.topic_id = topics.id AND n.global AND n.deleted_at IS NULL
-            AND n.author_id = #{bot_id.to_i} AND nt.tag = #{Topic.connection.quote(tag)}
-        )
-      SQL
-    end
-    private_class_method :tag_exists_sql
   end
 end

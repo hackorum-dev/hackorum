@@ -1,0 +1,47 @@
+- cols = [ [ "title", "Thread" ], [ "kind", "Kind" ], [ "size", "Size" ], [ "cycle", "Cycle" ], [ "messages", "Msgs" ], [ "people", "People" ], [ "state", "State" ], [ "last", "Last" ] ]
+- tabs = [ [ "all", "All" ], [ "features", "Feature / performance" ], [ "bugs", "Bugs" ], [ "other", "Other" ] ]
+section#threads.bug-card.fd-card
+  h2 All threads
+  p.fd-desc Every thread in this feature, all kinds. Click a column to sort; 25 per page. "edit" opens the thread classification dialog.
+  nav.bug-tabs
+    - tabs.each do |tab, label|
+      = link_to feature_group_path(@group.slug, tab: tab, sort: @sort, dir: @dir, bugs: (@all_bugs ? "all" : nil), anchor: "threads"), class: ("is-on" if @tab == tab), aria: { current: (@tab == tab) || nil } do
+        = label
+        span.fd-count = number_with_delimiter(@tab_counts[tab])
+  - if @threads.empty?
+    p.triage-muted No threads yet.
+  - else
+    table.bug-list.fd-threads
+      thead
+        tr
+          - cols.each do |key, label|
+            - numeric = %w[messages people].include?(key)
+            th class=("fd-num" if numeric)
+              - next_dir = @sort == key && @dir == "desc" ? "asc" : "desc"
+              = link_to label, feature_group_path(@group.slug, tab: @tab, sort: key, dir: next_dir, bugs: (@all_bugs ? "all" : nil), anchor: "threads")
+              - if @sort == key
+                = (@dir == "asc" ? " &#9652;" : " &#9662;").html_safe
+          - if user_signed_in?
+            th
+      tbody
+        - @threads.each do |topic|
+          - d = @details[topic.id]
+          - state = d[:state]
+          tr
+            td = link_to topic.title, topic_path(topic)
+            td.fd-sig = state&.kind
+            td.fd-sig = state&.size
+            td = (FeatureStats::Cycles.for_time(topic.last_message_at)&.label if topic.last_message_at)
+            td.fd-num = number_with_delimiter(topic.message_count)
+            td.fd-num = number_with_delimiter(topic.participant_count)
+            td
+              - if d[:commitfest].present?
+                span.fp-pill = d[:commitfest].tr("_", " ")
+              - elsif topic.commit_count.to_i > 0
+                = "committed (#{topic.commit_count})"
+              - else
+                span.fd-sig no commit
+            td.fd-sig = topic.last_message_at&.strftime("%b %Y")
+            - if user_signed_in?
+              td.fd-sig = link_to "edit", topic_path(topic, classification: "open")
+    = paginate @threads

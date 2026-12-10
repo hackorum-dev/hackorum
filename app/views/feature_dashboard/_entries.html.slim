@@ -1,0 +1,17 @@
+- stamp = ->(edit) { ago ? "#{time_ago_in_words(edit.created_at)} ago" : edit.created_at.strftime("%Y-%m-%d %H:%M") }
+- feature_history_entries(edits, ids: ids, max: max).each do |entry|
+  - first = entry[:edits].first
+  li class=klass
+    - if entry[:summary]
+      details.fp-batch
+        summary
+          = entry[:summary]
+          span.fp-when = stamp.(first)
+        ul.fp-batch-list
+          - entry[:edits].first(FeatureStatsHelper::HISTORY_DETAIL_LIMIT).each do |edit|
+            li = feature_change_line(edit)
+          - if entry[:edits].size > FeatureStatsHelper::HISTORY_DETAIL_LIMIT
+            li.triage-muted = "+#{entry[:edits].size - FeatureStatsHelper::HISTORY_DETAIL_LIMIT} more"
+    - else
+      = feature_change_line(first)
+      span.fp-when = stamp.(first)

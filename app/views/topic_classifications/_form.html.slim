@@ -1,0 +1,59 @@
+- values = state ? { "kind" => state.kind, "size" => state.size, "enhancement" => state.enhancement, "not_a_bug" => state.not_a_bug } : {}
+- draft = local_assigns[:draft] || {}
+- values = values.merge(draft.slice("kind", "size", "enhancement", "not_a_bug"))
+- node_id = draft.key?("node") ? draft["node"] : node&.id
+- node_name = draft.key?("node_name") ? draft["node_name"] : node&.name
+- kind = values["kind"]
+- sized = Classify::SIZED_KINDS.include?(kind)
+- lock = state ? state.lock_version : "new"
+= form_with url: topic_classification_review_path(topic), method: :patch, class: "bug-form classif-form", data: { turbo_frame: frame, controller: "classification-form" } do
+  = hidden_field_tag :lock_version, lock, id: nil
+  fieldset.bug-versions
+    legend Kind
+    - Classify::KIND_TAGS.each do |k|
+      label.bug-chip
+        = radio_button_tag "classification[kind]", k, kind == k, id: "classification_kind_#{k}", data: { action: "classification-form#sync", classification_form_target: "kind" }
+        span = classification_kind_label(k)
+  fieldset.bug-versions data-classification-form-target="sized" hidden=!sized
+    legend Size
+    - Classify::SIZE_TAGS.each do |s|
+      label.bug-chip
+        = radio_button_tag "classification[size]", s, values["size"] == s, id: "classification_size_#{s}", disabled: !sized
+        span = s
+  fieldset.bug-versions data-classification-form-target="sized" hidden=!sized
+    legend New or improvement
+    - [ [ "new capability", "0" ], [ "improves existing", "1" ] ].each do |label, v|
+      label.bug-chip
+        = radio_button_tag "classification[enhancement]", v, values["enhancement"].to_s == (v == "1").to_s, id: "classification_enhancement_#{v}", disabled: !sized
+        span = label
+  fieldset.bug-versions data-classification-form-target="bug" hidden=(kind != "bug")
+    legend Outcome
+    label.bug-chip
+      = hidden_field_tag "classification[not_a_bug]", "0", id: nil, disabled: kind != "bug"
+      = check_box_tag "classification[not_a_bug]", "1", ActiveModel::Type::Boolean.new.cast(values["not_a_bug"]), id: "classification_not_a_bug", disabled: kind != "bug"
+      span not a bug
+  .bug-field
+    = label_tag "node_name", "Feature or area"
+    div.autocomplete data-controller="autocomplete" data-autocomplete-url-value=groups_bugs_path
+      = text_field_tag :node_name, node_name, id: "node_name", placeholder: "Search features and areas", data: { autocomplete_target: "input" }
+      = hidden_field_tag :node, node_id, id: nil, data: { autocomplete_target: "value" }
+      ul.autocomplete-list data-autocomplete-target="list"
+  details.classif-new-feature open=draft["new_feature_name"].present?
+    summary Create a new feature under an area
+    .bug-form-grid
+      .bug-field
+        = label_tag "new_feature_name", "New feature name"
+        = text_field_tag :new_feature_name, draft["new_feature_name"], id: "new_feature_name", maxlength: 200
+      .bug-field
+        = label_tag "new_feature_area_name", "Area"
+        div.autocomplete data-controller="autocomplete" data-autocomplete-url-value=groups_bugs_path(area: 1)
+          = text_field_tag :new_feature_area_name, draft["new_feature_area_name"], id: "new_feature_area_name", data: { autocomplete_target: "input" }
+          = hidden_field_tag :new_feature_area, draft["new_feature_area"], id: nil, data: { autocomplete_target: "value" }
+          ul.autocomplete-list data-autocomplete-target="list"
+  .classif-actions
+    = button_tag "Save", type: "submit", class: "button button-primary button-small"
+    - if state
+      - if classification_user_agrees?(state, current_user)
+        span.bug-agreed.button.button-secondary.button-small aria-disabled="true" You agreed
+      - else
+        = button_to "Agree as is", agree_topic_classification_review_path(topic), method: :post, params: { lock_version: state.lock_version }, class: "button button-secondary button-small", form: { class: "triage-inline-form", data: { turbo_frame: frame } }

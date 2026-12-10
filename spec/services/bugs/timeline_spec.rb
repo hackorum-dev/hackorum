@@ -33,7 +33,7 @@ RSpec.describe Bugs::Timeline do
     travel_to Time.zone.local(2023, 6, 10) do
       bt = facts(reported_at: Time.zone.local(2023, 2, 3))
       create(:bug_state, topic_id: bt.topic_id, verdict: "likely_not_a_bug", human: true, endorsement_count: 1)
-      create(:bug_edit, topic_id: bt.topic_id, kind: "agree", created_at: Time.zone.local(2023, 4, 20))
+      create(:wiki_edit, topic_id: bt.topic_id, kind: "agree", created_at: Time.zone.local(2023, 4, 20))
       facts(reported_at: Time.zone.local(2023, 3, 3), fixed_at: Time.zone.local(2023, 5, 1))
       lc = facts(reported_at: Time.zone.local(2023, 3, 9))
       create(:bug_state, topic_id: lc.topic_id, verdict: "already_fixed")

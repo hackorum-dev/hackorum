@@ -22,7 +22,7 @@ class NoteBuilder
   end
 
   def update!(note:, body:)
-    raise Error, "You do not have permission to edit this note" unless note.editable_by?(author)
+    raise Error, "You do not have permission to edit this note" unless note.editable_by?(author) || own_bot_note?(note)
     body_text = body.to_s.strip
     raise Error, "Note cannot be blank" if body_text.blank?
 
@@ -39,6 +39,14 @@ class NoteBuilder
   private
 
   attr_reader :author
+
+  def own_manager
+    GlobalTag::MANAGERS.key(author.username)
+  end
+
+  def own_bot_note?(note)
+    author.bot? && note.author_id == author.id
+  end
 
   def rebuild_mentions_and_tags!(note, body_text)
     mention_names = extract_mentions(body_text)
@@ -83,6 +91,11 @@ class NoteBuilder
 
   def validate_global_tags!(tags, previous:)
     raise Error, "Global notes need at least one global tag" if tags.empty?
+    managed = GlobalTag.managed.where(name: tags).where.not(managed_by: own_manager).first
+    if managed
+      raise Error, "##{managed.name} is set by the #{managed.managed_by} workflow, use its dialog to change it"
+    end
+
     allowed = GlobalTag.active.where(name: tags).pluck(:name) + previous
     unknown = tags - allowed
     raise Error, "Unknown global tag ##{unknown.first}" if unknown.any?

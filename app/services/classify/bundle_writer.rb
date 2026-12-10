@@ -231,7 +231,7 @@ module Classify
       return [ "- Linked threads: none" ] if threads.empty?
 
       ids = threads.map(&:id)
-      tags = BotNote.tags_by_topic(ids)
+      tags = ClassificationState.where(topic_id: ids).to_h { |s| [ s.topic_id, s.tags ] }
       groups = FeatureGroupTopic.where(topic_id: ids).where.not(feature_group_id: nil).includes(:feature_group)
                                 .to_h { |m| [ m.topic_id, m.feature_group.surviving ] }
       lines = [ "- Linked threads (#{threads.size}):" ]

@@ -1,0 +1,41 @@
+section#wip.bug-card.fd-card
+  h2 = "Work in progress (#{@cycle.label})"
+  p.fd-desc Feature and performance threads active this cycle, with where each one is.
+  - rows = @page.wip(sort: @wip_sort)
+  p.fd-desc
+    | Sort by:
+    - [ [ "people", "people" ], [ "messages", "messages" ], [ "last", "last message" ], [ "size", "size" ] ].each do |key, label|
+      = " "
+      - if @wip_sort == key
+        b = label
+      - else
+        = link_to label, feature_group_path(@group.slug, wip: key, tab: @tab, sort: @sort, dir: @dir, bugs: (@all_bugs ? "all" : nil), anchor: "wip")
+  - if rows.empty?
+    p.triage-muted No feature threads active this cycle.
+  - rows.each do |r|
+    .fp-thr
+      div
+        .fp-t = link_to r[:topic].title, topic_path(r[:topic])
+        .fd-sig
+          span.fp-pill = [ r[:kind], r[:size] ].compact_blank.join(", ")
+          = " started #{(r[:topic].created_at).strftime('%b %-d %Y')}"
+          = " - #{pluralize(r[:people_count], 'person')}, #{pluralize(r[:messages], 'msg')}"
+          - if r[:patch_messages] > 0
+            = " - #{pluralize(r[:patch_messages], 'patch message')}"
+          - else
+            = " - no patch"
+          - if r[:committers].any?
+            = " - committer: #{r[:committers].map { |c| c.default_alias&.name }.compact.join(', ')}"
+          - if r[:commitfest_status].present?
+            = " - "
+            span.fp-pill commitfest: #{r[:commitfest_status].tr('_', ' ')}
+            - if r[:commitfest_history].size > 1
+              = " (in #{r[:commitfest_history].size} commitfests)"
+          - else
+            = " - not in a commitfest"
+          - if r[:no_committer_reply]
+            = " - "
+            span.fp-pill.is-warn no committer reply
+          - if r[:last_message_at]
+            = " - last #{r[:last_message_at].strftime('%b %-d')}"
+      = feature_avatars(r[:people].first(FeatureStatsHelper::AVATAR_LIMIT), total: r[:people].size)

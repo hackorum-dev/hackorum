@@ -33,6 +33,30 @@ RSpec.describe Classify::Ingestor do
     expect(run.result).to include("kind" => "feature")
   end
 
+  it "human state keeps values on rerun" do
+    create(:classification_state, topic:, kind: "feature", size: "minor", enhancement: false, human: true)
+    ingest(kind: "bug", size: nil)
+    state = ClassificationState.find_by!(topic_id: topic.id)
+    expect(state).to have_attributes(kind: "feature", size: "minor", human: true, llm_differs: true,
+                                     classification_run_id: run.id)
+    expect(note_body).to eq("@global #feature #minor")
+  end
+
+  it "bot note follows state" do
+    ingest(kind: "bug", size: nil)
+    expect(ClassificationState.find_by!(topic_id: topic.id)).to have_attributes(kind: "bug", human: false)
+    ingest_again = create(:classification_run, topic:, status: "claimed", finished_at: nil)
+    data = { kind: "feature", size: "major", enhancement: true, not_a_bug: false, group: no_group, join_linked: [],
+             feature_name: "x", evidence: [ "e" ], confidence: "high" }
+    Tempfile.create([ "result", ".json" ]) do |f|
+      f.write(data.to_json)
+      f.flush
+      described_class.new(ingest_again).call(f.path)
+    end
+    expect(ClassificationState.find_by!(topic_id: topic.id).tags).to eq(%w[feature major enhancement])
+    expect(note_body).to eq("@global #feature #major #enhancement")
+  end
+
   it "tags enhancements" do
     ingest(enhancement: true)
     expect(note_body).to eq("@global #feature #moderate #enhancement")
@@ -110,14 +134,10 @@ RSpec.describe Classify::Ingestor do
     expect(run.reload.feature_group_id).to be_nil
   end
 
-  it "leaves locked notes and human memberships alone" do
+  it "leaves human memberships alone" do
     human_group = create(:feature_group)
     create(:feature_group_topic, topic:, feature_group: human_group, source: "human")
-    Classify::BotNote.new(topic).write!(%w[feature minor])
-    admin = create(:user, admin: true)
-    NoteBuilder.new(author: admin).update!(note: Classify::BotNote.new(topic).note, body: "@global #feature #major")
     ingest(group: new_group("Other"))
-    expect(note_body).to eq("@global #feature #major")
     expect(topic.reload.feature_group_topic).to have_attributes(feature_group_id: human_group.id, source: "human")
     expect(run.reload).to have_attributes(status: "done", feature_group_id: nil)
     expect(FeatureGroup.where(name: "Other")).to be_empty

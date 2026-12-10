@@ -1,0 +1,28 @@
+- k = @kpis
+- slug = @node&.slug
+.fd-kpis
+  .fd-kpi
+    .fd-label Active feature threads
+    .fd-value = number_with_delimiter(k[:feature_threads])
+    .fd-hint
+      = link_to "#{number_with_delimiter(k[:started])} started this cycle", feature_dash_path(tab: "started")
+  .fd-kpi
+    .fd-label People in them
+    .fd-value = number_with_delimiter(k[:people])
+    .fd-hint = "#{number_with_delimiter(k[:committers])} committers"
+  .fd-kpi
+    .fd-label Committer replied
+    .fd-value = number_with_delimiter(k[:committer_replied])
+    .fd-hint = "threads (#{stats_pct(k[:committer_replied], k[:feature_threads])})"
+  .fd-kpi
+    .fd-label Patch, no committer reply
+    .fd-value = link_to number_with_delimiter(k[:patch_no_committer]), feature_dash_path(tab: "no_committer")
+    .fd-hint threads
+  .fd-kpi
+    .fd-label Committed this cycle
+    .fd-value = link_to number_with_delimiter(k[:committed_threads]), feature_dash_path(tab: "committed")
+    .fd-hint = "threads, #{number_with_delimiter(k[:commits])} commits"
+  .fd-kpi.is-bug
+    .fd-label Open bugs
+    .fd-value = link_to number_with_delimiter(k[:open_bugs]), feature_open_bugs_path(slug)
+    .fd-hint = feature_bug_hint(slug, k)

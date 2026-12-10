@@ -663,7 +663,7 @@ RSpec.describe "Topic triage page", type: :request do
 
     it "shows values and endorsers to signed-in users on the current run" do
       other = create(:user, username: "carol")
-      create(:bug_edit, topic: topic, user: other, kind: "agree")
+      create(:wiki_edit, topic: topic, user: other, kind: "agree")
       state.update!(endorsement_count: 1)
       sign_in_as(member)
       frame_get topic_triage_path(topic)
@@ -681,7 +681,7 @@ RSpec.describe "Topic triage page", type: :request do
 
     it "marks earlier agreements" do
       state.update!(edited_at: 1.hour.ago)
-      create(:bug_edit, topic: topic, user: member, kind: "agree", created_at: 2.hours.ago)
+      create(:wiki_edit, topic: topic, user: member, kind: "agree", created_at: 2.hours.ago)
       frame_get topic_triage_path(topic)
       expect(response.body).to include("earlier version")
     end

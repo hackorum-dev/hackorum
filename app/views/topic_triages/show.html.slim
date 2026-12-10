@@ -124,4 +124,4 @@
       aside.modal-side.triage-side
         = render "topic_triages/thread", facts: @facts, facts_visible: @facts_visible, patches: @commitfest_patches
         - if state
-          = render "topic_triages/history", state: state, topic: @topic, run: @run, edits: @bug_edits
+          = render "topic_triages/history", state: state, topic: @topic, run: @run, edits: @history_edits, classification_state: @classification_state

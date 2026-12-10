@@ -12,6 +12,32 @@ module Classify
         Note.where(id: source_bot_note_ids).destroy_all
       end
 
+      merge_membership(source, target)
+      merge_state(source, target)
+    end
+
+    def self.merge_state(source, target)
+      theirs = ClassificationState.lock.find_by(topic_id: source.id)
+      ours = ClassificationState.lock.find_by(topic_id: target.id)
+      moved = WikiEdit.where(domain: "classification", topic_id: source.id).update_all(topic_id: target.id)
+
+      if theirs && !ours
+        theirs.update!(topic_id: target.id)
+        ours = theirs
+      elsif theirs
+        replaced = theirs.human && !ours.human
+        ours.assign_attributes(theirs.slice(*ClassificationState::FIELDS, "human", "llm_differs")) if replaced
+        theirs.destroy!
+        ours.save!
+        BotNote.new(target).write_state!(ours) if replaced
+      end
+      return unless ours && (theirs || moved.positive?)
+
+      ours.update!(edited_at: Time.current)
+      Wiki::Log.recount!(ours, "classification")
+    end
+
+    def self.merge_membership(source, target)
       theirs = FeatureGroupTopic.find_by(topic_id: source.id)
       return unless theirs
 

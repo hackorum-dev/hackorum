@@ -109,7 +109,7 @@ module Triage
         "id" => @topic.id, "title" => @topic.title, "first_at" => iso(@messages.first&.created_at),
         "last_at" => iso(@messages.last&.created_at), "message_count" => @messages.size,
         "lists" => @topic.mailing_lists.pluck(:identifier).sort,
-        "classification" => Classify::BotNote.tags_by_topic([ @topic.id ])[@topic.id] || [],
+        "classification" => ClassificationState.find_by(topic_id: @topic.id)&.tags || [],
         "patch_submissions" => @messages.count(&:is_patch_submission), "skipped_attachments" => skipped
       })
     end

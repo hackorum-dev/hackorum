@@ -29,7 +29,7 @@ module Classify
           t.created_by = bot
           t.description = description
         end
-        tag.unretire! if tag.retired?
+        tag.update!(managed_by: "classify", retired_at: nil)
       end
       bot
     end

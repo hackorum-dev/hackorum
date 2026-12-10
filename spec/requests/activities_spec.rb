@@ -184,4 +184,31 @@ RSpec.describe "Activities", type: :request do
       expect(activity_page(author)).to include(missing)
     end
   end
+
+  describe "classification and tree changes" do
+    it "shows a classification change on a thread that is not a bug" do
+      state = create(:classification_state, kind: "docs")
+      state.topic.update!(title: "Doc tweak")
+      Wiki::Log.record!(domain: "classification", topic_id: state.topic_id, kind: "agree", user: author)
+      Wiki::Log.record!(domain: "classification", topic_id: state.topic_id, kind: "edit", user: reader,
+                        diff: { "kind" => %w[docs refactor] })
+
+      page = activity_page(author)
+      expect(page).to include("Doc tweak")
+      expect(page).not_to include(missing)
+    end
+
+    it "falls back to the activity list when the group is gone" do
+      group = create(:feature_group)
+      Wiki::Log.record!(domain: "tree", kind: "agree", feature_group_id: group.id, user: author)
+      Wiki::Log.record!(domain: "tree", kind: "rename", feature_group_id: group.id, user: reader,
+                        diff: { "name" => %w[a b] })
+      activity = author.activities.sole
+      WikiEdit.where(feature_group_id: group.id).update_all(feature_group_id: nil, topic_id: create(:topic).id)
+
+      sign_in_as(author)
+      get read_activity_path(activity)
+      expect(response).to redirect_to(activities_path)
+    end
+  end
 end

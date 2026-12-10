@@ -1,0 +1,11 @@
+- signed_in = user_signed_in?
+h3.modal-side-heading History
+ul.bug-history
+  - edits.each do |edit|
+    li.bug-edit
+      = bug_edit_line(edit)
+      span.triage-when = edit.created_at.strftime("%-d %b %Y %H:%M")
+      - if signed_in && state && edit.revertible?
+        = button_to "Revert", revert_topic_classification_review_path(topic), method: :post, params: { edit_id: edit.id, lock_version: state.lock_version, from: local_assigns[:from] }.compact, class: "triage-act", form: { class: "triage-inline-form", data: { turbo_frame: frame } }
+  - if edits.empty?
+    li.bug-edit.triage-muted No changes yet

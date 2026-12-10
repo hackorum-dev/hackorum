@@ -543,6 +543,35 @@ In this order:
    Expect `restore ok`, a gap in `up{job="hackorum_web"}`, Grafana up throughout, the same DKIM `.public.dns.txt` as
    before. Then set `STAGING_WIPE_DRILL=true`.
 
+## Feature dashboard rollout
+
+Run in this order with `bin/rails` (on the box: `$DCH exec web bin/rails ...`). Prod gets it together with the bug dashboard.
+
+1. Pre-flight, before migrating: the `managed_by` migration stops if people used managed tags
+   (classify and triage tags) in active global notes. Find them first and fix or delete the notes:
+
+       SELECT DISTINCT n.topic_id FROM notes n
+       JOIN note_tags nt ON nt.note_id = n.id
+       JOIN users u ON u.id = n.author_id
+       WHERE n.global AND n.deleted_at IS NULL
+         AND u.username NOT IN ('hackorum-bot', 'hackorum-triage')
+         AND nt.tag IN ('feature','performance','bug','refactor','docs','tests-build','discussion','major','moderate',
+           'minor','not-a-bug','enhancement','reproduced','not-reproduced','repro-unclear','repro-not-possible',
+           'confirmed-bug','already-fixed','likely-not-a-bug','needs-info','multi-report','impact-high',
+           'impact-medium','impact-low','hardening','regression','has-test');
+
+   The migration lists the offending topic ids if it still fails.
+2. `db:migrate`
+3. `classify:setup`. The classification dialog fails until this has run.
+4. `triage:setup`
+5. `classify:states`. Prints how many states it made and every run it skipped as invalid. Report the skipped ones.
+6. `classify:sync_notes`. Writes or rewrites one bot note per state (about 28k on dev). Slow, safe to repeat.
+7. `features:facts[all]`
+8. `feature_groups:apply`. Applies the area pass files from `db/data/feature_groups` (once per file, repeatable).
+9. Open `/dashboard/features` and check boxes, tabs and a feature page.
+
+Area pass export (offline): `bin/rails runner script/feature_area_export.rb OUT.jsonl [--since YYYY-MM-DD]`.
+
 ## Prod cutover (temporary, delete after phase 4)
 
 The new box (today staging) becomes prod and takes over mail first, one night moves the DB and the web traffic, some days later the CX43 is rebuilt as staging.

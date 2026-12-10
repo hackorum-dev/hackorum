@@ -13,18 +13,21 @@ module Classify
       rows.each_with_object({}) { |(topic_id, tag), h| (h[topic_id] ||= []) << tag }
     end
 
+    def self.sync_all!
+      Classify.bot_user
+      counts = Hash.new(0)
+      ClassificationState.where(topic_id: Topic.active.select(:id)).includes(:topic).find_each do |state|
+        counts[new(state.topic).write_state!(state)] += 1
+      end
+      counts
+    end
+
     def initialize(topic)
       @topic = topic
     end
 
     def note
-      Note.where(topic: @topic, global: true, author_id: bot.id).order(:id).last
-    end
-
-    def locked?
-      current = note
-      return false unless current
-      current.deleted_at.present? || (current.last_editor_id.present? && current.last_editor_id != bot.id)
+      Note.active.where(topic: @topic, global: true, author_id: bot.id).order(:id).last
     end
 
     def tags
@@ -33,9 +36,11 @@ module Classify
       current.note_tags.order(:id).pluck(:tag)
     end
 
-    def write!(new_tags)
-      return :locked if locked?
+    def write_state!(state)
+      write!(state.tags)
+    end
 
+    def write!(new_tags)
       sorted = new_tags.uniq.sort_by { |t| ORDER.index(t) || ORDER.size }
       body = (%w[@global] + sorted.map { |t| "##{t}" }).join(" ")
       builder = NoteBuilder.new(author: bot)

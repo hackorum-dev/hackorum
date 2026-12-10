@@ -62,9 +62,12 @@ class TopicMergeService
   attr_reader :source_topic, :target_topic, :merged_by, :merge_reason
 
   # a concurrent merge of either topic waits here and then sees the result.
-  # Id order, so A->B and B->A do not deadlock
+  # Id order, so A->B and B->A do not deadlock. Bug states before classification
+  # states, the order review takes them in
   def lock_topics!
-    [ source_topic, target_topic ].compact.uniq(&:id).sort_by(&:id).each(&:lock!)
+    topics = [ source_topic, target_topic ].compact.uniq(&:id).sort_by(&:id)
+    topics.each(&:lock!)
+    BugState.where(topic_id: topics.map(&:id)).order(:topic_id).lock.to_a
   end
 
   def validate!

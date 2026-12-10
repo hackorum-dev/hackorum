@@ -35,7 +35,7 @@ class Admin::FeatureGroupMembershipsController < Admin::BaseController
     membership = FeatureGroupTopic.find_by(topic_id: @topic.id)
     if membership
       membership.destroy!
-      Bugs::Log.record!(topic_id: @topic.id, kind: "group_release", user: current_user,
+      Wiki::Log.record!(domain: "classification", topic_id: @topic.id, kind: "group_release", user: current_user,
                         diff: { "feature_group_id" => [ membership.feature_group_id, nil ] })
       FeatureGroups::Versions.refresh_isolated!([ membership.feature_group_id ].compact)
     end

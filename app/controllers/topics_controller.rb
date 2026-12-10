@@ -110,6 +110,9 @@ class TopicsController < ApplicationController
     @related = Topics::RelatedThreads.new(@topic)
     @triage_run = Triage::Visibility.new(@topic, current_user).page_run
     @triage_param = params[:triage].presence if params[:triage].is_a?(String)
+    @classification_param = params[:classification].presence if params[:classification].is_a?(String)
+    @classification_state = ClassificationState.find_by(topic_id: @topic.id)
+    @classification_node = FeatureGroupTopic.includes(feature_group: :parent).find_by(topic_id: @topic.id)&.feature_group&.surviving
     @lineage = Lineage::ThreadPresenter.new(@topic, ordinals: @message_numbers)
     # lazy object, not a load_* call like its neighbours - the view decides
     # whether anything is needed, so this must not query on its own

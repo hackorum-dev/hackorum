@@ -35,8 +35,8 @@ module Bugs
       end
     end
 
-    def set_group!(group, lock_version:)
-      locked(lock_version) { |state| set_group(state, group) }
+    def set_group!(group, lock_version:, endorse: false)
+      locked(lock_version) { |state| set_group(state, group, endorse:) }
     end
 
     def add_link!(other, lock_version:, relation: "same_bug")
@@ -56,7 +56,7 @@ module Bugs
     end
 
     def revert!(edit, lock_version:)
-      raise Invalid, "This change can not be reverted" unless BugEdit::REVERTIBLE.include?(edit.kind) && edit.topic_id == topic.id
+      raise Invalid, "This change can not be reverted" unless edit.revertible? && edit.topic_id == topic.id
 
       other_id = edit.diff["other_topic_id"]
       locked(lock_version, other: other_id) { |state| revert(state, edit) }
@@ -93,12 +93,19 @@ module Bugs
       raise Invalid, "You already agree with this version" if already_agrees?(state)
 
       edit = log("agree", {})
-      pin! if edit
+      if edit
+        pin!
+        agree_classification
+      end
       edit
     end
 
     def already_agrees?(state)
-      BugEdit.where(topic_id: state.topic_id).endorsing_since(state.edited_at).exists?(user_id: user.id)
+      WikiEdit.domain("bug").where(topic_id: state.topic_id).endorsing_since(state.edited_at).exists?(user_id: user.id)
+    end
+
+    def agree_classification
+      Classify::Review.new(topic: topic, user: user).agree_if_needed!
     end
 
     def changes(state, values)
@@ -117,20 +124,25 @@ module Bugs
       edit = log("edit", diff, reverted:)
       BotTags.sync!(state.reload) if diff.key?("verdict") || diff.key?("impact") || diff.key?("summary")
       pin!
+      agree_classification
       edit
     end
 
-    def set_group(state, group, reverted: nil)
+    def set_group(state, group, reverted: nil, endorse: false)
       group = group&.surviving
       raise Invalid, "A category can not hold threads, pick an area or a group" if group&.category?
 
-      membership = FeatureGroupTopic.find_or_initialize_by(topic_id: topic.id)
-      old_id = membership.feature_group_id
-      membership.update!(feature_group: group, source: "human")
-      FeatureGroups::Versions.refresh_isolated!([ old_id, group&.id ].compact)
-      return agree(state) if state && old_id == group&.id
+      old_id = FeatureGroupTopic.find_by(topic_id: topic.id)&.feature_group_id
+      if old_id == group&.id && reverted.nil?
+        Classify::Review.new(topic: topic, user: user).set_node!(group)
+        return state ? agree(state) : nil
+      end
 
-      log("group", { "feature_group_id" => [ old_id, group&.id ] }, reverted:)
+      edit = Classify::Review.new(topic: topic, user: user).set_node!(group, reverted:)
+      agree(state) if endorse && state && !already_agrees?(state)
+      edit
+    rescue Classify::Review::Invalid => e
+      raise Invalid, e.message
     end
 
     def add_link(other, relation: "same_bug", reverted: nil)

@@ -37,21 +37,29 @@ RSpec.describe Bugs::Closure do
   it "says closed once endorsed, confirmed at the agree time" do
     bt = facts
     create(:bug_state, topic_id: bt.topic_id, verdict: "already_fixed", human: true)
-    create(:bug_edit, topic_id: bt.topic_id, kind: "llm_rerun", user: nil, created_at: Time.zone.local(2024, 1, 2))
-    agree = create(:bug_edit, topic_id: bt.topic_id, kind: "agree", created_at: Time.zone.local(2024, 1, 5))
-    create(:bug_edit, topic_id: bt.topic_id, kind: "agree", created_at: Time.zone.local(2024, 2, 5))
+    create(:wiki_edit, topic_id: bt.topic_id, kind: "llm_rerun", user: nil, created_at: Time.zone.local(2024, 1, 2))
+    agree = create(:wiki_edit, topic_id: bt.topic_id, kind: "agree", created_at: Time.zone.local(2024, 1, 5))
+    create(:wiki_edit, topic_id: bt.topic_id, kind: "agree", created_at: Time.zone.local(2024, 2, 5))
     state_name, step, confirmed = row(bt.topic_id)
     expect([ state_name, step ]).to eq(%w[closed no_reply])
     expect(confirmed).to eq(agree.created_at)
   end
 
+  it "ignores classification agree and edit rows" do
+    bt = facts
+    create(:bug_state, topic_id: bt.topic_id, verdict: "already_fixed", human: true)
+    create(:wiki_edit, domain: "classification", topic_id: bt.topic_id, kind: "agree")
+    create(:wiki_edit, domain: "classification", topic_id: bt.topic_id, kind: "edit")
+    expect(row(bt.topic_id).last).to be_nil
+  end
+
   it "only counts endorsements since the last verdict change" do
     bt = facts
     create(:bug_state, topic_id: bt.topic_id, verdict: "already_fixed", human: true)
-    create(:bug_edit, topic_id: bt.topic_id, kind: "agree", created_at: Time.zone.local(2023, 12, 1))
-    change = create(:bug_edit, topic_id: bt.topic_id, kind: "edit", diff: { "verdict" => %w[likely_not_a_bug already_fixed] },
+    create(:wiki_edit, topic_id: bt.topic_id, kind: "agree", created_at: Time.zone.local(2023, 12, 1))
+    change = create(:wiki_edit, topic_id: bt.topic_id, kind: "edit", diff: { "verdict" => %w[likely_not_a_bug already_fixed] },
                                created_at: Time.zone.local(2024, 1, 1))
-    create(:bug_edit, topic_id: bt.topic_id, kind: "edit", diff: { "impact" => %w[low high] }, created_at: Time.zone.local(2024, 1, 3))
+    create(:wiki_edit, topic_id: bt.topic_id, kind: "edit", diff: { "impact" => %w[low high] }, created_at: Time.zone.local(2024, 1, 3))
     expect(row(bt.topic_id)).to eq([ "closed", "no_reply", change.created_at ])
   end
 
@@ -81,8 +89,8 @@ RSpec.describe Bugs::Closure do
     expect(row(bt.topic_id).first).to eq("open")
 
     state.reload.update!(verdict: "likely_not_a_bug")
-    expect(row(bt.topic_id)).to eq([ "closed", "no_reply", BugEdit.where(kind: "edit").sole.created_at ])
-    BugEdit.where(kind: "edit").update_all(user_id: nil)
+    expect(row(bt.topic_id)).to eq([ "closed", "no_reply", WikiEdit.where(kind: "edit").sole.created_at ])
+    WikiEdit.where(kind: "edit").update_all(user_id: nil)
     expect(row(bt.topic_id)).to eq([ "likely_closed", "no_reply", nil ])
 
     back = travel(2.days) do

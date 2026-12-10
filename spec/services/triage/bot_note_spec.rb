@@ -22,14 +22,12 @@ RSpec.describe Triage::BotNote do
     expect(note.note_mentions).to be_empty
   end
 
-  it "updates, reports unchanged, and never touches a locked note" do
+  it "updates and reports unchanged" do
     bn = described_class.new(topic)
     bn.write!(tags: %w[needs-info], text: "a")
     expect(bn.write!(tags: %w[needs-info], text: "a")).to eq(:unchanged)
     expect(bn.write!(tags: %w[likely-not-a-bug], text: "b")).to eq(:updated)
-    NoteBuilder.new(author: create(:user, admin: true)).update!(note: bn.note, body: "@global #needs-info admin says")
-    expect(bn.write!(tags: %w[confirmed-bug], text: "c")).to eq(:locked)
-    expect(bn.note.reload.body).to eq("@global #needs-info admin says")
+    expect(bn.note.note_tags.pluck(:tag)).to eq(%w[likely-not-a-bug])
   end
 
   it "does not see the classify bot's note as its own" do
@@ -56,12 +54,19 @@ RSpec.describe Triage::BotNote do
     expect(Note.where(topic:)).to be_empty
   end
 
-  it "treats a deleted note as locked" do
+  it "writes a fresh note after the old one was deleted" do
     bn = described_class.new(topic)
     bn.write!(tags: %w[needs-info], text: "t")
     bn.note.update!(deleted_at: Time.current)
-    expect(described_class.new(topic).write!(tags: %w[needs-info], text: "t")).to eq(:locked)
-    expect(Note.where(topic:).count).to eq(1)
+    expect(described_class.new(topic).write!(tags: %w[needs-info], text: "t")).to eq(:created)
+    expect(Note.where(topic:).count).to eq(2)
+  end
+
+  it "can not write classify tags" do
+    Classify::Setup.call!
+    body = "@global #bug\nx"
+    expect { NoteBuilder.new(author: Triage.bot_user).create!(topic:, body:) }
+      .to raise_error(NoteBuilder::Error, "#bug is set by the classify workflow, use its dialog to change it")
   end
 
   it "has no tags without a note" do

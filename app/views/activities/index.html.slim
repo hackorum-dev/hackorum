@@ -40,11 +40,16 @@
               .activity-snippet
                 strong> = subject.subject
                 = truncate(subject.body, length: 140)
-          - elsif subject.is_a?(BugEdit) && bug_visibility.visible?(subject.topic_id)
+          - elsif subject.is_a?(WikiEdit) && subject.topic_id && (subject.domain == "classification" || bug_visibility.visible?(subject.topic_id))
             .activity-body
               .activity-title
                 = link_to subject.topic.title, read_activity_path(activity)
               .activity-snippet = bug_edit_line(subject)
+          - elsif subject.is_a?(WikiEdit) && subject.feature_group
+            .activity-body
+              .activity-title
+                = link_to subject.feature_group.name, read_activity_path(activity)
+              .activity-snippet = "#{subject.kind.humanize} by #{subject.user&.username}"
           - else
             .activity-body
               span.activity-missing Content not available anymore.

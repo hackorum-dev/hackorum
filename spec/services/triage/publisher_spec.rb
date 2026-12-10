@@ -69,13 +69,13 @@ RSpec.describe Triage::Publisher do
     expect(CommitTopic.count).to eq(0)
   end
 
-  it "does not fail on a note an admin took over" do
+  it "overwrites a note edited behind its back" do
     run = create(:triage_run, verdict: "needs_info", repro_status: "unclear", result: triage_result("verdict" => "needs_info", "impact" => nil))
     described_class.call(run)
     note = Triage::BotNote.new(run.topic).note
     note.update_columns(last_editor_id: create(:user).id)
     run2 = create(:triage_run, topic: run.topic, verdict: "needs_info", repro_status: "unclear", result: triage_result("verdict" => "needs_info", "impact" => nil, "summary" => "new"))
     expect { described_class.call(run2) }.not_to raise_error
-    expect(note.reload.body).not_to include("new")
+    expect(note.reload.body).to include("new")
   end
 end

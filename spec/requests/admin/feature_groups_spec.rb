@@ -27,7 +27,7 @@ RSpec.describe "Admin::FeatureGroups", type: :request do
 
   it "shows members with tags" do
     create(:feature_group_topic, feature_group: group, topic: topic)
-    Classify::BotNote.new(topic).write!(%w[feature major])
+    classify_topic(topic, %w[feature major])
     get admin_feature_group_path(group)
     expect(response).to have_http_status(:ok)
     expect(response.body).to include(topic.title, "#feature")
@@ -86,6 +86,15 @@ RSpec.describe "Admin::FeatureGroups", type: :request do
   it "deletes an empty group" do
     delete admin_feature_group_path(group)
     expect(FeatureGroup.exists?(group.id)).to be(false)
+  end
+
+  it "deletes a group that has tree history and its activities" do
+    edit = Wiki::Log.record!(domain: "tree", feature_group_id: group.id, kind: "create", user: create(:user))
+    Activity.create!(user: admin, subject: edit, activity_type: "wiki_edit")
+    delete admin_feature_group_path(group)
+    expect(FeatureGroup.exists?(group.id)).to be(false)
+    expect(WikiEdit.exists?(edit.id)).to be(false)
+    expect(Activity.where(subject_type: "WikiEdit", subject_id: edit.id)).to be_empty
   end
 
   it "refuses to delete a merged group" do
@@ -232,7 +241,7 @@ RSpec.describe "Admin::FeatureGroups", type: :request do
 
   it "clears an override and recomputes" do
     create(:feature_group_topic, feature_group: group, topic: topic)
-    Classify::BotNote.new(topic).write!(%w[feature major])
+    classify_topic(topic, %w[feature major])
     create(:commit_topic, topic: topic, commit: create(:commit, branches: %w[REL_19_STABLE master]))
     create(:feature_group_version, feature_group: group, major: 19, status: "reverted", source: "human")
 
@@ -244,7 +253,7 @@ RSpec.describe "Admin::FeatureGroups", type: :request do
   describe "version refresh" do
     def feature_thread
       create(:topic).tap do |t|
-        Classify::BotNote.new(t).write!(%w[feature major])
+        classify_topic(t, %w[feature major])
         create(:commit_topic, topic: t, commit: create(:commit, branches: %w[REL_19_STABLE master]))
       end
     end
@@ -333,10 +342,11 @@ RSpec.describe "Admin::FeatureGroups", type: :request do
 
   describe "bug log" do
     let!(:state) { create(:bug_state, topic: topic) }
+    let!(:classification) { create(:classification_state, topic: topic, kind: "bug") }
 
     it "logs a group edit by the admin and pins" do
       patch admin_feature_group_membership_path(topic.id), params: { feature_group_id: other.id }
-      expect(BugEdit.where(topic_id: topic.id, kind: "group").sole).to have_attributes(
+      expect(WikiEdit.where(topic_id: topic.id, kind: "group").sole).to have_attributes(
         user_id: admin.id, diff: { "feature_group_id" => [ nil, other.id ] })
       expect(topic.reload.feature_group_topic.source).to eq("human")
     end
@@ -344,8 +354,15 @@ RSpec.describe "Admin::FeatureGroups", type: :request do
     it "logs a release" do
       create(:feature_group_topic, feature_group: group, topic: topic, source: "human")
       delete release_admin_feature_group_membership_path(topic.id)
-      expect(BugEdit.where(topic_id: topic.id, kind: "group_release").sole).to have_attributes(
+      expect(WikiEdit.where(topic_id: topic.id, kind: "group_release").sole).to have_attributes(
         user_id: admin.id, diff: { "feature_group_id" => [ group.id, nil ] })
+    end
+
+    it "logs a release for a thread without any state" do
+      bare = create(:topic)
+      create(:feature_group_topic, feature_group: group, topic: bare, source: "human")
+      delete release_admin_feature_group_membership_path(bare.id)
+      expect(WikiEdit.where(topic_id: bare.id, kind: "group_release").sole.domain).to eq("classification")
     end
   end
 

@@ -207,6 +207,41 @@ RSpec.describe NoteBuilder do
     end
   end
 
+  describe "managed tags" do
+    let(:person) { create(:user, username: "carol") }
+
+    before do
+      Classify::Setup.call!
+      Triage::Setup.call!
+    end
+
+    it "rejects a managed tag from a person" do
+      expect {
+        described_class.new(author: person).create!(topic:, body: "@global #bug")
+      }.to raise_error(NoteBuilder::Error, "#bug is set by the classify workflow, use its dialog to change it")
+    end
+
+    it "previous tags do not let managed tags through" do
+      note = Note.create!(topic:, author: person, body: "@global #bug", global: true)
+      note.note_tags.create!(tag: "bug")
+      expect {
+        described_class.new(author: person).update!(note:, body: "@global #bug more")
+      }.to raise_error(NoteBuilder::Error, /#bug is set by the classify workflow/)
+    end
+
+    it "bot writes its own managed tags" do
+      note = described_class.new(author: Classify.bot_user).create!(topic:, body: "@global #bug")
+      described_class.new(author: Classify.bot_user).update!(note:, body: "@global #feature")
+      expect(note.reload.note_tags.pluck(:tag)).to eq(%w[feature])
+    end
+
+    it "triage bot can not write classify tags" do
+      expect {
+        described_class.new(author: Triage.bot_user).create!(topic:, body: "@global #bug")
+      }.to raise_error(NoteBuilder::Error, /classify workflow/)
+    end
+  end
+
   it "gives a bot author no activity" do
     Triage::Setup.call!
     note = described_class.new(author: Triage.bot_user).create!(topic: create(:topic), body: "@global #confirmed-bug\nx")

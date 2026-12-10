@@ -43,7 +43,7 @@ RSpec.describe Classify::Claims do
 
   it "refuses to claim before setup ran" do
     thread
-    GlobalTag.find_by!(name: "minor").retire!
+    GlobalTag.find_by!(name: "minor").update_column(:retired_at, Time.current)
     expect { described_class.claim(worker: "w") }.to raise_error(described_class::NotReady, /setup/)
     GlobalTag.find_by!(name: "minor").unretire!
     GlobalTag.where(name: "not-a-bug").delete_all

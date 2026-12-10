@@ -1,0 +1,7 @@
+- if user_signed_in?
+  .fp-actions
+    = render "shared/modal_link", label: "Edit", src: edit_feature_group_review_path(group.slug), frame_id: FeatureGroupReviewsController::FRAME, title: "Edit #{FeatureGroups::Review.level_of(group)}", subtitle: group.name, size: "md", link_class: "button button-secondary button-small"
+    - if group.area?
+      = render "shared/modal_link", label: "New feature in this area", src: new_feature_group_path(level: "feature", parent_id: group.id), frame_id: FeatureGroupReviewsController::FRAME, title: "New feature", subtitle: group.name, size: "md", link_class: "button button-secondary button-small"
+    - elsif group.category?
+      = render "shared/modal_link", label: "New area", src: new_feature_group_path(level: "area", parent_id: group.id), frame_id: FeatureGroupReviewsController::FRAME, title: "New area", subtitle: group.name, size: "md", link_class: "button button-secondary button-small"

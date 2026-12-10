@@ -13,7 +13,7 @@ RSpec.describe Bugs::Log do
 
   it "does nothing for a thread without a state" do
     expect(described_class.record!(topic_id: create(:topic).id, kind: "agree", user: create(:user))).to be_nil
-    expect(BugEdit.count).to eq(0)
+    expect(WikiEdit.count).to eq(0)
   end
 
   it "lets system rows leave the review alone" do

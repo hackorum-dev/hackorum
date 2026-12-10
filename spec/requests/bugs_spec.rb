@@ -22,6 +22,15 @@ RSpec.describe "Bugs dashboard", type: :request do
     JSON.parse(page.at_css(%([data-release-chart-kind-value="#{kind}"]))["data-release-chart-data-value"])
   end
 
+  it "drops a thread a human moved to a non-bug kind but keeps a human not_a_bug" do
+    gone = bug("Now docs")
+    kept = bug("Not a bug")
+    create(:classification_state, topic: gone.topic, kind: "docs", human: true)
+    create(:classification_state, topic: kept.topic, kind: "bug", not_a_bug: true, human: true)
+    get "/dashboard/bugs"
+    expect(thread_titles).to eq([ "Not a bug" ])
+  end
+
   it "renders the dashboard anonymously" do
     bug("Crash in hash join")
     get "/dashboard/bugs"
@@ -171,7 +180,7 @@ RSpec.describe "Bugs dashboard", type: :request do
 
   it "shows recent changes in a tab" do
     state = bug("Crash in hash join")
-    create(:bug_edit, topic: state.topic, user: alice)
+    create(:wiki_edit, topic: state.topic, user: alice)
     get "/dashboard/bugs", params: { tab: "changes" }
     expect(page.text).to include("alice agreed")
     expect(page.css("a").map { |a| a["href"] }).to include("/dashboard/bugs/changes", "/topics/#{state.topic_id}?triage=open")
@@ -235,7 +244,7 @@ RSpec.describe "Bugs dashboard", type: :request do
     before do
       held = bug("Secret overflow", impact: "high")
       create(:triage_hold, topic: held.topic, reason: "security")
-      create(:bug_edit, topic: held.topic, user: alice)
+      create(:wiki_edit, topic: held.topic, user: alice)
       bug("Public bug")
     end
 
@@ -258,7 +267,7 @@ RSpec.describe "Bugs dashboard", type: :request do
       held = BugState.joins(:topic).find_by!(topics: { title: "Secret overflow" })
       a, b = [ visible.topic_id, held.topic_id ].sort
       create(:triage_link, topic_id: a, other_topic_id: b)
-      create(:bug_edit, topic: visible.topic, user: alice, kind: "link_add", diff: { "other_topic_id" => held.topic_id })
+      create(:wiki_edit, topic: visible.topic, user: alice, kind: "link_add", diff: { "other_topic_id" => held.topic_id })
       sign_in_as(alice)
       %w[threads statistics changes clusters].each do |tab|
         get "/dashboard/bugs", params: { tab: tab }
@@ -281,7 +290,7 @@ RSpec.describe "Bugs dashboard", type: :request do
 
   it "lists agreements on the changes page" do
     state = bug("Crash in hash join")
-    create(:bug_edit, topic: state.topic, user: alice)
+    create(:wiki_edit, topic: state.topic, user: alice)
     get "/dashboard/bugs/changes"
     expect(response).to have_http_status(:ok)
     expect(response.body).to include("alice agreed", "/topics/#{state.topic_id}?triage=open")

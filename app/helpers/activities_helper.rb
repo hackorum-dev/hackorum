@@ -12,6 +12,10 @@ module ActivitiesHelper
       end
     when "bug_changed"
       "Bug classification changed"
+    when "classification_changed"
+      "Classification changed"
+    when "feature_changed"
+      "Feature changed"
     else
       activity.activity_type.humanize
     end

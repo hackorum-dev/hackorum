@@ -51,6 +51,7 @@ class BugsController < ApplicationController
     return render(json: [ { id: nil, name: "No group" } ]) if q.blank?
 
     rows = FeatureGroup.live.where(category: false).includes(:parent).where("name ILIKE ?", like(q)).order(:name, :id).limit(SEARCH_LIMIT)
+    rows = rows.where(area: true) if params[:area].present?
     render json: rows.map { |g| { id: g.id, name: g.name, slug: g.slug, label: g.display_name } }
   end
 

@@ -11,9 +11,21 @@ RSpec.describe Classify::Setup do
 
   it "unretires its tags" do
     described_class.call!
-    GlobalTag.find_by!(name: "minor").retire!
+    GlobalTag.find_by!(name: "minor").update_column(:retired_at, Time.current)
     described_class.call!
     expect(GlobalTag.find_by!(name: "minor").retired_at).to be_nil
+  end
+
+  it "manages its tags" do
+    described_class.call!
+    expect(GlobalTag.find_by!(name: "bug").managed_by).to eq("classify")
+  end
+
+  it "takes over a retired unmanaged tag" do
+    bot = described_class.call!
+    GlobalTag.find_by!(name: "bug").update_columns(managed_by: nil, retired_at: Time.current)
+    described_class.call!
+    expect(GlobalTag.find_by!(name: "bug")).to have_attributes(managed_by: "classify", retired_at: nil, created_by: bot)
   end
 
   it "creates a person-less bot with a reserved name" do

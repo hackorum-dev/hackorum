@@ -491,7 +491,10 @@ function stack(data, p) {
   }
   o.legend = { data: data.series.map((s) => s.label), bottom: 0, left: 0, itemWidth: 10, itemHeight: 10,
                textStyle: { color: p.muted, fontSize: 11 } }
-  o.grid = { left: 4, right: 16, top: 8, bottom: 24, containLabel: true }
+  const legendChars = data.series.reduce((n, s) => n + String(s.label).length + 4, 0)
+  const legendRows = Math.max(1, Math.ceil(legendChars / 50))
+  o.legend.bottom = 0
+  o.grid = { left: 4, right: 16, top: 8, bottom: 14 + legendRows * 20, containLabel: true }
   o.xAxis = { type: "category", data: data.categories, boundaryGap: !!data.bars, axisTick: { show: false },
               axisLine: { lineStyle: { color: p.border } }, axisLabel: { fontSize: 10, color: p.muted, hideOverlap: true } }
   o.yAxis = { type: "value", min: 0, ...(data.unit === "%" ? { max: (v) => Math.max(100, Math.ceil(v.max)) } : {}),

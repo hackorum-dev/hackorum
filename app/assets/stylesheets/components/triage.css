@@ -254,3 +254,12 @@
 .bug-text-new { background: var(--color-success-soft); }
 .bug-text-old p,
 .bug-text-new p { margin: 0; }
+
+.classif-dialog .classif-status { margin-bottom: var(--spacing-3); font-size: var(--font-size-sm); }
+.classif-dialog .bug-llm-differs { margin-bottom: var(--spacing-3); }
+.classif-form fieldset[hidden] { display: none; }
+.classif-new-feature { margin-bottom: var(--spacing-3); font-size: var(--font-size-sm); }
+.classif-new-feature > summary { cursor: pointer; color: var(--color-text-muted); margin-bottom: var(--spacing-2); }
+.classif-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-2); margin-bottom: var(--spacing-4); }
+.classif-actions .triage-inline-form { margin-left: 0; }
+.classif-values { font-weight: var(--font-weight-semibold); }

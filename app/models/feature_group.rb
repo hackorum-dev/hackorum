@@ -8,6 +8,8 @@ class FeatureGroup < ApplicationRecord
   has_many :topics, through: :feature_group_topics
   has_many :feature_group_versions, dependent: :delete_all
 
+  before_destroy :delete_tree_history, prepend: true
+
   validates :name, presence: true
   validates :slug, presence: true
   validates :source, inclusion: { in: SOURCES }
@@ -87,13 +89,24 @@ class FeatureGroup < ApplicationRecord
       FeatureGroup.where(merged_into_id: id).update_all(merged_into_id: other.id)
       FeatureGroup.where(parent_id: id).update_all(parent_id: other.id) if area? || category?
       update!(merged_into: other)
-      BugState.where(topic_id: moved).pluck(:topic_id).each do |topic_id|
-        Bugs::Log.record!(topic_id: topic_id, kind: "group_merge", diff: { "feature_group_id" => [ id, other.id ] })
+      moved.each do |topic_id|
+        Wiki::Log.record!(domain: "classification", topic_id: topic_id, kind: "group_merge",
+                          diff: { "feature_group_id" => [ id, other.id ] }, endorses: false)
       end
+      Wiki::Log.record!(domain: "tree", feature_group_id: id, kind: "merge",
+                        diff: { "merged_into_id" => [ nil, other.id ] }, endorses: false)
+      Wiki::Log.record!(domain: "tree", feature_group_id: other.id, kind: "merge",
+                        diff: { "merged_from_id" => id }, endorses: false)
     end
   end
 
   private
+
+  def delete_tree_history
+    edits = WikiEdit.where(feature_group_id: id)
+    Activity.where(subject_type: "WikiEdit", subject_id: edits.select(:id)).delete_all
+    edits.delete_all
+  end
 
   def tree_rules
     errors.add(:category, "cannot be an area") if category? && area?

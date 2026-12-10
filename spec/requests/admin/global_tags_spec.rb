@@ -24,6 +24,13 @@ RSpec.describe "Admin::GlobalTags", type: :request do
     expect(response.body).to include("needs-review", "Waiting for review")
   end
 
+  it "shows the managing workflow" do
+    create(:global_tag, name: "bug", managed_by: "classify")
+    get admin_global_tags_path
+    expect(response.body).to include("managed by classify")
+    expect(response.body).not_to include("/retire")
+  end
+
   it "creates a tag" do
     post admin_global_tags_path, params: { global_tag: { name: "Bugfix", description: "d" } }
     tag = GlobalTag.find_by(name: "bugfix")
@@ -50,6 +57,13 @@ RSpec.describe "Admin::GlobalTags", type: :request do
     expect(tag.reload.retired_at).to be_present
     post unretire_admin_global_tag_path(tag)
     expect(tag.reload.retired_at).to be_nil
+  end
+
+  it "refuses deleting a managed tag" do
+    tag = create(:global_tag, name: "bug", managed_by: "classify")
+    delete admin_global_tag_path(tag)
+    expect(GlobalTag.exists?(tag.id)).to be(true)
+    expect(flash[:alert]).to include("Managed by classify")
   end
 
   it "deletes only unused tags" do

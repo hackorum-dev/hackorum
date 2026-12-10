@@ -29,7 +29,7 @@ RSpec.describe CommitImport::Importer, "feature versions" do
   def feature_thread(message_id: "feat@example.com")
     topic = create(:topic)
     create(:message, topic: topic, message_id: message_id, created_at: Time.zone.parse("2024-01-01"))
-    Classify::BotNote.new(topic).write!(%w[feature moderate])
+    classify_topic(topic, %w[feature moderate])
     create(:feature_group_topic, feature_group: group, topic: topic)
     topic
   end

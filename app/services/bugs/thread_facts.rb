@@ -18,13 +18,12 @@ module Bugs
       FROM topics t
       LEFT JOIN bug_states bs ON bs.topic_id = t.id
       WHERE t.merged_into_topic_id IS NULL
-        AND (bs.id IS NOT NULL
+        AND ((bs.id IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM classification_states h
+                              WHERE h.topic_id = t.id AND h.human AND h.kind <> 'bug'))
              OR (t.created_at >= :since
-                 AND EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (topic_id) topic_id, kind, not_a_bug
-                                            FROM classification_runs
-                                            WHERE status = 'done' AND topic_id = t.id
-                                            ORDER BY topic_id, created_at DESC, id DESC) cr
-                             WHERE cr.kind = 'bug' AND cr.not_a_bug IS NOT TRUE)))
+                 AND EXISTS (SELECT 1 FROM classification_states cs
+                             WHERE cs.topic_id = t.id AND cs.kind = 'bug' AND NOT cs.not_a_bug)))
     SQL
 
     module_function

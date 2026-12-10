@@ -1,6 +1,6 @@
 module Bugs
   class Filter
-    KEYS = %w[verdict impact effect version group review llm_differs not_a_bug evidence relation all thread closure step waiting].freeze
+    KEYS = %w[verdict impact effect version group review llm_differs not_a_bug evidence relation all thread closure step waiting reported fixed].freeze
     MULTI = %w[verdict impact effect version review closure step waiting].freeze
     SIDEBAR = %w[review thread verdict impact effect closure step waiting version group].freeze
 
@@ -67,6 +67,7 @@ module Bugs
       when "closure" then raw if Closure::STATES.include?(raw)
       when "step" then raw if Closure::STEPS.include?(raw)
       when "waiting" then raw if Dashboard::WAITING.key?(raw)
+      when "reported", "fixed" then raw if FeatureStats::Cycles.find(raw)
       end
     end
 
@@ -86,6 +87,15 @@ module Bugs
 
     def apply_evidence(rel, value) = linked(rel, evidence: value)
     def apply_relation(rel, value) = linked(rel, relation: value)
+
+    def apply_reported(rel, value) = in_cycle(rel, :reported_at, value)
+    def apply_fixed(rel, value) = in_cycle(rel, :fixed_at, value)
+
+    def in_cycle(rel, column, key)
+      cycle = FeatureStats::Cycles.find(key) or return rel.none
+      range = cycle.ends_at ? (cycle.starts_at...cycle.ends_at) : (cycle.starts_at..)
+      rel.where(topic_id: BugThread.where(column => range).select(:topic_id))
+    end
 
     def apply_group(rel, value)
       if value == "none"

@@ -1,0 +1,31 @@
+- if @threads.empty?
+  p.triage-muted No threads here.
+- else
+  table.bug-list.fd-threads
+    thead
+      tr
+        th Thread
+        th Kind
+        th Size
+        th.fd-num Msgs
+        th People
+        th.fd-num Patches
+        th Commitfest
+        th Last
+    tbody
+      - @threads.each do |row|
+        - state = @states[row.topic_id]
+        - group = @groups[row.topic_id]
+        tr
+          td
+            = link_to row.topic.title, topic_path(row.topic)
+            - if group
+              .fd-sig = group.display_name
+          td = state&.kind
+          td = state&.size
+          td.fd-num = number_with_delimiter(row.messages)
+          td = feature_thread_avatars(@people[row.topic_id] || [], @persons)
+          td.fd-num = number_with_delimiter(row.patch_messages)
+          td = row.commitfest_status.to_s.tr("_", " ")
+          td = row.last_message_at&.strftime("%b %-d")
+  = paginate @threads

@@ -17,7 +17,11 @@ RSpec.describe FeatureGroups::Versions do
   end
 
   def thread(*tags)
-    create(:topic).tap { |topic| Classify::BotNote.new(topic).write!(tags) }
+    create(:topic).tap do |topic|
+      size = Classify.size(tags)
+      create(:classification_state, topic:, kind: Classify.kind(tags), size:,
+                                    enhancement: size ? Classify.enhancement?(tags) : nil)
+    end
   end
 
   def commit_on(topic, at, branches, subject: "Add a thing", body: "", from: nil)
@@ -32,6 +36,13 @@ RSpec.describe FeatureGroups::Versions do
   end
 
   describe ".compute" do
+    it "sizes come from classification states" do
+      topic = thread("feature", "major")
+      Note.destroy_all
+      commit_on(topic, "2026-01-10", %w[REL_19_STABLE master])
+      expect(described_class.compute([ topic.id ])[19]).to include(size: "major")
+    end
+
     it "marks MERGE/SPLIT PARTITION reverted in 17 and 19" do
       feature = thread("feature", "moderate")
       f1 = commit_on(feature, "2024-04-06", all_stable, subject: "Implement ALTER TABLE ... MERGE PARTITIONS ... command")

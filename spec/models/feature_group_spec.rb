@@ -38,15 +38,19 @@ RSpec.describe FeatureGroup do
     expect(build(:feature_group_topic)).not_to be_human
   end
 
-  it "logs group_merge for seeded members only" do
+  it "logs group_merge for every moved thread and a tree merge row on both nodes" do
     a, b = create_list(:feature_group, 2)
     seeded = create(:bug_state)
+    classified = create(:classification_state)
     plain = create(:topic)
-    create(:feature_group_topic, feature_group: a, topic: seeded.topic)
-    create(:feature_group_topic, feature_group: a, topic: plain)
+    [ seeded.topic, classified.topic, plain ].each { |t| create(:feature_group_topic, feature_group: a, topic: t) }
     a.merge_into!(b)
-    expect(BugEdit.where(kind: "group_merge").sole).to have_attributes(
-      topic_id: seeded.topic_id, user_id: nil, diff: { "feature_group_id" => [ a.id, b.id ] })
+    rows = WikiEdit.where(kind: "group_merge")
+    expect(rows.pluck(:topic_id)).to contain_exactly(seeded.topic_id, classified.topic_id, plain.id)
+    expect(rows.pluck(:domain).uniq).to eq([ "classification" ])
+    expect(rows.find_by(topic_id: plain.id)).to have_attributes(user_id: nil, diff: { "feature_group_id" => [ a.id, b.id ] })
+    expect(WikiEdit.where(domain: "tree", kind: "merge").pluck(:feature_group_id)).to contain_exactly(a.id, b.id)
+    expect(WikiEdit.where(kind: "merge")).to all(have_attributes(user_id: nil, endorses: false))
   end
 
   describe "tree" do

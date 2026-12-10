@@ -13,6 +13,7 @@
       = render "topics/sidebar/commits", topic: @topic, summary: @commit_summary
     - if @triage_run
       = render "topics/sidebar/triage", topic: @topic, run: @triage_run, triage: @triage_param
+    = render "topics/sidebar/classification", topic: @topic, state: @classification_state, node: @classification_node, open: @classification_param
     - if @related.any?
       = render "topics/sidebar/related", topic: @topic, related: @related
     = render "topics/sidebar/participants", activity: @participant_activity, topic: @topic

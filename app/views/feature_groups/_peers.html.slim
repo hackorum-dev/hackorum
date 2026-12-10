@@ -1,0 +1,10 @@
+- peers = @page.area_peers
+- if peers.any?
+  section.bug-card.fd-card
+    h2 = @group.area? ? "Features in this area" : "Other features in #{@group.parent.name}"
+    p.fd-desc Number: feature threads active this cycle.
+    ul.fp-peers
+      - peers.each do |g, n|
+        li
+          = link_to g.name, feature_group_path(g.slug)
+          span.fp-act class=("is-busy" if n > 0) = n

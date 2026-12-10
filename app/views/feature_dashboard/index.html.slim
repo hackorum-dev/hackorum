@@ -1,0 +1,79 @@
+- content_for :title, @node ? "Features dashboard: #{@node.name}" : "Features dashboard"
+
+.bugs-page.fd-page
+  .fd-topbar
+    div
+      h1 = @node ? "Features dashboard: #{@node.name}" : "Features dashboard"
+      p.bug-sub What is being built in PostgreSQL right now, where, and by whom
+    = form_with url: feature_dashboard_path, method: :get, class: "fd-cycle", local: true do
+      = hidden_field_tag :node, @node.slug, id: nil if @node
+      label for="fd-cycle-select" Cycle
+      select#fd-cycle-select name="cycle" onchange="this.form.requestSubmit()"
+        - @cycles.each do |c|
+          option value=c.key selected=(c == @cycle) = feature_cycle_label(c)
+      noscript
+        button type="submit" Go
+
+  - if @node&.area?
+    .fd-viewbar = render "feature_groups/view_toggle", group: @node, current: :overview
+
+  .bug-explain
+    p
+      | Threads are sorted into
+      b  categories, areas and features
+      |  by an LLM (kind, size, which feature it belongs to).
+      b  None of it is final.
+      |  Anyone signed in can correct a thread, move a feature to another area, or create and rename features, wiki-style; every change is in the public history.
+
+  p.fd-zoom
+    - if @node
+      = link_to "All categories", feature_dash_path(node: nil)
+      - @crumbs.each do |c|
+        = " &rsaquo; ".html_safe
+        - if c == @node
+          b = c.name
+        - else
+          = link_to c.name, feature_dash_path(node: c)
+    - else
+      b All categories
+
+  = render "feature_dashboard/kpis"
+
+  .fd-klegend
+    | Messages by thread kind:
+    = feature_kind_legend
+
+  .fd-boxes
+    - if @boxes.empty?
+      p.triage-muted No feature threads in this cycle.
+    - @boxes.each do |box|
+      = render "feature_dashboard/box", box: box
+
+  section.bug-card.fd-card
+    h2 Feature discussion per month
+    p.fd-desc
+      | Messages in feature and performance threads, by
+      = @node ? " area or group" : " category"
+      | . The last month may be partial.
+    - if @monthly[:series].any?
+      = stats_chart("stack", { categories: @monthly[:months], bars: true, unit: "",
+        series: @monthly[:series].map { |s| { label: s[:name], values: s[:data] } } }, label: "Feature discussion per month", height: 240 + 20 * [ (@monthly[:series].sum { |x| x[:name].to_s.size + 4 } / 50.0).ceil - 1, 0 ].max)
+    - else
+      p.triage-muted Nothing to chart.
+
+  section.bug-card.fd-card
+    nav.bug-tabs
+      - tabs = [ [ "all", "All active" ], [ "committer_involved", "Committer involved" ], [ "no_committer", "No committer reply yet" ], [ "started", "Started this cycle" ], [ "committed", "Committed this cycle" ] ]
+      - tabs.each do |tab, label|
+        = link_to feature_dash_path(tab: tab, size: @size), class: ("is-on" if @tab == tab), aria: { current: (@tab == tab) || nil } do
+          = label
+          span.fd-count = number_with_delimiter(@tab_counts[tab])
+      = link_to "Recent changes", feature_dash_path(tab: "changes", size: @size), class: ("is-on" if @tab == "changes"), aria: { current: (@tab == "changes") || nil }
+    - if @size && @tab != "changes"
+      p.fd-desc
+        = "Only #{@size} threads. "
+        = link_to "Show all sizes", feature_dash_path(tab: @tab)
+    - if @tab == "changes"
+      = render "feature_dashboard/changes"
+    - else
+      = render "feature_dashboard/threads"

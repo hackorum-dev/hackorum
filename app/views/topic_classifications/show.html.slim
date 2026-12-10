@@ -1,0 +1,30 @@
+- frame = TopicClassificationsController::FRAME
+= turbo_frame_tag frame, target: "_top"
+  .triage-dialog.classif-dialog
+    - flash.each do |type, message|
+      .flash class=type data-controller="flash"
+        = flash_icon(type)
+        span.flash-message = message
+        button.flash-close type="button" aria-label="Dismiss message" data-action="flash#dismiss" x
+
+    .triage-dialog-head
+      span.modal-subtitle = "thread ##{@topic.id}"
+    p.triage-muted = @topic.title
+
+    .classif-status
+      strong = classification_status(@state, @endorsers)
+      - if @state && user_signed_in? && !@state.human
+        span.triage-muted Agree if it is right, or change what is wrong.
+
+    - if @state && @llm_run
+      .bug-llm-differs
+        p = "The LLM re-run disagrees: #{classification_llm_line(@llm_run)}"
+        - if user_signed_in?
+          = button_to "Take LLM values", take_llm_topic_classification_review_path(@topic), method: :post, params: { lock_version: @state.lock_version }, class: "button button-secondary button-small", form: { class: "triage-inline-form", data: { turbo_frame: frame } }
+
+    - if user_signed_in?
+      = render "topic_classifications/form", topic: @topic, state: @state, node: @node, frame: frame, draft: @draft
+    - else
+      p.classif-values = @state ? classification_summary(@state, @node) : "Not classified yet"
+
+    = render "topic_classifications/history", topic: @topic, state: @state, edits: @edits, frame: frame

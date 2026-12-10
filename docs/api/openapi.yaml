@@ -4143,13 +4143,15 @@ components:
           type: integer
         type:
           type: string
-          enum: [topic_message_received, note_created, note_mentioned, bug_changed]
+          enum: [topic_message_received, note_created, note_mentioned, bug_changed, classification_changed, feature_changed]
           description: |
             `topic_message_received`: a new message in a thread the owner
             starred. `note_created`: the owner wrote a note.
             `note_mentioned`: a note mentions the owner or a team of the
             owner. `bug_changed`: someone changed a bug the owner agreed
-            with.
+            with. `classification_changed`: someone changed a
+            classification the owner agreed with. `feature_changed`:
+            someone changed a feature group the owner agreed with.
         created_at:
           type: string
           format: date-time

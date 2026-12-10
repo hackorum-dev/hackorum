@@ -31,6 +31,26 @@ RSpec.describe GlobalTag, type: :model do
     expect(described_class.active).to include(tag)
   end
 
+  it "managed retired tag can still be edited" do
+    tag = create(:global_tag, managed_by: "classify")
+    tag.update_column(:retired_at, Time.current)
+    expect(tag.reload.update(description: "new")).to be(true)
+  end
+
+  it "managed tag can not be destroyed" do
+    tag = create(:global_tag, managed_by: "classify")
+    expect(tag.destroy).to be(false)
+    expect(described_class.exists?(tag.id)).to be(true)
+  end
+
+  it "managed tag can not be retired" do
+    tag = create(:global_tag, managed_by: "classify")
+    expect(tag).to be_managed
+    expect { tag.retire! }.to raise_error(ActiveRecord::RecordInvalid)
+    expect(tag.reload).not_to be_retired
+    expect(described_class.managed).to include(tag)
+  end
+
   it "refuses to destroy a used tag" do
     tag = create(:global_tag, name: "used")
     global_note_with("used")

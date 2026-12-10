@@ -1,0 +1,10 @@
+- related = @page.related
+- if related.any?
+  section.bug-card.fd-card
+    h2 Related features
+    p.fd-desc Threads of this feature link to threads of these.
+    table.fp-table
+      - related.each do |g, reason|
+        tr
+          td = link_to g.name, feature_group_path(g.slug)
+          td.fd-sig = reason
