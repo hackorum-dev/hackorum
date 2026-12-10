@@ -4,15 +4,16 @@ module Bugs
 
     module_function
 
-    def from_run!(run)
+    # previous: the LLM values before this run, when the run itself was changed in place
+    def from_run!(run, previous: nil)
       state = BugState.lock.find_by(topic_id: run.topic_id)
       values = Values.from_run(run)
       text = Values.text_from_run(run)
       return BugState.create!(topic_id: run.topic_id, triage_run_id: run.id, **values.merge(text).symbolize_keys) unless state
 
       if state.human
-        previous = state.triage_run_id && TriageRun.find_by(id: state.triage_run_id)
-        diff = previous ? changes(Values.from_run(previous), values) : changes(blank_values, values)
+        previous ||= (old = state.triage_run_id && TriageRun.find_by(id: state.triage_run_id)) ? Values.from_run(old) : blank_values
+        diff = changes(previous, values)
         state.update!(triage_run_id: run.id, llm_differs: state.llm_differs || diff.any?)
         log_rerun(state, diff, run)
         BotTags.sync!(state)
