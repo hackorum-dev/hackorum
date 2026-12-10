@@ -579,6 +579,113 @@ Run in this order with `bin/rails` (on the box: `$DCH exec web bin/rails ...`). 
 
 Area pass export (offline): `bin/rails runner script/feature_area_export.rb OUT.jsonl [--since YYYY-MM-DD]`.
 
+## Bot guard
+
+`BotGuard` (Rack middleware, `app/middleware/bot_guard.rb`) keeps puma threads free for logged-in users when
+scrapers flood the site.
+Every request gets a tier:
+member (logged in), regular (visitor cookie `hk_v` older than 30 min), untrusted (everything else).
+Crawlers, outdated browsers and UAs seen from too many IPs (clustering) are low priority within untrusted.
+Per worker, with 5 threads: members always have 1 thread no one else can take, non-members get at most 4,
+untrusted at most 2, low priority at most 1.
+Over the cap the request gets a fast 503 (`public/503-busy.html`).
+Rack::Attack adds per-minute limits: 120 per regular visitor, 30 per crawler family per worker,
+10 login/registration/password POSTs per IP. Members are never capped or throttled.
+All counters are per worker, nothing is shared.
+
+### Knobs
+
+Group vars (`all.yml`, override per env in `group_vars/<env>/vars.yml`), rendered into `.env` by `scope=deploy`:
+
+- `bot_guard_mode`: `"on"` | `"log"` | `"off"`. `log` decides everything and logs `would_shed`/`would_throttle`
+  instead of answering 503/429. Keep it quoted, but an unquoted `off` (a YAML boolean) works too.
+- `bot_guard_cluster_mode`: same values, `"log"` by default. In `log` clustering only logs `would_flag`.
+- `bot_guard_env`: the rest, key without the `BOT_GUARD_` prefix, for example
+  `bot_guard_env: { cluster_ips: 12, trust_after: 900 }`.
+  Keys: `trust_after` (s, 1800), `reserve` (1), `untrusted` (2), `low` (1), `cluster_window` (s, 60),
+  `cluster_ips` (8 per worker), `flag_for` (s, 600), `regular_rpm` (120), `crawler_rpm` (30),
+  `min_versions` (`chrome:131,edge:131,firefox:133,safari:18`). Junk values fall back to the default.
+
+### Watching it
+
+    DCH="sudo docker compose -f /srv/hackorum/compose/compose.yml"
+    $DCH logs web --since 30m 2>&1 | grep -oE 'bot_guard [a-z_]+ reason=[a-z_]+( tier=[a-z]+)?' | sort | uniq -c
+    $DCH logs web --since 30m 2>&1 | grep -E 'bot_guard (would_flag|flagged|unflagged)' | sort | uniq -c | sort -rn | head
+    $DCH logs web --since 30m 2>&1 | grep -E 'bot_guard would_throttle|rack_attack throttle=site/' | grep -oE 'rule=[^ ]+|throttle=[^ ]+' | sort | uniq -c
+    $DCH logs web --since 30m 2>&1 | grep 'bot_guard error'      # must be empty: the guard fails open, but says so here
+
+Grafana dashboard "Bot guard": requests by tier, sheds by reason and tier, UA flags.
+Alert `BotGuardShedding`: capacity sheds (`*_cap` reasons) above 1/s for 10 minutes, so an attack is going on.
+
+Emergency off without a deploy (the next deploy renders `.env` again, so commit `bot_guard_mode: "off"` too):
+
+    sudo sed -i 's/^BOT_GUARD=.*/BOT_GUARD=off/' /srv/hackorum/compose/.env
+    $DCH up -d web
+
+### Rollout (2026-12, delete once done)
+
+No staging exists right now, so this goes straight to prod, with the guard `on` from the first deploy
+(log mode would let the bots back in). Clustering starts in `log` (the default).
+The Caddy UA block (`/srv/platform/caddy/sites/zz-block.caddy`) stays until step 6, `site.yml` does not remove it.
+
+1. Optional local smoke test: `BOT_GUARD=on RAILS_MAX_THREADS=5 bin/dev`, browse logged out (`hk_v` cookie appears),
+   then hit a slow page from many parallel cookieless clients and keep browsing logged in:
+
+       seq 200 | xargs -P 30 -I{} curl -s -o /dev/null -w '%{http_code}\n' 'http://localhost:3000/dashboard/bugs?x={}' | sort | uniq -c
+
+   Expect a mix of 200, 503 and 429 (curl counts as a crawler: low priority, 30/min), while the logged-in browser
+   stays fast.
+2. Push main, wait for "Docker Build" on the head commit, note the full sha.
+3. On the box, before deploying, note what runs now (the rollback target):
+
+       grep IMAGE_TAG /srv/hackorum/compose/.env
+       $DCH exec db psql -U hackorum -d hackorum -c 'show max_connections'     # 100
+
+4. Deploy with `scope=site`, not `deploy` (Actions -> Deploy, environment `prod`, `image_tag=<sha>`).
+   `scope=deploy` would not render `postgresql.conf`, the Prometheus rule or the dashboard.
+   What happens:
+   - platform role: `app.yml` rule copied, Prometheus HUP; `bot-guard.json` copied, Grafana restart.
+   - hackorum role: `.env` gets `RAILS_MAX_THREADS=5`, `BOT_GUARD=on`, `BOT_GUARD_CLUSTER=log`;
+     `postgresql.conf` gets `max_connections = 200`, so the db container is recreated
+     (`--force-recreate db`). The site errors for the seconds the db restarts, do it at a quiet hour.
+   - then `db:prepare` (no migrations in this change), web/jobs restart, wait for `/up`.
+5. Checks right after:
+
+       $DCH exec db psql -U hackorum -d hackorum -c 'show max_connections'     # 200
+       $DCH exec web env | grep -E '^(BOT_GUARD|RAILS_MAX_THREADS)'
+       $DCH exec web bundle exec pumactl -C unix://tmp/pumactl.sock stats | grep -o '"max_threads":[0-9]*' | sort -u   # 5
+       curl -s -D - -o /dev/null https://hackorum.dev/ | grep -i '^set-cookie: hk_v='
+       curl -s -D - -o /dev/null 'https://hackorum.dev/dashboard/bugs?x=1' | grep -i '^x-robots-tag'      # noindex, nofollow
+       curl -s https://hackorum.dev/robots.txt | grep Crawl-delay
+       curl -s -o /dev/null -w '%{http_code}\n' -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36' https://hackorum.dev/   # 406
+       sudo docker compose -f /srv/platform/compose/compose.yml exec prometheus promtool check rules /etc/prometheus/rules/app.yml
+
+   Prometheus UI `/prometheus/rules` lists `BotGuardShedding`, `hackorum_bot_guard_requests_total` has data,
+   the "Bot guard" dashboard shows up in Grafana.
+   Postgres connections stay well below 200 (`sum(pg_stat_activity_count)`), the existing 80% alert covers it.
+   Browse logged out and logged in, nothing should look different.
+6. The first hours, ideally including a bot wave, with the commands in "Watching it":
+   - `bot_guard error`: must be empty.
+   - `shed` lines with `tier=untrusted` and a normal looking UA outside a bot wave mean real first-time visitors
+     get the busy page: raise `untrusted` (`bot_guard_env: { untrusted: 3 }`), or emergency off if it is bad.
+   - `shed` lines with `tier=regular` must be rare.
+   - `rack_attack throttle=site/regular` with real looking traffic: raise `regular_rpm`.
+   - in a bot wave: `shed` lines pile up, the alert may fire, the site stays usable logged in.
+   Once a wave was handled, remove the Caddy UA block and watch the next one:
+
+       sudo rm /srv/platform/caddy/sites/zz-block.caddy
+       sudo docker compose -f /srv/platform/compose/compose.yml exec -T caddy caddy reload --config /etc/caddy/Caddyfile
+
+7. Clustering, after a few days of `would_flag` data: a real browser UA must never show up there
+   (the 2026-12 bots used ~160 IPs per minute per UA, about 40 per worker).
+   If the threshold of 8 IPs per worker per minute looks right, set `bot_guard_cluster_mode: "on"` in prod vars,
+   otherwise also `bot_guard_env: { cluster_ips: <n> }`. Commit, push, `scope=deploy`.
+
+Rollback:
+- Guard misbehaves: emergency off (above), then commit `bot_guard_mode: "off"`, or `"log"` to keep watching.
+- Whole change: deploy the old `IMAGE_TAG` from step 3 with `scope=deploy`.
+  `max_connections = 200` and 5 threads are fine with the old image, no need to revert them.
+
 ## Prod cutover (temporary, delete after phase 4)
 
 The new box (today staging) becomes prod and takes over mail first, one night moves the DB and the web traffic, some days later the CX43 is rebuilt as staging.

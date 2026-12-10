@@ -1,4 +1,5 @@
 listen_addresses = '*'
+max_connections = 200
 
 shared_buffers = {{ (pg_ram_gb * 0.25) | round | int }}GB
 effective_cache_size = {{ (pg_ram_gb * 0.6) | round | int }}GB

@@ -1,5 +1,13 @@
 # See https://www.robotstxt.org/robotstxt.html for documentation on how to use the robots.txt file
 
 User-agent: *
-Disallow: /ci/runs
-Disallow: /ci/branches
+Crawl-delay: 5
+Disallow: /dashboard/
+Disallow: /ci/
+Disallow: /ci
+Disallow: /stats/*?
+Disallow: /topics/search
+Disallow: /person/*/activity/
+Disallow: /person/*/contributions/
+Disallow: /person/*/commits/activity/
+Disallow: /person/*/commits/contributions/

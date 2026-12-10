@@ -25,6 +25,9 @@ module Hackorum
     require_relative "../app/middleware/site_method_override"
     config.middleware.swap Rack::MethodOverride, SiteMethodOverride
 
+    require_relative "../app/middleware/bot_guard"
+    config.middleware.insert_after ActionDispatch::Session::CookieStore, BotGuard
+
     require_relative "../app/middleware/pending_migration_catcher"
     initializer "pending_migration_catcher.middleware", after: "active_record.migration_error" do |app|
       if app.config.active_record.migration_error

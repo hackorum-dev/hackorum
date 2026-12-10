@@ -32,6 +32,9 @@ if Hackorum::Metrics.enabled?
       gauge :solid_queue_failed_jobs,    comment: "Jobs in failed executions", aggregation: :most_recent
       gauge :solid_queue_oldest_ready_seconds, comment: "Age of the oldest ready job", aggregation: :most_recent
       gauge :imap_last_ingest_timestamp_seconds, comment: "Last IMAP message processed (unix time, 0 = none)", aggregation: :most_recent
+      counter :bot_guard_requests_total, comment: "Requests seen by the bot guard", tags: %i[tier]
+      counter :bot_guard_shed_total,     comment: "Requests shed by the bot guard", tags: %i[reason tier]
+      counter :bot_guard_flags_total,    comment: "UAs flagged by clustering"
     end
 
     collect do

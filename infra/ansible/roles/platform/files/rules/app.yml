@@ -36,3 +36,8 @@ groups:
         for: 15m
         labels: { severity: warning }
         annotations: { summary: "{{ $labels.host }} no list mail ingested for 6h on a weekday" }
+      - alert: BotGuardShedding
+        expr: sum by (host) (rate(hackorum_bot_guard_shed_total{reason=~".*_cap"}[5m])) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} bot guard shedding over 1 req/s for 10m" }

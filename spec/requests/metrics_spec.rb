@@ -25,6 +25,17 @@ RSpec.describe "GET /metrics with METRICS_ENABLED=1" do
     expect(response.body).to include("hackorum_solid_queue_ready_jobs")
   end
 
+  it "counts bot guard requests and sheds" do
+    skip "run with METRICS_ENABLED=1 to exercise the exporter" unless Hackorum::Metrics.enabled?
+    BotGuard.reset!(BotGuard::Settings.from_env({}, max_threads: 5))
+    get "/"
+    2.times { BotGuard.state.slots.acquire(:untrusted, low: false) }
+    get "/"
+    get "/metrics"
+    expect(response.body).to match(/^hackorum_bot_guard_requests_total\{tier="untrusted"\} [1-9]/)
+    expect(response.body).to match(/^hackorum_bot_guard_shed_total\{reason="untrusted_cap",tier="untrusted"\} [1-9]/)
+  end
+
   it "exposes the latest imap sync state update, 0 without one" do
     skip "run with METRICS_ENABLED=1 to exercise the exporter" unless Hackorum::Metrics.enabled?
     get "/metrics"

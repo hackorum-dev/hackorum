@@ -1,6 +1,8 @@
 class FeatureDashboardController < ApplicationController
   TABS = (FeatureStats::Dashboard::TABS + %w[changes]).freeze
 
+  crawl_hints nofollow: true
+
   def index
     return render_not_found unless load_scope
 

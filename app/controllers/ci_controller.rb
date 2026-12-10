@@ -1,5 +1,6 @@
 class CiController < ApplicationController
   skip_before_action :require_authentication, raise: false
+  crawl_hints nofollow: true
 
   def index
     @repo_state = PatchCiRepoState.current

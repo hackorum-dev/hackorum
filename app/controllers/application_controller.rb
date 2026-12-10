@@ -1,4 +1,5 @@
 class ApplicationController < ActionController::Base
+  include CrawlHints
   allow_browser versions: :modern
 
   around_action :track_page_load_time
@@ -15,7 +16,11 @@ class ApplicationController < ActionController::Base
 
   def current_user
     return @current_user if defined?(@current_user)
-    @current_user = User.from_session(session)
+    @current_user = if request.env.key?("hackorum.bot_guard.user")
+      request.env["hackorum.bot_guard.user"]
+    else
+      User.from_session(session)
+    end
   end
 
   def sign_in(user)

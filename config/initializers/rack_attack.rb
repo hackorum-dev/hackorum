@@ -16,11 +16,14 @@ class Rack::Attack
   end
 
   def self.ip_bucket(ip)
-    addr = IPAddr.new(ip).native
-    addr.ipv6? ? addr.mask(64).to_s : addr.to_s
-  rescue ArgumentError
-    ip
+    BotGuard.ip_bucket(ip)
   end
+
+  def self.remote_ip_bucket(req)
+    ip_bucket((req.env["action_dispatch.remote_ip"] || req.ip).to_s)
+  end
+
+  LOGIN_POSTS = %w[/session /registration /registration/resend /password].freeze
 
   throttle(ApiRateLimitHeaders::TOKEN_THROTTLE, limit: ->(_req) { Rails.configuration.x.api_rate_limit.token }, period: PERIOD) do |req|
     api_token(req)&.id
@@ -30,7 +33,24 @@ class Rack::Attack
     next unless api_request?(req)
     next if api_token(req)
 
-    ip_bucket((req.env["action_dispatch.remote_ip"] || req.ip).to_s)
+    remote_ip_bucket(req)
+  end
+
+  Rack::Attack.throttled_response_retry_after_header = true
+
+  # limits and mode are read per request: settings can be swapped at runtime
+  {
+    "site/regular" => [ ->(s) { s.regular_rpm }, ->(req) { req.env["hackorum.bot_guard.tier"] == :regular && req.env["hackorum.bot_guard.visitor_id"] } ],
+    "site/crawler" => [ ->(s) { s.crawler_rpm }, ->(req) { req.env["hackorum.bot_guard.tier"] != :member && req.env["hackorum.bot_guard.crawler"] } ],
+    "site/login" => [ ->(_s) { 10 }, ->(req) { req.post? && LOGIN_POSTS.include?(req.path) && req.env["hackorum.bot_guard.tier"] != :member && remote_ip_bucket(req) } ]
+  }.each do |name, (limit, discriminator)|
+    throttle(name, limit: ->(_req) { limit.call(BotGuard.state.settings) }, period: PERIOD) do |req|
+      discriminator.call(req) if BotGuard.state.settings.mode == :on
+    end
+
+    track(name, limit: ->(_req) { limit.call(BotGuard.state.settings) }, period: PERIOD) do |req|
+      discriminator.call(req) if BotGuard.state.settings.mode == :log
+    end
   end
 
   self.throttled_responder = lambda do |req|
@@ -44,7 +64,21 @@ end
 
 ActiveSupport::Notifications.subscribe("throttle.rack_attack") do |_name, _start, _finish, _id, payload|
   req = payload[:request]
+  matched = req.env["rack.attack.matched"]
+  BotGuard::Metrics.shed(matched.delete_prefix("site/").prepend("rate_"), tier: req.env["hackorum.bot_guard.tier"]) if matched.start_with?("site/")
   Rails.logger.info(
     "rack_attack throttle=#{req.env['rack.attack.matched']} discriminator=#{req.env['rack.attack.match_discriminator']} path=#{req.path}"
+  )
+end
+
+# site rules track in log mode; the track event only fires over the limit
+ActiveSupport::Notifications.subscribe("track.rack_attack") do |_name, _start, _finish, _id, payload|
+  req = payload[:request]
+  matched = req.env["rack.attack.matched"].to_s
+  data = req.env["rack.attack.match_data"]
+  next unless matched.start_with?("site/") && data && data[:count] > data[:limit]
+
+  Rails.logger.info(
+    "bot_guard would_throttle rule=#{matched} discriminator=#{req.env['rack.attack.match_discriminator']} path=#{req.path}"
   )
 end

@@ -3,6 +3,8 @@ class PeopleController < ApplicationController
   include ProfileActivity
   include ProfilePeriodActions
 
+  crawl_hints nofollow: true, only: %w[contributions daily_activity monthly_activity weekly_activity]
+
   def show
     @active_tab = params[:tab] == "commits" ? :commits : :messages
     @profile_stats = ProfileStats.new(@person.id, sources: commit_credit_sources)

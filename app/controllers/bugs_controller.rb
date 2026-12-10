@@ -2,6 +2,8 @@ class BugsController < ApplicationController
   TABS = %w[threads statistics changes clusters].freeze
   SEARCH_LIMIT = 10
 
+  crawl_hints nofollow: true
+
   before_action :require_authentication, only: %i[threads groups]
   before_action :load_scope, only: %i[index random]
 
