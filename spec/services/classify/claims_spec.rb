@@ -24,7 +24,7 @@ RSpec.describe Classify::Claims do
   end
 
   def result_file(data = nil)
-    data ||= { kind: "feature", size: "minor", enhancement: false, not_a_bug: false, join_linked: [], group: { id: nil, new_name: nil, new_summary: nil },
+    data ||= { kind: "feature", size: "minor", enhancement: false, not_a_bug: false, join_linked: [], group: { id: nil, new_name: nil, new_summary: nil, new_parent_id: nil },
                feature_name: "x", evidence: [ "e" ], confidence: "high" }
     path = File.join(ENV["CLASSIFY_BUNDLES_ROOT"], "result.json")
     File.write(path, JSON.dump(data))

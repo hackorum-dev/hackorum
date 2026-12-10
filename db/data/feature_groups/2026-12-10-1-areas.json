@@ -1,0 +1,370 @@
+{
+  "kind": "areas",
+  "entries": [
+    {
+      "name": "Parser and analysis",
+      "summary": "SQL grammar, keywords, parse analysis and name resolution: how SQL text turns into query trees.",
+      "category": "Query processing"
+    },
+    {
+      "name": "Planner",
+      "summary": "Query optimizer: paths, join planning, costing, subquery and outer-join handling, plan shapes and planner performance.",
+      "category": "Query processing"
+    },
+    {
+      "name": "Statistics and estimates",
+      "summary": "ANALYZE, pg_statistic, extended statistics, selectivity and row estimation, statistics import and export.",
+      "category": "Query processing"
+    },
+    {
+      "name": "Executor",
+      "summary": "Plan execution: executor nodes, expression evaluation, tuple slots, joins, aggregation, sorting, hashing, cursors.",
+      "category": "Query processing"
+    },
+    {
+      "name": "JIT compilation",
+      "summary": "LLVM-based just-in-time compilation of expressions and tuple deforming.",
+      "promote": "JIT compilation",
+      "category": "Query processing"
+    },
+    {
+      "name": "Parallel query",
+      "summary": "Parallel execution with worker processes: Gather, parallel scans, joins, aggregation, parallel-safety rules.",
+      "promote": "Parallel query",
+      "category": "Query processing"
+    },
+    {
+      "name": "Partitioning",
+      "summary": "Declarative partitioning: partitioned tables and indexes, tuple routing, ATTACH/DETACH, partition pruning, partitionwise operations.",
+      "promote": "Declarative partitioning",
+      "category": "Query processing"
+    },
+    {
+      "name": "SQL queries and syntax",
+      "summary": "Query-level SQL features: CTEs, window functions, grouping sets, set operations, subqueries, new SQL syntax such as SQL/PGQ.",
+      "category": "Query processing"
+    },
+    {
+      "name": "DML: INSERT, UPDATE, DELETE, MERGE",
+      "summary": "Data-modifying statements: INSERT, UPDATE, DELETE, MERGE, ON CONFLICT, RETURNING.",
+      "category": "Query processing"
+    },
+    {
+      "name": "Views and rules",
+      "summary": "Views, updatable views, materialized views, the rule system and the query rewriter.",
+      "category": "Query processing"
+    },
+    {
+      "name": "Constraints and triggers",
+      "summary": "Triggers, foreign keys, check, unique, not-null and exclusion constraints, deferred checks, transition tables.",
+      "category": "Query processing"
+    },
+    {
+      "name": "DDL and ALTER TABLE",
+      "summary": "CREATE/ALTER/DROP commands, ALTER TABLE, dependencies, sequences and identity columns, event triggers.",
+      "category": "Query processing"
+    },
+    {
+      "name": "Functions and procedures",
+      "summary": "CREATE FUNCTION and PROCEDURE, SQL-language functions, polymorphism, function manager, CALL and transaction control.",
+      "category": "Query processing"
+    },
+    {
+      "name": "PL/pgSQL",
+      "summary": "The PL/pgSQL language: parsing, execution, variables, cursors, exceptions.",
+      "category": "Query processing"
+    },
+    {
+      "name": "Other procedural languages",
+      "summary": "PL/Perl, PL/Python and PL/Tcl, their transforms and interpreter integration.",
+      "category": "Query processing"
+    },
+    {
+      "name": "Date and time",
+      "summary": "date, time, timestamp, interval types, time zones, date/time input and output, to_char/to_date formatting.",
+      "category": "Data types"
+    },
+    {
+      "name": "Numeric types and math",
+      "summary": "Integer, numeric, float and money types, arithmetic, math functions and numeric formatting.",
+      "category": "Data types"
+    },
+    {
+      "name": "Text, strings and regex",
+      "summary": "text, varchar, char and bytea, string functions, LIKE and regular expressions.",
+      "category": "Data types"
+    },
+    {
+      "name": "Collations, encodings and locales",
+      "summary": "Collation providers (ICU, libc, builtin), nondeterministic collations, character encodings and conversions, Unicode, locale handling.",
+      "category": "Data types"
+    },
+    {
+      "name": "JSON",
+      "summary": "json, jsonb, jsonpath, SQL/JSON constructors and query functions.",
+      "category": "Data types"
+    },
+    {
+      "name": "Arrays, ranges and composite types",
+      "summary": "Arrays, range and multirange types, records and composite types, domains, enums, polymorphic pseudo-types.",
+      "category": "Data types"
+    },
+    {
+      "name": "Full text search",
+      "summary": "tsvector/tsquery, parsers, dictionaries, configurations and text search functions.",
+      "promote": "Full text search",
+      "category": "Data types"
+    },
+    {
+      "name": "XML",
+      "summary": "The xml type, SQL/XML functions and XPath support.",
+      "category": "Data types"
+    },
+    {
+      "name": "Other data types and functions",
+      "summary": "Built-in types and functions not covered elsewhere: uuid, network, geometric, bit string, boolean, large objects, system information functions.",
+      "category": "Data types"
+    },
+    {
+      "name": "Heap and table access methods",
+      "summary": "The heap table AM and the tableam API: tuple storage, HOT, pruning, visibility map, free space map.",
+      "category": "Storage and indexes"
+    },
+    {
+      "name": "TOAST",
+      "summary": "Out-of-line and compressed storage of large values.",
+      "category": "Storage and indexes"
+    },
+    {
+      "name": "B-tree indexes",
+      "summary": "The nbtree access method: search, insertion, deduplication, deletion, skip scan.",
+      "category": "Storage and indexes"
+    },
+    {
+      "name": "GIN indexes",
+      "summary": "The GIN access method and its operator classes.",
+      "category": "Storage and indexes"
+    },
+    {
+      "name": "GiST and SP-GiST indexes",
+      "summary": "The GiST and SP-GiST access methods and their operator classes.",
+      "category": "Storage and indexes"
+    },
+    {
+      "name": "BRIN indexes",
+      "summary": "Block range indexes and their operator classes.",
+      "promote": "BRIN indexes",
+      "category": "Storage and indexes"
+    },
+    {
+      "name": "Hash indexes",
+      "summary": "The hash index access method.",
+      "category": "Storage and indexes"
+    },
+    {
+      "name": "Index infrastructure",
+      "summary": "Index AM API, CREATE INDEX and REINDEX (including CONCURRENTLY), covering and expression indexes, operator classes.",
+      "category": "Storage and indexes"
+    },
+    {
+      "name": "Buffer manager and I/O",
+      "summary": "Shared buffers, buffer replacement, storage manager, relation files and extension, asynchronous and direct I/O, read streams, checksums.",
+      "category": "Storage and indexes"
+    },
+    {
+      "name": "VACUUM and autovacuum",
+      "summary": "VACUUM, freezing, wraparound protection, autovacuum scheduling and workers.",
+      "category": "Storage and indexes"
+    },
+    {
+      "name": "WAL and checkpoints",
+      "summary": "WAL generation and format, WAL insertion, checkpoints, wal_level, WAL compression and size.",
+      "category": "Transactions and server internals"
+    },
+    {
+      "name": "Recovery and PITR",
+      "summary": "Crash recovery and redo, archive recovery, point-in-time recovery, recovery settings, fsync failure handling.",
+      "category": "Transactions and server internals"
+    },
+    {
+      "name": "Transactions and MVCC",
+      "summary": "Transactions, snapshots, subtransactions, two-phase commit, isolation levels and SSI, XIDs, MultiXacts, CLOG and SLRUs.",
+      "category": "Transactions and server internals"
+    },
+    {
+      "name": "Locking",
+      "summary": "Heavyweight locks, LWLocks, spinlocks, deadlock detection, lock contention and scalability.",
+      "category": "Transactions and server internals"
+    },
+    {
+      "name": "Process model and shared memory",
+      "summary": "Postmaster, backend and auxiliary processes, background workers, signals and interrupts, shared memory, DSM, LISTEN/NOTIFY, threading.",
+      "category": "Transactions and server internals"
+    },
+    {
+      "name": "Memory management",
+      "summary": "Memory contexts, allocators, memory accounting and memory leaks.",
+      "category": "Transactions and server internals"
+    },
+    {
+      "name": "Catalogs and caches",
+      "summary": "System catalogs, relcache and syscache, cache invalidation, bootstrap data, OIDs and dependencies tracking.",
+      "category": "Transactions and server internals"
+    },
+    {
+      "name": "Physical replication",
+      "summary": "Streaming replication, walsender and walreceiver, hot standby, synchronous replication, promotion and failover, pg_rewind.",
+      "category": "Replication and backup"
+    },
+    {
+      "name": "Replication slots",
+      "summary": "Physical and logical replication slots: retention, invalidation, advancing, failover slots.",
+      "promote": "Replication slots",
+      "category": "Replication and backup"
+    },
+    {
+      "name": "Logical decoding",
+      "summary": "Decoding WAL into logical change streams: output plugins, reorder buffer, historic snapshots.",
+      "promote": "Logical decoding",
+      "category": "Replication and backup"
+    },
+    {
+      "name": "Logical replication",
+      "summary": "Publications and subscriptions, pgoutput, apply workers, table sync, conflicts.",
+      "promote": "Logical replication",
+      "category": "Replication and backup"
+    },
+    {
+      "name": "Backup and archiving",
+      "summary": "Base backups, pg_basebackup, incremental backup, backup manifests, WAL archiving and archive modules.",
+      "category": "Replication and backup"
+    },
+    {
+      "name": "pg_upgrade",
+      "summary": "In-place major version upgrade tool.",
+      "promote": "pg_upgrade",
+      "category": "Replication and backup"
+    },
+    {
+      "name": "psql",
+      "summary": "The psql client: meta-commands, output formats, tab completion, scripting.",
+      "category": "Client side"
+    },
+    {
+      "name": "pg_dump and pg_restore",
+      "summary": "pg_dump, pg_dumpall and pg_restore: dump formats, object selection, ordering, restore.",
+      "category": "Client side"
+    },
+    {
+      "name": "libpq",
+      "summary": "The C client library: connections, connection parameters, async and pipeline APIs, client-side TLS and auth.",
+      "category": "Client side"
+    },
+    {
+      "name": "ECPG",
+      "summary": "Embedded SQL in C: preprocessor and runtime library.",
+      "category": "Client side"
+    },
+    {
+      "name": "pgbench",
+      "summary": "The pgbench benchmarking tool.",
+      "category": "Client side"
+    },
+    {
+      "name": "Other server tools",
+      "summary": "initdb, pg_ctl, vacuumdb/reindexdb and other scripts, pg_waldump, pg_resetwal, pg_controldata, pg_checksums, pg_amcheck and similar tools.",
+      "category": "Client side"
+    },
+    {
+      "name": "Wire protocol",
+      "summary": "The frontend/backend protocol: messages, protocol versions and negotiation, query cancellation, COPY protocol.",
+      "category": "Client side"
+    },
+    {
+      "name": "Authentication",
+      "summary": "Client authentication: pg_hba.conf, password and SCRAM, GSSAPI/Kerberos, LDAP, RADIUS, certificates, OAuth.",
+      "category": "Security"
+    },
+    {
+      "name": "SSL/TLS",
+      "summary": "Server and client TLS: OpenSSL and other libraries, configuration, SNI, encryption negotiation.",
+      "category": "Security"
+    },
+    {
+      "name": "Roles and privileges",
+      "summary": "Roles, GRANT/REVOKE, predefined roles, default privileges, row-level security, SECURITY DEFINER and search_path safety.",
+      "category": "Security"
+    },
+    {
+      "name": "Configuration and GUCs",
+      "summary": "The GUC system, postgresql.conf, ALTER SYSTEM, parameter handling and defaults.",
+      "category": "Operations and extensibility"
+    },
+    {
+      "name": "Logging and error reporting",
+      "summary": "Server log, log formats and destinations, error messages, ereport, backtraces.",
+      "category": "Operations and extensibility"
+    },
+    {
+      "name": "Monitoring and statistics views",
+      "summary": "Cumulative statistics, pg_stat_* views, wait events, progress reporting, pg_stat_activity, pg_stat_statements and query IDs.",
+      "category": "Operations and extensibility"
+    },
+    {
+      "name": "EXPLAIN",
+      "summary": "EXPLAIN output and options, auto_explain.",
+      "category": "Operations and extensibility"
+    },
+    {
+      "name": "COPY",
+      "summary": "The COPY command: formats, options, error handling, performance.",
+      "category": "Operations and extensibility"
+    },
+    {
+      "name": "Extension infrastructure",
+      "summary": "CREATE EXTENSION, extension packaging, hooks and APIs for extensions, module loading, PGXS.",
+      "category": "Operations and extensibility"
+    },
+    {
+      "name": "Foreign data wrappers",
+      "summary": "SQL/MED foreign tables, the FDW API, postgres_fdw, file_fdw and dblink.",
+      "promote": "Foreign data wrappers",
+      "category": "Operations and extensibility"
+    },
+    {
+      "name": "Contrib modules",
+      "summary": "Other modules shipped in contrib: pgcrypto, hstore, ltree, pg_trgm, btree_gist, citext, pageinspect, amcheck and others.",
+      "category": "Operations and extensibility"
+    },
+    {
+      "name": "Build system and portability",
+      "summary": "Meson and autoconf builds, compilers, platform support (Windows, AIX, macOS, ...), CPU-specific code.",
+      "category": "Project"
+    },
+    {
+      "name": "Testing infrastructure",
+      "summary": "Regression, isolation and TAP test frameworks, CI, injection points, test tooling.",
+      "category": "Project"
+    },
+    {
+      "name": "Documentation",
+      "summary": "Documentation content and toolchain.",
+      "category": "Project"
+    },
+    {
+      "name": "Development process",
+      "summary": "Release planning, commitfests, policies and other process threads about how PostgreSQL is developed.",
+      "category": "Project"
+    },
+    {
+      "name": "Not PostgreSQL",
+      "summary": "Problems outside PostgreSQL itself: installers and packages, pgAdmin, drivers, the operating system, third-party tools.",
+      "category": "Project"
+    },
+    {
+      "name": "Out-of-core projects",
+      "summary": "Extensions, forks and student or external projects developed outside the PostgreSQL tree but discussed on the lists.",
+      "category": "Project"
+    }
+  ]
+}

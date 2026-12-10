@@ -951,7 +951,7 @@ module Search
         return unresolved(relation, negated)
       end
 
-      restrict_topics(relation, FeatureGroupTopic.where(feature_group_id: group.id).select(:topic_id), negated: negated)
+      restrict_topics(relation, FeatureGroupTopic.where(feature_group_id: group.subtree_ids).select(:topic_id), negated: negated)
     end
 
     def apply_commit_selector(value, relation, negated:, conditions:)

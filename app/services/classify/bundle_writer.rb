@@ -17,6 +17,7 @@ module Classify
     TOP_DIRS = 8
     SUMMARY_CAP = 400
     PLACEHOLDER_RE = /\{\{(\w+)\}\}/
+    SEP = " > "
     MEMBERSHIP_SOURCES = { "seed" => "suggested by the automatic first pass", "llm" => "set by an earlier run",
                            "human" => "set by an admin" }.freeze
 
@@ -54,9 +55,9 @@ module Classify
     def write_catalog(dir)
       counts = FeatureGroupTopic.group(:feature_group_id).count
       rows = FeatureGroup.live.order(:name, :id).map do |g|
-        [ g.id, g.name.to_s.squish, counts.fetch(g.id, 0), g.summary.to_s.squish ].join("\t")
+        [ g.id, catalog_level(g), g.parent_id, g.name.to_s.squish, counts.fetch(g.id, 0), g.summary.to_s.squish ].join("\t")
       end
-      File.write(File.join(dir, "groups.tsv"), ([ "id\tname\tthreads\tsummary" ] + rows).join("\n") + "\n")
+      File.write(File.join(dir, "groups.tsv"), ([ "id\tarea\tparent\tname\tthreads\tsummary" ] + rows).join("\n") + "\n")
     end
 
     def committer_ids(messages)
@@ -237,7 +238,7 @@ module Classify
       threads.first(LIST_CAP).each do |t|
         parts = [ link_label(links[t.id]),
                   tags[t.id].present? ? "tags: #{tags[t.id].join(' ')}" : "not classified",
-                  ("group: #{groups[t.id].name}" if groups[t.id]) ].compact
+                  (node_tag(groups[t.id]) if groups[t.id]) ].compact
         lines << "  - topic #{t.id}: \"#{t.title}\" (#{parts.join('; ')})"
       end
       lines << "  - ... #{threads.size - LIST_CAP} more" if threads.size > LIST_CAP
@@ -262,7 +263,7 @@ module Classify
       group = membership&.feature_group&.surviving
       return "- Current group: none" unless group
 
-      "- Current group: group #{group.id}, #{group.name} (#{membership_label(membership)})"
+      "- Current group: #{node_label(group)} (#{membership_label(membership)})"
     end
 
     def membership_label(membership)
@@ -272,14 +273,30 @@ module Classify
       MEMBERSHIP_SOURCES[membership.source]
     end
 
+    def catalog_level(group)
+      if group.area? then "yes"
+      elsif group.category? then "category"
+      else ""
+      end
+    end
+
+    def node_tag(group) = "#{group.area? ? 'area' : 'group'}: #{group.display_name(SEP)}"
+
+    def node_label(group) = "#{group.area? ? 'area' : 'group'} #{group.id}, #{group.display_name(SEP)}"
+
     def groups_text(groups)
       return "None yet." if groups.empty?
 
+      ActiveRecord::Associations::Preloader.new(records: groups, associations: :parent).call
       counts = FeatureGroupTopic.where(feature_group_id: groups.map(&:id)).group(:feature_group_id).count
-      groups.map do |g|
+      areas, others = groups.partition(&:area?)
+      line = lambda do |label, g|
         summary = g.summary.to_s.squish.truncate(SUMMARY_CAP)
-        "- group #{g.id}: #{g.name} (#{count(counts.fetch(g.id, 0), 'thread')})#{": #{summary}" if summary.present?}"
-      end.join("\n")
+        category = " [#{g.parent.name}]" if g.area? && g.parent
+        "- #{label} #{g.id}: #{g.display_name(SEP)}#{category} (#{count(counts.fetch(g.id, 0), 'thread')})#{": #{summary}" if summary.present?}"
+      end
+      [ "Areas:\n\n#{areas.map { |g| line.("area", g) }.join("\n").presence || 'None yet.'}",
+        "Groups:\n\n#{others.map { |g| line.("group", g) }.join("\n").presence || 'None.'}" ].join("\n\n")
     end
 
     def previous_text
@@ -290,9 +307,9 @@ module Classify
       return text unless id
 
       group = FeatureGroup.find_by(id:)&.surviving
-      note = if group.nil? then "no longer exists; pick another group or none"
-      elsif group.id == id then "is #{group.name}"
-      else "has been merged into group #{group.id}, #{group.name}"
+      note = if group.nil? then "no longer exists; pick another group or area"
+      elsif group.id == id then "is #{group.display_name(SEP)}"
+      else "has been merged into #{node_label(group)}"
       end
       "#{text}\n\nGroup #{id} in that answer #{note}."
     end

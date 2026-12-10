@@ -1,0 +1,4894 @@
+{
+ "kind": "groups",
+ "entries": [
+  {
+   "name": "Plan caching and prepared statements",
+   "action": "create",
+   "target": "Planner",
+   "summary": "Reducing repeated planning and making prepared statements robust: automatic plan caching, generic vs custom plan control, adaptive plan sharing and invalidation after type changes."
+  },
+  {
+   "name": "Recursive CTE extensions",
+   "action": "create",
+   "target": "SQL queries and syntax",
+   "summary": "Proposals to extend recursive CTEs: aggregation inside the recursive term, iterative mode and multiple self-references."
+  },
+  {
+   "name": "ALTER COLUMN TYPE improvements",
+   "action": "create",
+   "target": "DDL and ALTER TABLE",
+   "summary": "Make ALTER TABLE ALTER COLUMN TYPE handle dependent views and triggers, add safeguards against rewrites, and accept serial shorthand."
+  },
+  {
+   "name": "date_trunc and date_bin enhancements",
+   "action": "create",
+   "target": "Date and time",
+   "summary": "Timestamp binning and time zone-aware truncation and bucketing."
+  },
+  {
+   "name": "Regular expression engine enhancements",
+   "action": "create",
+   "target": "Text, strings and regex",
+   "summary": "Regex engine performance work and new features such as lookbehind and named captures."
+  },
+  {
+   "name": "Autovacuum configuration",
+   "action": "create",
+   "target": "VACUUM and autovacuum",
+   "summary": "Autovacuum settings and scheduling knobs: worker limits, dead-tuple thresholds, per-tablespace defaults, post-recovery analyze."
+  },
+  {
+   "name": "VACUUM and ANALYZE command options",
+   "action": "create",
+   "target": "VACUUM and autovacuum",
+   "summary": "New options and targeting for manual VACUUM and ANALYZE: multiple tables, SKIP_LOCKED, main/TOAST selection, interruptible and conditional runs."
+  },
+  {
+   "name": "psql scripting",
+   "action": "create",
+   "target": "psql",
+   "summary": "psql features for scripting: expressions, loops, named queries, status and exit-code variables."
+  },
+  {
+   "name": "psql output formats",
+   "action": "create",
+   "target": "psql",
+   "summary": "Native JSON and Markdown output and per-query output setting overrides in psql."
+  },
+  {
+   "name": "psql client-side files and COPY",
+   "action": "create",
+   "target": "psql",
+   "summary": "Loading and saving client-side files, binary data and COPY streams from psql."
+  },
+  {
+   "name": "pg_dump object selection",
+   "action": "create",
+   "target": "pg_dump and pg_restore",
+   "summary": "Selecting databases, extensions, routines, child tables and table rows to dump."
+  },
+  {
+   "name": "Parallel pg_dump",
+   "action": "create",
+   "target": "pg_dump and pg_restore",
+   "summary": "Parallel dump improvements: locking, chunked large tables and pipe-based directory archives."
+  },
+  {
+   "name": "libpq connection configuration",
+   "action": "create",
+   "target": "libpq",
+   "summary": "Where libpq gets connection settings and passwords: client config, service files, remote lookup, pgpass, password commands."
+  },
+  {
+   "name": "pgbench scripting language",
+   "action": "create",
+   "target": "pgbench",
+   "summary": "Extensions to the pgbench script language: expressions, operators, conditionals and capturing query results into variables."
+  },
+  {
+   "name": "Protocol support for poolers and proxies",
+   "action": "create",
+   "target": "Wire protocol",
+   "summary": "Protocol changes that help connection poolers, proxies and routers: hostname routing, redirection, middleware messages, prepared statements under transaction pooling, connection tracing."
+  },
+  {
+   "name": "Client certificate identity mapping",
+   "action": "create",
+   "target": "Authentication",
+   "summary": "Authenticating with TLS client certificates and mapping certificate identities (DN, URI SAN, pg_ident maps) to database roles."
+  },
+  {
+   "name": "Role password and login policies",
+   "action": "create",
+   "target": "Authentication",
+   "summary": "Password aging, change tracking, account lockout and profile-style login policies for roles."
+  },
+  {
+   "name": "LDAP authentication",
+   "action": "create",
+   "target": "Authentication",
+   "summary": "LDAP authentication in pg_hba.conf: search filters, timeouts, bind password handling, ldapi, DNS SRV discovery, LDAPS and user name mapping."
+  },
+  {
+   "name": "TLS certificate validation and selection",
+   "action": "create",
+   "target": "SSL/TLS",
+   "summary": "Certificate handling in TLS: IP SAN verification, trust anchors, CRLs, OCSP stapling, and choosing among multiple client or server certificates."
+  },
+  {
+   "name": "Log destinations and rotation",
+   "action": "create",
+   "target": "Logging and error reporting",
+   "summary": "Log file routing, destinations, encoding and rotation for the server log."
+  },
+  {
+   "name": "Lock monitoring views",
+   "action": "create",
+   "target": "Monitoring and statistics views",
+   "summary": "SQL views and functions that expose heavyweight lock details: held exclusive locks, lock scope in pg_locks, readable lock descriptions and blockers."
+  },
+  {
+   "name": "pageinspect",
+   "action": "create",
+   "target": "Contrib modules",
+   "summary": "Extensions to pageinspect for examining B-tree, GIN, GiST and heap pages."
+  },
+  {
+   "name": "Bare column labels",
+   "action": "parent",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "Extensible parsing",
+   "action": "parent",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "Longer SQL identifiers",
+   "action": "parent",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "Parameters in utility statements",
+   "action": "parent",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "CAST ... FORMAT",
+   "action": "parent",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "Generic subscripting",
+   "action": "parent",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "JOIN USING alias",
+   "action": "parent",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "SELECT * EXCLUDE",
+   "action": "parent",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "Underscores in numeric literals",
+   "action": "parent",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "OR expansion in joins",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Reducing planner memory usage",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Reuse of index-computed expressions",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Subquery pull-up and decorrelation",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "CTE inlining",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Eager aggregation",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Greedy join search (GOO)",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "GROUP BY reordering",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Incremental sort",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Join removal via foreign keys",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Monotonic expression optimization (SLOPE)",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "NOT IN to anti-join",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "OR-clause to ANY transformation",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Outer-join aware Vars",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Partition-wise aggregation",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Planner support functions",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Presorted aggregates",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Self-join elimination",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "UniqueKey",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Window function run conditions",
+   "action": "parent",
+   "target": "Planner"
+  },
+  {
+   "name": "Auto-analyze on partitioned tables",
+   "action": "parent",
+   "target": "Statistics and estimates"
+  },
+  {
+   "name": "Extended statistics",
+   "action": "parent",
+   "target": "Statistics and estimates"
+  },
+  {
+   "name": "Extended statistics for joins",
+   "action": "parent",
+   "target": "Statistics and estimates"
+  },
+  {
+   "name": "Statistics import and export",
+   "action": "parent",
+   "target": "Statistics and estimates"
+  },
+  {
+   "name": "Caching stable subexpressions",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Executor redesign",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Per-query working memory",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Range Merge Join",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Tuple deformation performance",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "ANY_VALUE aggregate",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Asynchronous Append",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Disk-based hash aggregation",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Executor batching",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "ExprState hashing",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Hash join batch explosion",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Hash join Bloom filters",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Index Aggregate",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Memoize",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Temporary file compression",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "TID range scans",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Tuple radix sort",
+   "action": "parent",
+   "target": "Executor"
+  },
+  {
+   "name": "Parallel hash join",
+   "action": "parent",
+   "target": "Parallel query"
+  },
+  {
+   "name": "Parallel initplans and subqueries",
+   "action": "parent",
+   "target": "Parallel query"
+  },
+  {
+   "name": "Parallel INSERT",
+   "action": "parent",
+   "target": "Parallel query"
+  },
+  {
+   "name": "DETACH PARTITION CONCURRENTLY",
+   "action": "parent",
+   "target": "Partitioning"
+  },
+  {
+   "name": "Global indexes",
+   "action": "parent",
+   "target": "Partitioning"
+  },
+  {
+   "name": "Initial pruning in cached plans",
+   "action": "parent",
+   "target": "Partitioning"
+  },
+  {
+   "name": "MERGE/SPLIT PARTITION",
+   "action": "parent",
+   "target": "Partitioning"
+  },
+  {
+   "name": "Partition pruning",
+   "action": "parent",
+   "target": "Partitioning"
+  },
+  {
+   "name": "Partition-wise join",
+   "action": "parent",
+   "target": "Partitioning"
+  },
+  {
+   "name": "Planning with many partitions",
+   "action": "parent",
+   "target": "Partitioning"
+  },
+  {
+   "name": "ASOF join",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "Data change delta tables",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "DISTINCT in window aggregates",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "Temporal query processing",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "Trailing commas in SQL",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "CAST ... DEFAULT ON ERROR",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "FETCH FIRST WITH TIES",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "GROUP BY ALL",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "GROUPING SETS",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "IGNORE NULLS for window functions",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "Key joins",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "ON EMPTY for aggregates",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "ORDER BY ALL",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "PIVOT",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "QUALIFY",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "Row pattern recognition",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "SEARCH and CYCLE clauses",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "SQL/PGQ",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "Window frame clauses",
+   "action": "parent",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "ORDER BY and LIMIT for DELETE and UPDATE",
+   "action": "parent",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "FOR PORTION OF",
+   "action": "parent",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "INSERT ... BY NAME",
+   "action": "parent",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "INSERT ... ON CONFLICT",
+   "action": "parent",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "INSERT ... SET",
+   "action": "parent",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "MERGE",
+   "action": "parent",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "ON CONFLICT DO SELECT",
+   "action": "parent",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "RETURNING OLD/NEW",
+   "action": "parent",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "Automatically updatable views",
+   "action": "parent",
+   "target": "Views and rules"
+  },
+  {
+   "name": "Lockable views",
+   "action": "parent",
+   "target": "Views and rules"
+  },
+  {
+   "name": "Incremental View Maintenance",
+   "action": "parent",
+   "target": "Views and rules"
+  },
+  {
+   "name": "Materialized views",
+   "action": "parent",
+   "target": "Views and rules"
+  },
+  {
+   "name": "Security invoker views",
+   "action": "parent",
+   "target": "Views and rules"
+  },
+  {
+   "name": "Foreign key referenced index selection",
+   "action": "parent",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Foreign key SET action column lists",
+   "action": "parent",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "SQL assertions",
+   "action": "parent",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Foreign key arrays",
+   "action": "parent",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Foreign key fast path",
+   "action": "parent",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "NOT ENFORCED constraints",
+   "action": "parent",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Not-null constraints",
+   "action": "parent",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Temporal constraints (WITHOUT OVERLAPS)",
+   "action": "parent",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Transition tables",
+   "action": "parent",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "UNIQUE NULLS NOT DISTINCT",
+   "action": "parent",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "CREATE SCHEMA subcommands",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Hidden columns",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Logical column ordering",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "CREATE DATABASE file cloning",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "CREATE MODULE",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "CREATE OR REPLACE TRIGGER",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "CREATE TABLE LIKE",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "DROP DATABASE FORCE",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Event triggers",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Fast default",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Generated columns",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Global temporary tables",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Identity columns",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "In-place persistence change",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "REPACK",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Row identity columns",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Sequence access methods",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Session variables",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Soft DROP TABLE",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Unlogged sequences",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Virtual generated columns",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "WAL-logged CREATE DATABASE",
+   "action": "parent",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "SQL function result type coercion",
+   "action": "parent",
+   "target": "Functions and procedures"
+  },
+  {
+   "name": "Dynamic result sets",
+   "action": "parent",
+   "target": "Functions and procedures"
+  },
+  {
+   "name": "SQL function plan caching",
+   "action": "parent",
+   "target": "Functions and procedures"
+  },
+  {
+   "name": "SQL-standard function bodies",
+   "action": "parent",
+   "target": "Functions and procedures"
+  },
+  {
+   "name": "Stored procedures",
+   "action": "parent",
+   "target": "Functions and procedures"
+  },
+  {
+   "name": "Anonymous code blocks",
+   "action": "parent",
+   "target": "PL/pgSQL"
+  },
+  {
+   "name": "PL/pgSQL composite and record variables",
+   "action": "parent",
+   "target": "PL/pgSQL"
+  },
+  {
+   "name": "PL/pgSQL extra checks",
+   "action": "parent",
+   "target": "PL/pgSQL"
+  },
+  {
+   "name": "FOREACH IN JSON ARRAY",
+   "action": "parent",
+   "target": "PL/pgSQL"
+  },
+  {
+   "name": "PL/Python migration to Python 3",
+   "action": "parent",
+   "target": "Other procedural languages"
+  },
+  {
+   "name": "Jsonb transforms for PL/Perl and PL/Python",
+   "action": "parent",
+   "target": "Other procedural languages"
+  },
+  {
+   "name": "PL/Python Limited API",
+   "action": "parent",
+   "target": "Other procedural languages"
+  },
+  {
+   "name": "Exact numeric EXTRACT",
+   "action": "parent",
+   "target": "Date and time"
+  },
+  {
+   "name": "Non-Gregorian calendar support",
+   "action": "parent",
+   "target": "Date and time"
+  },
+  {
+   "name": "Infinite interval",
+   "action": "parent",
+   "target": "Date and time"
+  },
+  {
+   "name": "Decimal floating-point types",
+   "action": "parent",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "Non-decimal integer literals",
+   "action": "parent",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "Numeric multiplication and division speedups",
+   "action": "parent",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "Ryu float output",
+   "action": "parent",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "Regexp compatibility functions",
+   "action": "parent",
+   "target": "Text, strings and regex"
+  },
+  {
+   "name": "Collation-aware catalog names",
+   "action": "parent",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Built-in collation provider",
+   "action": "parent",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Collation version tracking",
+   "action": "parent",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "GB18030-2022 support",
+   "action": "parent",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "ICU collations",
+   "action": "parent",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Locale provider refactoring",
+   "action": "parent",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Nondeterministic collations",
+   "action": "parent",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Unicode case mapping and CASEFOLD",
+   "action": "parent",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Unicode normalization",
+   "action": "parent",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Incremental JSON parser",
+   "action": "parent",
+   "target": "JSON"
+  },
+  {
+   "name": "JSONB",
+   "action": "parent",
+   "target": "JSON"
+  },
+  {
+   "name": "jsonpath",
+   "action": "parent",
+   "target": "JSON"
+  },
+  {
+   "name": "jsonpath string methods",
+   "action": "parent",
+   "target": "JSON"
+  },
+  {
+   "name": "JSON simplified accessor",
+   "action": "parent",
+   "target": "JSON"
+  },
+  {
+   "name": "SQL/JSON",
+   "action": "parent",
+   "target": "JSON"
+  },
+  {
+   "name": "ALTER TYPE for enum values",
+   "action": "parent",
+   "target": "Arrays, ranges and composite types"
+  },
+  {
+   "name": "Arrays of domains",
+   "action": "parent",
+   "target": "Arrays, ranges and composite types"
+  },
+  {
+   "name": "anycompatible polymorphic types",
+   "action": "parent",
+   "target": "Arrays, ranges and composite types"
+  },
+  {
+   "name": "Multirange types",
+   "action": "parent",
+   "target": "Arrays, ranges and composite types"
+  },
+  {
+   "name": "Range types",
+   "action": "parent",
+   "target": "Arrays, ranges and composite types"
+  },
+  {
+   "name": "Large XML document parsing",
+   "action": "parent",
+   "target": "XML"
+  },
+  {
+   "name": "SQL/XML functions",
+   "action": "parent",
+   "target": "XML"
+  },
+  {
+   "name": "SQL directory listing and file metadata",
+   "action": "parent",
+   "target": "Other data types and functions"
+  },
+  {
+   "name": "8-byte Datum",
+   "action": "parent",
+   "target": "Other data types and functions"
+  },
+  {
+   "name": "pg_get_*_ddl functions",
+   "action": "parent",
+   "target": "Other data types and functions"
+  },
+  {
+   "name": "UUIDv7",
+   "action": "parent",
+   "target": "Other data types and functions"
+  },
+  {
+   "name": "Freezing rows during bulk loads",
+   "action": "parent",
+   "target": "Heap and table access methods"
+  },
+  {
+   "name": "Heap free space management",
+   "action": "parent",
+   "target": "Heap and table access methods"
+  },
+  {
+   "name": "In-place heap compaction",
+   "action": "parent",
+   "target": "Heap and table access methods"
+  },
+  {
+   "name": "Zedstore",
+   "action": "parent",
+   "target": "Heap and table access methods"
+  },
+  {
+   "name": "Access to other sessions' temp tables",
+   "action": "parent",
+   "target": "Heap and table access methods"
+  },
+  {
+   "name": "Selective index updates (Tepid)",
+   "action": "parent",
+   "target": "Heap and table access methods"
+  },
+  {
+   "name": "Table access methods",
+   "action": "parent",
+   "target": "Heap and table access methods"
+  },
+  {
+   "name": "UNDO logs",
+   "action": "parent",
+   "target": "Heap and table access methods"
+  },
+  {
+   "name": "WARM",
+   "action": "parent",
+   "target": "Heap and table access methods"
+  },
+  {
+   "name": "TOAST support for system catalogs",
+   "action": "parent",
+   "target": "TOAST"
+  },
+  {
+   "name": "TOAST tuple threshold and target",
+   "action": "parent",
+   "target": "TOAST"
+  },
+  {
+   "name": "8-byte TOAST values",
+   "action": "parent",
+   "target": "TOAST"
+  },
+  {
+   "name": "Compression dictionaries",
+   "action": "parent",
+   "target": "TOAST"
+  },
+  {
+   "name": "Detoast iterators",
+   "action": "parent",
+   "target": "TOAST"
+  },
+  {
+   "name": "Pluggable TOAST",
+   "action": "parent",
+   "target": "TOAST"
+  },
+  {
+   "name": "Shared detoast datum",
+   "action": "parent",
+   "target": "TOAST"
+  },
+  {
+   "name": "TOAST compression methods",
+   "action": "parent",
+   "target": "TOAST"
+  },
+  {
+   "name": "ZSTD TOAST compression",
+   "action": "parent",
+   "target": "TOAST"
+  },
+  {
+   "name": "Bottom-up index deletion",
+   "action": "parent",
+   "target": "B-tree indexes"
+  },
+  {
+   "name": "B-tree deduplication",
+   "action": "parent",
+   "target": "B-tree indexes"
+  },
+  {
+   "name": "B-tree page merge",
+   "action": "parent",
+   "target": "B-tree indexes"
+  },
+  {
+   "name": "B-tree suffix truncation",
+   "action": "parent",
+   "target": "B-tree indexes"
+  },
+  {
+   "name": "Index skip-merge scan",
+   "action": "parent",
+   "target": "B-tree indexes"
+  },
+  {
+   "name": "nbtree key-shape specialization",
+   "action": "parent",
+   "target": "B-tree indexes"
+  },
+  {
+   "name": "nbtree prefix compression",
+   "action": "parent",
+   "target": "B-tree indexes"
+  },
+  {
+   "name": "Skip scan",
+   "action": "parent",
+   "target": "B-tree indexes"
+  },
+  {
+   "name": "Cross-type btree_gin comparisons",
+   "action": "parent",
+   "target": "GIN indexes"
+  },
+  {
+   "name": "GiST sorted builds",
+   "action": "parent",
+   "target": "GiST and SP-GiST indexes"
+  },
+  {
+   "name": "GiST VACUUM page deletion",
+   "action": "parent",
+   "target": "GiST and SP-GiST indexes"
+  },
+  {
+   "name": "SP-GiST",
+   "action": "parent",
+   "target": "GiST and SP-GiST indexes"
+  },
+  {
+   "name": "Unique and multicolumn hash indexes",
+   "action": "parent",
+   "target": "Hash indexes"
+  },
+  {
+   "name": "Crash-safe hash indexes",
+   "action": "parent",
+   "target": "Hash indexes"
+  },
+  {
+   "name": "Non-B-tree indexes for primary key and unique constraints",
+   "action": "parent",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Operator class DDL",
+   "action": "parent",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Statistics targets for index expressions",
+   "action": "parent",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Covering indexes",
+   "action": "parent",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "CREATE INDEX CONCURRENTLY",
+   "action": "parent",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Index AM API cleanup",
+   "action": "parent",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Invisible indexes",
+   "action": "parent",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Operator class parameters",
+   "action": "parent",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Parallel B-tree index builds",
+   "action": "parent",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Parallel index builds for GIN, BRIN and GiST",
+   "action": "parent",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "REINDEX CONCURRENTLY",
+   "action": "parent",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "REINDEX TABLESPACE",
+   "action": "parent",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Configurable relation segment size",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Extensible storage manager support",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "I/O prefetch tuning",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Shared buffer manager scalability",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Shared-buffer replacement",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "SLRU migration to shared buffers",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Table and index page compression",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Variable block size",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Asynchronous I/O",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Checkpointer write combining",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Data checksums",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Data checksums online enable",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Direct I/O",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Index prefetching",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Online shared_buffers resizing",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Read streams",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Relation extension scalability",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Transparent data encryption",
+   "action": "parent",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Decoupled table and index VACUUM",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "Resumable VACUUM",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "Schema aliases and versioning",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "VACUUM wraparound recovery",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "VACUUM xmin horizon monitoring",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "Autovacuum prioritization",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "Eager vacuum scanning",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "Eliminate xl_heap_visible",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "Insert-triggered autovacuum",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "Parallel autovacuum",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "Parallel heap vacuum",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "Parallel VACUUM",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "TID store",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "VACUUM BUFFER_USAGE_LIMIT",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "VACUUM truncation controls",
+   "action": "parent",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "Incremental checkpoints",
+   "action": "parent",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "Persistent memory for WAL",
+   "action": "parent",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "WAL segment preallocation",
+   "action": "parent",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "WAL size reductions",
+   "action": "parent",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "WAL throttling",
+   "action": "parent",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "ALTER SYSTEM READ ONLY",
+   "action": "parent",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "Configurable WAL segment size",
+   "action": "parent",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "Custom WAL resource managers",
+   "action": "parent",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "Doublewrite buffer",
+   "action": "parent",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "WAL compression",
+   "action": "parent",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "WAL insertion scalability",
+   "action": "parent",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "wal_level none",
+   "action": "parent",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "Point-in-time recovery controls",
+   "action": "parent",
+   "target": "Recovery and PITR"
+  },
+  {
+   "name": "Recovery startup synchronization",
+   "action": "parent",
+   "target": "Recovery and PITR"
+  },
+  {
+   "name": "backup_label replacement",
+   "action": "parent",
+   "target": "Recovery and PITR"
+  },
+  {
+   "name": "fsync failure handling",
+   "action": "parent",
+   "target": "Recovery and PITR"
+  },
+  {
+   "name": "Pipelined recovery",
+   "action": "parent",
+   "target": "Recovery and PITR"
+  },
+  {
+   "name": "Recovery prefetching",
+   "action": "parent",
+   "target": "Recovery and PITR"
+  },
+  {
+   "name": "Temporary tables in two-phase commit",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "64-bit MultiXact offsets",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "64-bit XIDs",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Atomic commit for foreign transactions",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Autonomous transactions",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Chained transactions",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Commit sequence numbers",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Configurable SLRU buffers",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Serializable Snapshot Isolation",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Snapshot scalability",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Snapshot too old",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Statement-level rollback",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Time travel queries",
+   "action": "parent",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Fast-path relation locking scalability",
+   "action": "parent",
+   "target": "Locking"
+  },
+  {
+   "name": "LWLock contention diagnostics",
+   "action": "parent",
+   "target": "Locking"
+  },
+  {
+   "name": "LWLock scalability on many-core systems",
+   "action": "parent",
+   "target": "Locking"
+  },
+  {
+   "name": "Huge pages",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "On-demand backend backtraces",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Startup and checkpoint cleanup",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Waiting for backend termination",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Background workers",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Built-in connection pooler",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "client_connection_check_interval",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "DSM registry",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Dynamic shared memory",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Interrupts instead of signals",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Job scheduler",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "LISTEN/NOTIFY scalability",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "LISTEN on channel patterns",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Multithreaded server",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "NUMA awareness",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Shared memory allocation API",
+   "action": "parent",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Backend heap memory reclamation",
+   "action": "parent",
+   "target": "Memory management"
+  },
+  {
+   "name": "Plan cache memory limits",
+   "action": "parent",
+   "target": "Memory management"
+  },
+  {
+   "name": "Backend memory limit",
+   "action": "parent",
+   "target": "Memory management"
+  },
+  {
+   "name": "Lists as arrays",
+   "action": "parent",
+   "target": "Memory management"
+  },
+  {
+   "name": "Memory chunk header reduction",
+   "action": "parent",
+   "target": "Memory management"
+  },
+  {
+   "name": "Memory context statistics of other backends",
+   "action": "parent",
+   "target": "Memory management"
+  },
+  {
+   "name": "Catalog object modification timestamps",
+   "action": "parent",
+   "target": "Catalogs and caches"
+  },
+  {
+   "name": "Shared catalog and relation caches",
+   "action": "parent",
+   "target": "Catalogs and caches"
+  },
+  {
+   "name": "System catalog key metadata",
+   "action": "parent",
+   "target": "Catalogs and caches"
+  },
+  {
+   "name": "56-bit RelFileNumbers",
+   "action": "parent",
+   "target": "Catalogs and caches"
+  },
+  {
+   "name": "Bootstrap catalog data conversion",
+   "action": "parent",
+   "target": "Catalogs and caches"
+  },
+  {
+   "name": "Orphaned object dependencies",
+   "action": "parent",
+   "target": "Catalogs and caches"
+  },
+  {
+   "name": "Relcache memory reduction",
+   "action": "parent",
+   "target": "Catalogs and caches"
+  },
+  {
+   "name": "WITH OIDS removal",
+   "action": "parent",
+   "target": "Catalogs and caches"
+  },
+  {
+   "name": "Automatic standby provisioning",
+   "action": "parent",
+   "target": "Physical replication"
+  },
+  {
+   "name": "Primary demotion",
+   "action": "parent",
+   "target": "Physical replication"
+  },
+  {
+   "name": "SQL standby promotion",
+   "action": "parent",
+   "target": "Physical replication"
+  },
+  {
+   "name": "WAL timeline management during failover",
+   "action": "parent",
+   "target": "Physical replication"
+  },
+  {
+   "name": "Built-in high availability",
+   "action": "parent",
+   "target": "Physical replication"
+  },
+  {
+   "name": "Hot standby",
+   "action": "parent",
+   "target": "Physical replication"
+  },
+  {
+   "name": "pg_rewind",
+   "action": "parent",
+   "target": "Physical replication"
+  },
+  {
+   "name": "Streaming replication and WAL archive interactions",
+   "action": "parent",
+   "target": "Physical replication"
+  },
+  {
+   "name": "Synchronous replication",
+   "action": "parent",
+   "target": "Physical replication"
+  },
+  {
+   "name": "WAIT FOR LSN",
+   "action": "parent",
+   "target": "Physical replication"
+  },
+  {
+   "name": "Failover slot synchronization",
+   "action": "parent",
+   "target": "Replication slots"
+  },
+  {
+   "name": "Replication slot invalidation",
+   "action": "parent",
+   "target": "Replication slots"
+  },
+  {
+   "name": "Dynamic logical decoding activation",
+   "action": "parent",
+   "target": "Logical decoding"
+  },
+  {
+   "name": "Logical decoding change filtering",
+   "action": "parent",
+   "target": "Logical decoding"
+  },
+  {
+   "name": "Logical decoding on standby",
+   "action": "parent",
+   "target": "Logical decoding"
+  },
+  {
+   "name": "CREATE SUBSCRIPTION ... SERVER",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "FOR TABLES IN SCHEMA",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Logical replication conflict detection",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Logical replication of DDL",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Logical replication of generated columns",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Logical replication of large objects",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Logical replication of sequences",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Logical replication of two-phase transactions",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Non-superuser subscriptions",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Parallel apply",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "pg_createsubscriber",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Publication column lists",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Publication EXCEPT clause",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Publication row filters",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Streaming in-progress transactions",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Time-delayed logical replication",
+   "action": "parent",
+   "target": "Logical replication"
+  },
+  {
+   "name": "pg_receivewal compression",
+   "action": "parent",
+   "target": "Backup and archiving"
+  },
+  {
+   "name": "WAL archive retention limits",
+   "action": "parent",
+   "target": "Backup and archiving"
+  },
+  {
+   "name": "Archive modules",
+   "action": "parent",
+   "target": "Backup and archiving"
+  },
+  {
+   "name": "Backup manifests",
+   "action": "parent",
+   "target": "Backup and archiving"
+  },
+  {
+   "name": "Exclusive backup mode removal",
+   "action": "parent",
+   "target": "Backup and archiving"
+  },
+  {
+   "name": "Incremental backup",
+   "action": "parent",
+   "target": "Backup and archiving"
+  },
+  {
+   "name": "pg_basebackup",
+   "action": "parent",
+   "target": "Backup and archiving"
+  },
+  {
+   "name": "Server-side backup compression",
+   "action": "parent",
+   "target": "Backup and archiving"
+  },
+  {
+   "name": "pg_upgrade of logical replication",
+   "action": "parent",
+   "target": "pg_upgrade"
+  },
+  {
+   "name": "pg_upgrade performance",
+   "action": "parent",
+   "target": "pg_upgrade"
+  },
+  {
+   "name": "Standby upgrade without re-clone",
+   "action": "parent",
+   "target": "pg_upgrade"
+  },
+  {
+   "name": "psql CSV output format",
+   "action": "parent",
+   "target": "psql"
+  },
+  {
+   "name": "psql extended query protocol commands",
+   "action": "parent",
+   "target": "psql"
+  },
+  {
+   "name": "psql pipelining",
+   "action": "parent",
+   "target": "psql"
+  },
+  {
+   "name": "psql SHOW_ALL_RESULTS",
+   "action": "parent",
+   "target": "psql"
+  },
+  {
+   "name": "Database settings in pg_dump and pg_restore",
+   "action": "parent",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "pg_dumpall non-text formats",
+   "action": "parent",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "pg_dump compression methods",
+   "action": "parent",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "pg_dump --filter",
+   "action": "parent",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "libpq DNS resolution and service discovery",
+   "action": "parent",
+   "target": "libpq"
+  },
+  {
+   "name": "Libpq socket timeouts",
+   "action": "parent",
+   "target": "libpq"
+  },
+  {
+   "name": "libpq multiple hosts",
+   "action": "parent",
+   "target": "libpq"
+  },
+  {
+   "name": "libpq pipeline mode",
+   "action": "parent",
+   "target": "libpq"
+  },
+  {
+   "name": "libpq trace log",
+   "action": "parent",
+   "target": "libpq"
+  },
+  {
+   "name": "Non-blocking query cancellation",
+   "action": "parent",
+   "target": "libpq"
+  },
+  {
+   "name": "require_auth",
+   "action": "parent",
+   "target": "libpq"
+  },
+  {
+   "name": "ECPG DECLARE STATEMENT",
+   "action": "parent",
+   "target": "ECPG"
+  },
+  {
+   "name": "pgbench built-in workloads",
+   "action": "parent",
+   "target": "pgbench"
+  },
+  {
+   "name": "pgbench high connection counts",
+   "action": "parent",
+   "target": "pgbench"
+  },
+  {
+   "name": "pgbench initialization",
+   "action": "parent",
+   "target": "pgbench"
+  },
+  {
+   "name": "pgbench rate limiting",
+   "action": "parent",
+   "target": "pgbench"
+  },
+  {
+   "name": "pgbench startup synchronization and timing",
+   "action": "parent",
+   "target": "pgbench"
+  },
+  {
+   "name": "Zipfian workloads in pgbench",
+   "action": "parent",
+   "target": "pgbench"
+  },
+  {
+   "name": "pgbench retries",
+   "action": "parent",
+   "target": "pgbench"
+  },
+  {
+   "name": "Arbitrary transaction IDs in pg_resetwal",
+   "action": "parent",
+   "target": "Other server tools"
+  },
+  {
+   "name": "Cluster operation history",
+   "action": "parent",
+   "target": "Other server tools"
+  },
+  {
+   "name": "Frontend filesystem synchronization",
+   "action": "parent",
+   "target": "Other server tools"
+  },
+  {
+   "name": "Group read access to PGDATA",
+   "action": "parent",
+   "target": "Other server tools"
+  },
+  {
+   "name": "initdb configuration overrides",
+   "action": "parent",
+   "target": "Other server tools"
+  },
+  {
+   "name": "Parallel reindexdb jobs",
+   "action": "parent",
+   "target": "Other server tools"
+  },
+  {
+   "name": "pg_waldump",
+   "action": "parent",
+   "target": "Other server tools"
+  },
+  {
+   "name": "PostgreSQL CLI metacommand",
+   "action": "parent",
+   "target": "Other server tools",
+   "rename": "Unified PostgreSQL command-line tool",
+   "summary": "A single pg command dispatching PostgreSQL client and maintenance utilities as subcommands."
+  },
+  {
+   "name": "Data checksums by default",
+   "action": "parent",
+   "target": "Other server tools"
+  },
+  {
+   "name": "Configurable parameter status reporting",
+   "action": "parent",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "Protocol-level cursors",
+   "action": "parent",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "Query-specific cancellation",
+   "action": "parent",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "Session-level default result formats",
+   "action": "parent",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "Wire protocol v4",
+   "action": "parent",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "GoAway protocol message",
+   "action": "parent",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "Protocol compression",
+   "action": "parent",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "PROXY protocol",
+   "action": "parent",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "Wire protocol 3.2",
+   "action": "parent",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "Active Directory group mapping",
+   "action": "parent",
+   "target": "Authentication"
+  },
+  {
+   "name": "Continuous session credential validation",
+   "action": "parent",
+   "target": "Authentication"
+  },
+  {
+   "name": "Password rollover",
+   "action": "parent",
+   "target": "Authentication"
+  },
+  {
+   "name": "Pattern matching in pg_hba.conf and pg_ident.conf",
+   "action": "parent",
+   "target": "Authentication"
+  },
+  {
+   "name": "Custom authentication methods",
+   "action": "parent",
+   "target": "Authentication"
+  },
+  {
+   "name": "MD5 password deprecation",
+   "action": "parent",
+   "target": "Authentication"
+  },
+  {
+   "name": "OAuth authentication",
+   "action": "parent",
+   "target": "Authentication"
+  },
+  {
+   "name": "Password expiration warnings",
+   "action": "parent",
+   "target": "Authentication"
+  },
+  {
+   "name": "pg_hba.conf file inclusion",
+   "action": "parent",
+   "target": "Authentication"
+  },
+  {
+   "name": "SCRAM authentication",
+   "action": "parent",
+   "target": "Authentication"
+  },
+  {
+   "name": "Client-side SNI",
+   "action": "parent",
+   "target": "SSL/TLS"
+  },
+  {
+   "name": "OpenSSL FIPS mode support",
+   "action": "parent",
+   "target": "SSL/TLS"
+  },
+  {
+   "name": "TLS cipher and key exchange configuration",
+   "action": "parent",
+   "target": "SSL/TLS"
+  },
+  {
+   "name": "TLS initialization and passphrase hooks",
+   "action": "parent",
+   "target": "SSL/TLS"
+  },
+  {
+   "name": "TLS protocol version bounds",
+   "action": "parent",
+   "target": "SSL/TLS"
+  },
+  {
+   "name": "Alternative TLS libraries",
+   "action": "parent",
+   "target": "SSL/TLS"
+  },
+  {
+   "name": "Direct SSL negotiation",
+   "action": "parent",
+   "target": "SSL/TLS"
+  },
+  {
+   "name": "GSSAPI encryption",
+   "action": "parent",
+   "target": "SSL/TLS"
+  },
+  {
+   "name": "OpenSSL 3 modernization",
+   "action": "parent",
+   "target": "SSL/TLS"
+  },
+  {
+   "name": "Server-side SNI",
+   "action": "parent",
+   "target": "SSL/TLS"
+  },
+  {
+   "name": "sslrootcert=system",
+   "action": "parent",
+   "target": "SSL/TLS"
+  },
+  {
+   "name": "Grantor selection for object privileges",
+   "action": "parent",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Object ownership and privilege introspection",
+   "action": "parent",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Role sandboxing",
+   "action": "parent",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Safe function search paths",
+   "action": "parent",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Secure SQL password changes",
+   "action": "parent",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "CREATEROLE rework",
+   "action": "parent",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "GUC privileges",
+   "action": "parent",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "MAINTAIN privilege",
+   "action": "parent",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Predefined roles",
+   "action": "parent",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Public schema permissions",
+   "action": "parent",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Row-level security",
+   "action": "parent",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Extension GUC prefix ownership",
+   "action": "parent",
+   "target": "Configuration and GUCs"
+  },
+  {
+   "name": "ALTER SYSTEM",
+   "action": "parent",
+   "target": "Configuration and GUCs"
+  },
+  {
+   "name": "Recovery parameters as GUCs",
+   "action": "parent",
+   "target": "Configuration and GUCs"
+  },
+  {
+   "name": "Transaction timeout",
+   "action": "parent",
+   "target": "Configuration and GUCs"
+  },
+  {
+   "name": "Bind parameter logging",
+   "action": "parent",
+   "target": "Logging and error reporting"
+  },
+  {
+   "name": "Per-process log levels",
+   "action": "parent",
+   "target": "Logging and error reporting"
+  },
+  {
+   "name": "Statement log sampling",
+   "action": "parent",
+   "target": "Logging and error reporting"
+  },
+  {
+   "name": "Statement log truncation",
+   "action": "parent",
+   "target": "Logging and error reporting"
+  },
+  {
+   "name": "Backtraces for errors",
+   "action": "parent",
+   "target": "Logging and error reporting"
+  },
+  {
+   "name": "Connection establishment logging",
+   "action": "parent",
+   "target": "Logging and error reporting"
+  },
+  {
+   "name": "Error-safe user functions",
+   "action": "parent",
+   "target": "Logging and error reporting"
+  },
+  {
+   "name": "JSON logging",
+   "action": "parent",
+   "target": "Logging and error reporting"
+  },
+  {
+   "name": "Checkpoint monitoring",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Current statement tracking in pg_stat_activity",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Disk space monitoring",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Full query text in activity monitoring",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Index block access statistics",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "pg_stat_ssl",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Postmaster activity monitoring",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Recovery progress monitoring",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Relation scan timestamps",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Session activity statistics",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Session authentication metadata",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Shared memory allocation monitoring",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "SLRU statistics",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "SQL command statistics",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "TCP connection monitoring",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "TOAST table monitoring",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Alternative query plan reporting",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "auto_explain",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "EXPLAIN for DDL",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "EXPLAIN I/O reporting",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "EXPLAIN planner cost breakdowns",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "EXPLAIN result serialization",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "Join instrumentation in EXPLAIN",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "Per-loop statistics in EXPLAIN",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "COPY FROM DEFAULT",
+   "action": "parent",
+   "target": "COPY"
+  },
+  {
+   "name": "COPY FROM row limits",
+   "action": "parent",
+   "target": "COPY"
+  },
+  {
+   "name": "COPY header support and matching",
+   "action": "parent",
+   "target": "COPY"
+  },
+  {
+   "name": "COPY parameter binding",
+   "action": "parent",
+   "target": "COPY"
+  },
+  {
+   "name": "Custom casts in COPY FROM",
+   "action": "parent",
+   "target": "COPY"
+  },
+  {
+   "name": "Distributed tracing",
+   "action": "parent",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "PGXS extension header installation",
+   "action": "parent",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "Pluggable data models",
+   "action": "parent",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "Server hook discovery",
+   "action": "parent",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "MultiXact member monitoring",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Parallel worker statistics",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Per-backend statistics",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Persistent statistics across crashes",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "pg_stat_io",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "pg_stat_lock",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "pg_stat_log_messages",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "pg_stat_statements",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Plan ID tracking",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Pluggable cumulative statistics",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Progress reporting",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Query jumbling",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Relfilenode statistics",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Shared-memory statistics",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Vacuum statistics",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Wait events",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "WAL usage statistics",
+   "action": "parent",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Executor instrumentation overhead",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "EXPLAIN GENERIC_PLAN",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "EXPLAIN storage reporting",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "Extensible EXPLAIN",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "Logging plan of running query",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "Progressive EXPLAIN",
+   "action": "parent",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "COPY FROM WHERE",
+   "action": "parent",
+   "target": "COPY"
+  },
+  {
+   "name": "COPY JSON format",
+   "action": "parent",
+   "target": "COPY"
+  },
+  {
+   "name": "COPY ON_ERROR",
+   "action": "parent",
+   "target": "COPY"
+  },
+  {
+   "name": "COPY raw format",
+   "action": "parent",
+   "target": "COPY"
+  },
+  {
+   "name": "Extensible COPY formats",
+   "action": "parent",
+   "target": "COPY"
+  },
+  {
+   "name": "Parallel COPY FROM",
+   "action": "parent",
+   "target": "COPY"
+  },
+  {
+   "name": "CREATE EXTENSION",
+   "action": "parent",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "extension_control_path",
+   "action": "parent",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "Extension owned schema",
+   "action": "parent",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "PG_MODULE_MAGIC_EXT",
+   "action": "parent",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "pg_plan_advice",
+   "action": "parent",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "Partial aggregates pushdown",
+   "action": "parent",
+   "target": "Foreign data wrappers"
+  },
+  {
+   "name": "postgres_fdw",
+   "action": "parent",
+   "target": "Foreign data wrappers"
+  },
+  {
+   "name": "SCRAM pass-through authentication",
+   "action": "parent",
+   "target": "Foreign data wrappers"
+  },
+  {
+   "name": "auth_delay",
+   "action": "parent",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "citext pattern indexing",
+   "action": "parent",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "Configurable passwordcheck policies",
+   "action": "parent",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "pg_buffercache buffer manipulation",
+   "action": "parent",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "pg_buffercache monitoring",
+   "action": "parent",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "pg_trgm word similarity",
+   "action": "parent",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "amcheck",
+   "action": "parent",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "amcheck for more index types",
+   "action": "parent",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "pg_prewarm autoprewarm",
+   "action": "parent",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "pg_surgery",
+   "action": "parent",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "pg_walinspect",
+   "action": "parent",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "Native Windows ARM64 support",
+   "action": "parent",
+   "target": "Build system and portability"
+  },
+  {
+   "name": "Unix-domain sockets on Windows",
+   "action": "parent",
+   "target": "Build system and portability"
+  },
+  {
+   "name": "AIX support",
+   "action": "parent",
+   "target": "Build system and portability"
+  },
+  {
+   "name": "C11 baseline",
+   "action": "parent",
+   "target": "Build system and portability"
+  },
+  {
+   "name": "Centralized CPU feature detection",
+   "action": "parent",
+   "target": "Build system and portability"
+  },
+  {
+   "name": "C++ extension compatibility",
+   "action": "parent",
+   "target": "Build system and portability"
+  },
+  {
+   "name": "CRC32C acceleration",
+   "action": "parent",
+   "target": "Build system and portability"
+  },
+  {
+   "name": "Meson build system",
+   "action": "parent",
+   "target": "Build system and portability"
+  },
+  {
+   "name": "Popcount acceleration",
+   "action": "parent",
+   "target": "Build system and portability"
+  },
+  {
+   "name": "SIMD acceleration",
+   "action": "parent",
+   "target": "Build system and portability"
+  },
+  {
+   "name": "ABI compliance checking",
+   "action": "parent",
+   "target": "Testing infrastructure"
+  },
+  {
+   "name": "Coccinelle semantic patches",
+   "action": "parent",
+   "target": "Testing infrastructure"
+  },
+  {
+   "name": "Injection points",
+   "action": "parent",
+   "target": "Testing infrastructure"
+  },
+  {
+   "name": "In-tree CI",
+   "action": "parent",
+   "target": "Testing infrastructure"
+  },
+  {
+   "name": "Python/pytest test framework",
+   "action": "parent",
+   "target": "Testing infrastructure"
+  },
+  {
+   "name": "Documentation XML conversion",
+   "action": "parent",
+   "target": "Documentation"
+  },
+  {
+   "name": "High Precision PostgreSQL Mathematics",
+   "action": "parent",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "pgBackRest Windows support",
+   "action": "parent",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "pg_thrift",
+   "action": "parent",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "PL/Julia",
+   "action": "parent",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "Umbra",
+   "action": "parent",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "Vector search support",
+   "action": "parent",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "Transparent column encryption",
+   "action": "parent",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "Vertical Clustered Index",
+   "action": "parent",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "ltree label syntax",
+   "action": "parent",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "GROUP BY functional dependency inference",
+   "action": "merge_into",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "Logical implication",
+   "action": "merge_into",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "Named operators",
+   "action": "merge_into",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "SQL syntax checking",
+   "action": "merge_into",
+   "target": "Parser and analysis"
+  },
+  {
+   "name": "Adaptive plan sharing for prepared statements",
+   "action": "merge_into",
+   "target": "Plan caching and prepared statements"
+  },
+  {
+   "name": "Autoprepare and query plan caching",
+   "action": "merge_into",
+   "target": "Plan caching and prepared statements"
+  },
+  {
+   "name": "Custom join extension support",
+   "action": "merge_into",
+   "target": "Planner"
+  },
+  {
+   "name": "Extensible planner path pruning",
+   "action": "merge_into",
+   "target": "Planner"
+  },
+  {
+   "name": "FULL JOIN decomposition",
+   "action": "merge_into",
+   "target": "Planner"
+  },
+  {
+   "name": "GEQO usage reporting",
+   "action": "merge_into",
+   "target": "Planner"
+  },
+  {
+   "name": "Grouping expressions in correlated subqueries",
+   "action": "merge_into",
+   "target": "Planner"
+  },
+  {
+   "name": "Join hardness estimation",
+   "action": "merge_into",
+   "target": "Greedy join search (GOO)"
+  },
+  {
+   "name": "Plan cache mode",
+   "action": "merge_into",
+   "target": "Plan caching and prepared statements"
+  },
+  {
+   "name": "Prepared statement invalidation on type changes",
+   "action": "merge_into",
+   "target": "Plan caching and prepared statements"
+  },
+  {
+   "name": "Query selectivity hints",
+   "action": "merge_into",
+   "target": "Planner"
+  },
+  {
+   "name": "Adaptive query optimization",
+   "action": "merge_into",
+   "target": "Statistics and estimates"
+  },
+  {
+   "name": "ANALYZE for expression indexes",
+   "action": "merge_into",
+   "target": "Statistics and estimates"
+  },
+  {
+   "name": "Automatic ANALYZE after failover",
+   "action": "merge_into",
+   "target": "Statistics and estimates"
+  },
+  {
+   "name": "Aggregate transition-state sharing",
+   "action": "merge_into",
+   "target": "Executor"
+  },
+  {
+   "name": "Concurrent statements within a transaction",
+   "action": "merge_into",
+   "target": "Executor"
+  },
+  {
+   "name": "Custom tuplesorts for extensions",
+   "action": "merge_into",
+   "target": "Executor"
+  },
+  {
+   "name": "Lazy holdable cursors",
+   "action": "merge_into",
+   "target": "Executor"
+  },
+  {
+   "name": "Query result caching",
+   "action": "merge_into",
+   "target": "Executor"
+  },
+  {
+   "name": "REFCURSOR row sources",
+   "action": "merge_into",
+   "target": "Executor"
+  },
+  {
+   "name": "Vectorized query execution",
+   "action": "merge_into",
+   "target": "Executor batching"
+  },
+  {
+   "name": "Aggregate ORDER BY policies",
+   "action": "merge_into",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "CORRESPONDING in set operations",
+   "action": "merge_into",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "FROM-first SELECT syntax",
+   "action": "merge_into",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "Lexically scoped query options",
+   "action": "merge_into",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "Ordered DISTINCT ON and UNION DISTINCT ON",
+   "action": "merge_into",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "SELECT-list alias references",
+   "action": "merge_into",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "SQL array mapping",
+   "action": "merge_into",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "TABLESAMPLE on query results",
+   "action": "merge_into",
+   "target": "SQL queries and syntax"
+  },
+  {
+   "name": "Column defaults on UPDATE",
+   "action": "merge_into",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "Cursors over prepared statements",
+   "action": "merge_into",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "Declarative optimistic locking",
+   "action": "merge_into",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "Positioned updates by cursor offset",
+   "action": "merge_into",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "UPDATE DISTINCT",
+   "action": "merge_into",
+   "target": "DML: INSERT, UPDATE, DELETE, MERGE"
+  },
+  {
+   "name": "Query rewrite rules for incoming SQL",
+   "action": "merge_into",
+   "target": "Views and rules"
+  },
+  {
+   "name": "Always-deferred constraints",
+   "action": "merge_into",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Commit triggers",
+   "action": "merge_into",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Constraints in table inheritance",
+   "action": "merge_into",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Deferrable CHECK constraints",
+   "action": "merge_into",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Deferred validation of index uniqueness",
+   "action": "merge_into",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Exclusion constraints from existing indexes",
+   "action": "merge_into",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Foreign key action overrides",
+   "action": "merge_into",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Foreign key locking modes",
+   "action": "merge_into",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Trigger execution roles",
+   "action": "merge_into",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Trigger firing order",
+   "action": "merge_into",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Trigger isolation and conflict detection",
+   "action": "merge_into",
+   "target": "Constraints and triggers"
+  },
+  {
+   "name": "Aggregation in recursive CTEs",
+   "action": "merge_into",
+   "target": "Recursive CTE extensions"
+  },
+  {
+   "name": "Iterative CTEs",
+   "action": "merge_into",
+   "target": "Recursive CTE extensions"
+  },
+  {
+   "name": "Multiple recursive CTE references",
+   "action": "merge_into",
+   "target": "Recursive CTE extensions"
+  },
+  {
+   "name": "Foreign keys to partial unique indexes",
+   "action": "merge_into",
+   "target": "Foreign key referenced index selection"
+  },
+  {
+   "name": "Column type changes with dependent views",
+   "action": "merge_into",
+   "target": "ALTER COLUMN TYPE improvements"
+  },
+  {
+   "name": "Column type changes with trigger dependencies",
+   "action": "merge_into",
+   "target": "ALTER COLUMN TYPE improvements"
+  },
+  {
+   "name": "Safe column type changes",
+   "action": "merge_into",
+   "target": "ALTER COLUMN TYPE improvements"
+  },
+  {
+   "name": "Serial conversion for existing columns",
+   "action": "merge_into",
+   "target": "ALTER COLUMN TYPE improvements"
+  },
+  {
+   "name": "ALTER OPERATOR optimization attributes",
+   "action": "merge_into",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "CREATE OR REPLACE OPERATOR",
+   "action": "merge_into",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "CREATE OR REPLACE AGGREGATE",
+   "action": "merge_into",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Altering foreign key referential actions",
+   "action": "merge_into",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "ALTER TYPE for base-type properties",
+   "action": "merge_into",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Batch sequence allocation",
+   "action": "merge_into",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Clustering during ALTER TABLE rewrites",
+   "action": "merge_into",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Column references in DEFAULT expressions",
+   "action": "merge_into",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Constraint index replacement",
+   "action": "merge_into",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Relative tablespace paths",
+   "action": "merge_into",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Temporary tablespaces",
+   "action": "merge_into",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "SQL-standard NEXT VALUE FOR",
+   "action": "merge_into",
+   "target": "DDL and ALTER TABLE"
+  },
+  {
+   "name": "Schema cloning",
+   "action": "merge_into",
+   "target": "CREATE SCHEMA subcommands"
+  },
+  {
+   "name": "Extensible polymorphic function signatures",
+   "action": "merge_into",
+   "target": "Functions and procedures"
+  },
+  {
+   "name": "Heterogeneous variadic arguments in SQL and PL/pgSQL",
+   "action": "merge_into",
+   "target": "Functions and procedures"
+  },
+  {
+   "name": "Polymorphic table functions",
+   "action": "merge_into",
+   "target": "Functions and procedures"
+  },
+  {
+   "name": "Automatic function volatility inference",
+   "action": "merge_into",
+   "target": "Functions and procedures"
+  },
+  {
+   "name": "Deferred validation of C functions",
+   "action": "merge_into",
+   "target": "Functions and procedures"
+  },
+  {
+   "name": "Schema-private routines",
+   "action": "merge_into",
+   "target": "Functions and procedures"
+  },
+  {
+   "name": "Custom window functions in procedural languages",
+   "action": "merge_into",
+   "target": "PL/pgSQL"
+  },
+  {
+   "name": "Ephemeral named relations in PL/pgSQL",
+   "action": "merge_into",
+   "target": "PL/pgSQL"
+  },
+  {
+   "name": "PL/pgSQL local cursors",
+   "action": "merge_into",
+   "target": "PL/pgSQL"
+  },
+  {
+   "name": "PL/pgSQL pragmas",
+   "action": "merge_into",
+   "target": "PL/pgSQL"
+  },
+  {
+   "name": "PL/pgSQL composite assignment targets",
+   "action": "merge_into",
+   "target": "PL/pgSQL composite and record variables"
+  },
+  {
+   "name": "Boolean transform for PL/Perl",
+   "action": "merge_into",
+   "target": "Jsonb transforms for PL/Perl and PL/Python"
+  },
+  {
+   "name": "Bytea transform for PL/Perl",
+   "action": "merge_into",
+   "target": "Jsonb transforms for PL/Perl and PL/Python"
+  },
+  {
+   "name": "PL/Python query cancellation",
+   "action": "merge_into",
+   "target": "Other procedural languages"
+  },
+  {
+   "name": "AT LOCAL",
+   "action": "merge_into",
+   "target": "Date and time"
+  },
+  {
+   "name": "DATETIMEOFFSET",
+   "action": "merge_into",
+   "target": "Date and time"
+  },
+  {
+   "name": "Explicit time zones in timestamp functions",
+   "action": "merge_into",
+   "target": "date_trunc and date_bin enhancements"
+  },
+  {
+   "name": "Time zone-aware timestamp bucketing",
+   "action": "merge_into",
+   "target": "date_trunc and date_bin enhancements"
+  },
+  {
+   "name": "Timestamp binning",
+   "action": "merge_into",
+   "target": "date_trunc and date_bin enhancements"
+  },
+  {
+   "name": "Localized date and time formatting",
+   "action": "merge_into",
+   "target": "Date and time"
+  },
+  {
+   "name": "Nanosecond precision for temporal types",
+   "action": "merge_into",
+   "target": "Date and time"
+  },
+  {
+   "name": "128-bit integer type",
+   "action": "merge_into",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "Half-precision floating-point support",
+   "action": "merge_into",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "Rational number type",
+   "action": "merge_into",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "Unsigned integer types",
+   "action": "merge_into",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "Base-100000000 numeric representation",
+   "action": "merge_into",
+   "target": "Numeric multiplication and division speedups"
+  },
+  {
+   "name": "Numeric unpacking and aggregation performance",
+   "action": "merge_into",
+   "target": "Numeric multiplication and division speedups"
+  },
+  {
+   "name": "Extended NUMERIC scale",
+   "action": "merge_into",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "Money type currency conversion",
+   "action": "merge_into",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "NUMERIC infinities",
+   "action": "merge_into",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "PRODUCT aggregate",
+   "action": "merge_into",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "SQL hyperbolic and base-10 logarithm functions",
+   "action": "merge_into",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "SQL random functions",
+   "action": "merge_into",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "SQL special mathematical functions",
+   "action": "merge_into",
+   "target": "Numeric types and math"
+  },
+  {
+   "name": "Bytea conversion and manipulation",
+   "action": "merge_into",
+   "target": "Text, strings and regex"
+  },
+  {
+   "name": "Regular expression engine optimizations",
+   "action": "merge_into",
+   "target": "Regular expression engine enhancements"
+  },
+  {
+   "name": "Regular expression lookbehind",
+   "action": "merge_into",
+   "target": "Regular expression engine enhancements"
+  },
+  {
+   "name": "Regular expression named capture groups",
+   "action": "merge_into",
+   "target": "Regular expression engine enhancements"
+  },
+  {
+   "name": "Cluster encoding",
+   "action": "merge_into",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Legacy EUC encoding validation",
+   "action": "merge_into",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Multiple character encodings per database",
+   "action": "merge_into",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Reverse collations",
+   "action": "merge_into",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Session-configurable collations",
+   "action": "merge_into",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Unicode escapes across server encodings",
+   "action": "merge_into",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "Windows system collation import",
+   "action": "merge_into",
+   "target": "Collations, encodings and locales"
+  },
+  {
+   "name": "JSON output for PostgreSQL node trees",
+   "action": "merge_into",
+   "target": "JSON"
+  },
+  {
+   "name": "SLIM data type",
+   "action": "merge_into",
+   "target": "JSON"
+  },
+  {
+   "name": "Array ANY/ALL operand commutation",
+   "action": "merge_into",
+   "target": "Arrays, ranges and composite types"
+  },
+  {
+   "name": "Array shuffling and sampling",
+   "action": "merge_into",
+   "target": "Arrays, ranges and composite types"
+  },
+  {
+   "name": "Array sorting",
+   "action": "merge_into",
+   "target": "Arrays, ranges and composite types"
+  },
+  {
+   "name": "Composite type inheritance",
+   "action": "merge_into",
+   "target": "Arrays, ranges and composite types"
+  },
+  {
+   "name": "Custom casts from domains",
+   "action": "merge_into",
+   "target": "Arrays, ranges and composite types"
+  },
+  {
+   "name": "Domains over composite types",
+   "action": "merge_into",
+   "target": "Arrays, ranges and composite types"
+  },
+  {
+   "name": "Enum value removal",
+   "action": "merge_into",
+   "target": "ALTER TYPE for enum values"
+  },
+  {
+   "name": "Record field introspection",
+   "action": "merge_into",
+   "target": "Arrays, ranges and composite types"
+  },
+  {
+   "name": "XPath support",
+   "action": "merge_into",
+   "target": "XML"
+  },
+  {
+   "name": "Built-in SHA-2 functions",
+   "action": "merge_into",
+   "target": "Other data types and functions"
+  },
+  {
+   "name": "Hashset data types",
+   "action": "merge_into",
+   "target": "Other data types and functions"
+  },
+  {
+   "name": "IPv6 zone identifiers in inet",
+   "action": "merge_into",
+   "target": "Other data types and functions"
+  },
+  {
+   "name": "Sequential UUID generation",
+   "action": "merge_into",
+   "target": "UUIDv7"
+  },
+  {
+   "name": "SQL CSV processing functions",
+   "action": "merge_into",
+   "target": "Other data types and functions"
+  },
+  {
+   "name": "Streaming CLOB support",
+   "action": "merge_into",
+   "target": "Other data types and functions"
+  },
+  {
+   "name": "System version reporting",
+   "action": "merge_into",
+   "target": "Other data types and functions"
+  },
+  {
+   "name": "Tablespace object reporting",
+   "action": "merge_into",
+   "target": "Other data types and functions"
+  },
+  {
+   "name": "UUID casts and text encoding",
+   "action": "merge_into",
+   "target": "Other data types and functions"
+  },
+  {
+   "name": "Disk quotas",
+   "action": "merge_into",
+   "target": "Heap and table access methods"
+  },
+  {
+   "name": "Index-guided heap clustering",
+   "action": "merge_into",
+   "target": "Heap and table access methods"
+  },
+  {
+   "name": "Larger index tuples",
+   "action": "merge_into",
+   "target": "Heap and table access methods"
+  },
+  {
+   "name": "Configurable PGLZ compression strategy",
+   "action": "merge_into",
+   "target": "TOAST compression methods"
+  },
+  {
+   "name": "Direct TOAST",
+   "action": "merge_into",
+   "target": "TOAST"
+  },
+  {
+   "name": "Generic Datum Encoding and Compression Contexts",
+   "action": "merge_into",
+   "target": "Pluggable TOAST"
+  },
+  {
+   "name": "Seekable compressed TOAST",
+   "action": "merge_into",
+   "target": "TOAST compression methods"
+  },
+  {
+   "name": "Adjacent B-tree indexes",
+   "action": "merge_into",
+   "target": "B-tree indexes"
+  },
+  {
+   "name": "KNN for B-tree",
+   "action": "merge_into",
+   "target": "B-tree indexes"
+  },
+  {
+   "name": "Cross-type GiST operators",
+   "action": "merge_into",
+   "target": "GiST and SP-GiST indexes"
+  },
+  {
+   "name": "Multi-entry indexing for GiST and SP-GiST",
+   "action": "merge_into",
+   "target": "GiST and SP-GiST indexes"
+  },
+  {
+   "name": "Adaptive indexes",
+   "action": "merge_into",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Bitmap indexes",
+   "action": "merge_into",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Cost-based maintenance throttling",
+   "action": "merge_into",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Database-wide REINDEX",
+   "action": "merge_into",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Grain indexes",
+   "action": "merge_into",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Index maintenance instrumentation",
+   "action": "merge_into",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Invalid index cleanup",
+   "action": "merge_into",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Shared operator classes across index access methods",
+   "action": "merge_into",
+   "target": "Index infrastructure"
+  },
+  {
+   "name": "Configurable disk-full handling",
+   "action": "merge_into",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Secure data erasure",
+   "action": "merge_into",
+   "target": "Buffer manager and I/O"
+  },
+  {
+   "name": "Automatic table maintenance after recovery",
+   "action": "merge_into",
+   "target": "Autovacuum configuration"
+  },
+  {
+   "name": "Autovacuum dead-tuple threshold cap",
+   "action": "merge_into",
+   "target": "Autovacuum configuration"
+  },
+  {
+   "name": "Autovacuum worker limits",
+   "action": "merge_into",
+   "target": "Autovacuum configuration"
+  },
+  {
+   "name": "Background VACUUM",
+   "action": "merge_into",
+   "target": "VACUUM and autovacuum"
+  },
+  {
+   "name": "Conditional VACUUM and ANALYZE",
+   "action": "merge_into",
+   "target": "VACUUM and ANALYZE command options"
+  },
+  {
+   "name": "Interruptible VACUUM and ANALYZE",
+   "action": "merge_into",
+   "target": "VACUUM and ANALYZE command options"
+  },
+  {
+   "name": "Multi-table VACUUM and ANALYZE",
+   "action": "merge_into",
+   "target": "VACUUM and ANALYZE command options"
+  },
+  {
+   "name": "Per-tablespace autovacuum settings",
+   "action": "merge_into",
+   "target": "Autovacuum configuration"
+  },
+  {
+   "name": "SKIP_LOCKED for VACUUM and ANALYZE",
+   "action": "merge_into",
+   "target": "VACUUM and ANALYZE command options"
+  },
+  {
+   "name": "VACUUM database freeze horizon updates",
+   "action": "merge_into",
+   "target": "VACUUM wraparound recovery"
+  },
+  {
+   "name": "VACUUM freeze blocker mitigation",
+   "action": "merge_into",
+   "target": "VACUUM wraparound recovery"
+  },
+  {
+   "name": "VACUUM main and TOAST processing",
+   "action": "merge_into",
+   "target": "VACUUM and ANALYZE command options"
+  },
+  {
+   "name": "CHECKPOINT command options",
+   "action": "merge_into",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "Command IDs in heap WAL",
+   "action": "merge_into",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "Per-database WAL and transaction IDs",
+   "action": "merge_into",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "WAL-based audit attribution",
+   "action": "merge_into",
+   "target": "WAL and checkpoints"
+  },
+  {
+   "name": "Backup and recovery safeguards for wal_level changes",
+   "action": "merge_into",
+   "target": "Recovery and PITR"
+  },
+  {
+   "name": "On-demand WAL replay",
+   "action": "merge_into",
+   "target": "Recovery and PITR"
+  },
+  {
+   "name": "Page repair from physical standbys",
+   "action": "merge_into",
+   "target": "Recovery and PITR"
+  },
+  {
+   "name": "Parallel WAL replay",
+   "action": "merge_into",
+   "target": "Pipelined recovery"
+  },
+  {
+   "name": "Point-in-time recovery after accidental data loss",
+   "action": "merge_into",
+   "target": "Point-in-time recovery controls"
+  },
+  {
+   "name": "WAL recovery past invalid page references",
+   "action": "merge_into",
+   "target": "Recovery and PITR"
+  },
+  {
+   "name": "Automatic autocommit retries",
+   "action": "merge_into",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Reading uncommitted data",
+   "action": "merge_into",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Selective rollback of committed transactions",
+   "action": "merge_into",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Table-level commit durability",
+   "action": "merge_into",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Transaction-scoped session state",
+   "action": "merge_into",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Uncommittable transactions",
+   "action": "merge_into",
+   "target": "Transactions and MVCC"
+  },
+  {
+   "name": "Concurrent DDL and maintenance locking",
+   "action": "merge_into",
+   "target": "Locking"
+  },
+  {
+   "name": "Deadlock detector hooks",
+   "action": "merge_into",
+   "target": "Locking"
+  },
+  {
+   "name": "Granular lock timeouts",
+   "action": "merge_into",
+   "target": "Locking"
+  },
+  {
+   "name": "SQL-level lock waiting",
+   "action": "merge_into",
+   "target": "Locking"
+  },
+  {
+   "name": "Transaction priority management",
+   "action": "merge_into",
+   "target": "Locking"
+  },
+  {
+   "name": "Abstract Unix-domain sockets",
+   "action": "merge_into",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Backend crash isolation",
+   "action": "merge_into",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Binary LISTEN/NOTIFY payloads",
+   "action": "merge_into",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Core dump controls",
+   "action": "merge_into",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Custom backend cancellation and termination messages",
+   "action": "merge_into",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Custom process signals for extensions",
+   "action": "merge_into",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Idle session timeout",
+   "action": "merge_into",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Mach shared memory support",
+   "action": "merge_into",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Multipath TCP support",
+   "action": "merge_into",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "seccomp-bpf support",
+   "action": "merge_into",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Shared memory autotuning",
+   "action": "merge_into",
+   "target": "Huge pages"
+  },
+  {
+   "name": "SQL consumption of LISTEN/NOTIFY notifications",
+   "action": "merge_into",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "systemd socket activation",
+   "action": "merge_into",
+   "target": "Process model and shared memory"
+  },
+  {
+   "name": "Automatic memory context diagnostics",
+   "action": "merge_into",
+   "target": "Memory management"
+  },
+  {
+   "name": "Rows and field values over 1 GB",
+   "action": "merge_into",
+   "target": "Memory management"
+  },
+  {
+   "name": "Shared query memory budgeting",
+   "action": "merge_into",
+   "target": "Backend memory limit"
+  },
+  {
+   "name": "Dedicated replication connection slots",
+   "action": "merge_into",
+   "target": "Physical replication"
+  },
+  {
+   "name": "Logical replication groups",
+   "action": "merge_into",
+   "target": "Logical replication"
+  },
+  {
+   "name": "Major-version upgrades via logical replication",
+   "action": "merge_into",
+   "target": "Logical replication"
+  },
+  {
+   "name": "WAL archive lag monitoring",
+   "action": "merge_into",
+   "target": "Backup and archiving"
+  },
+  {
+   "name": "Client-side expressions in psql",
+   "action": "merge_into",
+   "target": "psql scripting"
+  },
+  {
+   "name": "Loops in psql",
+   "action": "merge_into",
+   "target": "psql scripting"
+  },
+  {
+   "name": "Named parameterized queries in psql",
+   "action": "merge_into",
+   "target": "psql scripting"
+  },
+  {
+   "name": "Per-query psql output settings",
+   "action": "merge_into",
+   "target": "psql output formats"
+  },
+  {
+   "name": "psql binary file import and export",
+   "action": "merge_into",
+   "target": "psql client-side files and COPY"
+  },
+  {
+   "name": "psql COPY input and output",
+   "action": "merge_into",
+   "target": "psql client-side files and COPY"
+  },
+  {
+   "name": "psql CREATE statement display",
+   "action": "merge_into",
+   "target": "psql"
+  },
+  {
+   "name": "psql custom menus",
+   "action": "merge_into",
+   "target": "psql"
+  },
+  {
+   "name": "psql dynamic prompts",
+   "action": "merge_into",
+   "target": "psql"
+  },
+  {
+   "name": "psql file interpolation",
+   "action": "merge_into",
+   "target": "psql client-side files and COPY"
+  },
+  {
+   "name": "psql JSON output format",
+   "action": "merge_into",
+   "target": "psql output formats"
+  },
+  {
+   "name": "psql Markdown output format",
+   "action": "merge_into",
+   "target": "psql output formats"
+  },
+  {
+   "name": "psql query result editing",
+   "action": "merge_into",
+   "target": "psql"
+  },
+  {
+   "name": "psql query status variables",
+   "action": "merge_into",
+   "target": "psql scripting"
+  },
+  {
+   "name": "psql shell command exit handling",
+   "action": "merge_into",
+   "target": "psql scripting"
+  },
+  {
+   "name": "Schema and access method size reporting",
+   "action": "merge_into",
+   "target": "psql"
+  },
+  {
+   "name": "SQL script dry runs",
+   "action": "merge_into",
+   "target": "psql"
+  },
+  {
+   "name": "ANALYZE during dump and restore",
+   "action": "merge_into",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "Cascading drops in pg_dump and pg_restore",
+   "action": "merge_into",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "Clean data-only restores in pg_restore",
+   "action": "merge_into",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "Directory archive streaming",
+   "action": "merge_into",
+   "target": "Parallel pg_dump"
+  },
+  {
+   "name": "Dump and restore row counts",
+   "action": "merge_into",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "Extension-defined restore actions",
+   "action": "merge_into",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "Multi-row INSERT dumps",
+   "action": "merge_into",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "Parallel pg_dump locking",
+   "action": "merge_into",
+   "target": "Parallel pg_dump"
+  },
+  {
+   "name": "Parallel pg_dump of large tables",
+   "action": "merge_into",
+   "target": "Parallel pg_dump"
+  },
+  {
+   "name": "Partial table-data dumps",
+   "action": "merge_into",
+   "target": "pg_dump object selection"
+  },
+  {
+   "name": "Per-table plain SQL dumps",
+   "action": "merge_into",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "pg_dumpall database selection",
+   "action": "merge_into",
+   "target": "pg_dump object selection"
+  },
+  {
+   "name": "pg_dumpall role dumps without superuser",
+   "action": "merge_into",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "pg_dump catalog query optimization",
+   "action": "merge_into",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "pg_dump child table selection",
+   "action": "merge_into",
+   "target": "pg_dump object selection"
+  },
+  {
+   "name": "pg_dump data masking",
+   "action": "merge_into",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "pg_dump extension selection",
+   "action": "merge_into",
+   "target": "pg_dump object selection"
+  },
+  {
+   "name": "pg_dump routine selection",
+   "action": "merge_into",
+   "target": "pg_dump object selection"
+  },
+  {
+   "name": "Schema remapping in pg_dump and pg_restore",
+   "action": "merge_into",
+   "target": "pg_dump and pg_restore"
+  },
+  {
+   "name": "Global libpq client configuration",
+   "action": "merge_into",
+   "target": "libpq connection configuration"
+  },
+  {
+   "name": "Incremental query results in libpq and psql",
+   "action": "merge_into",
+   "target": "libpq"
+  },
+  {
+   "name": "libpq build and version reporting",
+   "action": "merge_into",
+   "target": "libpq"
+  },
+  {
+   "name": "libpq memory management",
+   "action": "merge_into",
+   "target": "libpq"
+  },
+  {
+   "name": "libpq password-file lookup for forwarded connections",
+   "action": "merge_into",
+   "target": "libpq connection configuration"
+  },
+  {
+   "name": "libpq password retrieval commands",
+   "action": "merge_into",
+   "target": "libpq connection configuration"
+  },
+  {
+   "name": "libpq TLS key logging",
+   "action": "merge_into",
+   "target": "libpq"
+  },
+  {
+   "name": "Per-connection service files",
+   "action": "merge_into",
+   "target": "libpq connection configuration"
+  },
+  {
+   "name": "Prepared statement result metadata reuse in libpq",
+   "action": "merge_into",
+   "target": "libpq"
+  },
+  {
+   "name": "Remote libpq connection parameter lookup",
+   "action": "merge_into",
+   "target": "libpq connection configuration"
+  },
+  {
+   "name": "SQL identifier parameters",
+   "action": "merge_into",
+   "target": "libpq"
+  },
+  {
+   "name": "ECPG bytea host variables",
+   "action": "merge_into",
+   "target": "ECPG"
+  },
+  {
+   "name": "IPv6 support in ECPG connections",
+   "action": "merge_into",
+   "target": "ECPG"
+  },
+  {
+   "name": "Unicode host variables in ECPG",
+   "action": "merge_into",
+   "target": "ECPG"
+  },
+  {
+   "name": "pgbench latency reporting",
+   "action": "merge_into",
+   "target": "pgbench"
+  },
+  {
+   "name": "pgbench multiconnect",
+   "action": "merge_into",
+   "target": "pgbench"
+  },
+  {
+   "name": "pgbench pseudorandom permutations",
+   "action": "merge_into",
+   "target": "pgbench"
+  },
+  {
+   "name": "pgbench query result variables",
+   "action": "merge_into",
+   "target": "pgbench scripting language"
+  },
+  {
+   "name": "pgbench script conditionals",
+   "action": "merge_into",
+   "target": "pgbench scripting language"
+  },
+  {
+   "name": "pgbench scripting expressions",
+   "action": "merge_into",
+   "target": "pgbench scripting language"
+  },
+  {
+   "name": "pgbench server extension",
+   "action": "merge_into",
+   "target": "pgbench"
+  },
+  {
+   "name": "pgbench structured output",
+   "action": "merge_into",
+   "target": "pgbench"
+  },
+  {
+   "name": "pg_ctl lifecycle hooks",
+   "action": "merge_into",
+   "target": "Other server tools"
+  },
+  {
+   "name": "pg_resetwal cluster state control",
+   "action": "merge_into",
+   "target": "Other server tools"
+  },
+  {
+   "name": "Unified PostgreSQL maintenance CLI",
+   "action": "merge_into",
+   "target": "Unified PostgreSQL command-line tool"
+  },
+  {
+   "name": "Schema diff tool",
+   "action": "merge_into",
+   "target": "Other server tools"
+  },
+  {
+   "name": "vacuumdb schema filtering",
+   "action": "merge_into",
+   "target": "Other server tools"
+  },
+  {
+   "name": "vacuumlo reference detection",
+   "action": "merge_into",
+   "target": "Other server tools"
+  },
+  {
+   "name": "Byte-based portal suspension",
+   "action": "merge_into",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "Client connection redirection",
+   "action": "merge_into",
+   "target": "Protocol support for poolers and proxies"
+  },
+  {
+   "name": "Hostname-based connection routing",
+   "action": "merge_into",
+   "target": "Protocol support for poolers and proxies"
+  },
+  {
+   "name": "Middleware messages in the PostgreSQL wire protocol",
+   "action": "merge_into",
+   "target": "Protocol support for poolers and proxies"
+  },
+  {
+   "name": "Named prepared statements with transaction pooling",
+   "action": "merge_into",
+   "target": "Protocol support for poolers and proxies"
+  },
+  {
+   "name": "Prepared statement lifecycle in client libraries",
+   "action": "merge_into",
+   "target": "Protocol support for poolers and proxies"
+  },
+  {
+   "name": "End-to-end connection tracing",
+   "action": "merge_into",
+   "target": "Protocol support for poolers and proxies"
+  },
+  {
+   "name": "Database switching over one connection",
+   "action": "merge_into",
+   "target": "Protocol support for poolers and proxies"
+  },
+  {
+   "name": "Command metadata in the PostgreSQL protocol",
+   "action": "merge_into",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "Per-query labels",
+   "action": "merge_into",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "Pluggable wire protocols",
+   "action": "merge_into",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "Simple query protocol statement restrictions",
+   "action": "merge_into",
+   "target": "Wire protocol"
+  },
+  {
+   "name": "Client certificate mapping with password authentication",
+   "action": "merge_into",
+   "target": "Client certificate identity mapping"
+  },
+  {
+   "name": "URI SAN certificate authentication",
+   "action": "merge_into",
+   "target": "Client certificate identity mapping"
+  },
+  {
+   "name": "Client certificate distinguished name matching",
+   "action": "merge_into",
+   "target": "Client certificate identity mapping"
+  },
+  {
+   "name": "Cluster owner authentication",
+   "action": "merge_into",
+   "target": "Authentication"
+  },
+  {
+   "name": "Delegated pg_ident mapping",
+   "action": "merge_into",
+   "target": "Authentication"
+  },
+  {
+   "name": "FIDO2 authentication",
+   "action": "merge_into",
+   "target": "Authentication"
+  },
+  {
+   "name": "Inactive account lockout",
+   "action": "merge_into",
+   "target": "Role password and login policies"
+  },
+  {
+   "name": "User profiles",
+   "action": "merge_into",
+   "target": "Role password and login policies"
+  },
+  {
+   "name": "Role password aging and policies",
+   "action": "merge_into",
+   "target": "Role password and login policies"
+  },
+  {
+   "name": "LDAP authentication search filters",
+   "action": "merge_into",
+   "target": "LDAP authentication"
+  },
+  {
+   "name": "LDAP authentication timeouts",
+   "action": "merge_into",
+   "target": "LDAP authentication"
+  },
+  {
+   "name": "LDAP bind password handling",
+   "action": "merge_into",
+   "target": "LDAP authentication"
+  },
+  {
+   "name": "LDAP over Unix-domain sockets",
+   "action": "merge_into",
+   "target": "LDAP authentication"
+  },
+  {
+   "name": "LDAP server discovery",
+   "action": "merge_into",
+   "target": "LDAP authentication"
+  },
+  {
+   "name": "LDAPS support for LDAP authentication",
+   "action": "merge_into",
+   "target": "LDAP authentication"
+  },
+  {
+   "name": "LDAP user name mapping",
+   "action": "merge_into",
+   "target": "LDAP authentication"
+  },
+  {
+   "name": "TCP Wrappers support",
+   "action": "merge_into",
+   "target": "Authentication"
+  },
+  {
+   "name": "Unauthenticated server status reporting",
+   "action": "merge_into",
+   "target": "Authentication"
+  },
+  {
+   "name": "Automatic TLS client certificate selection",
+   "action": "merge_into",
+   "target": "TLS certificate validation and selection"
+  },
+  {
+   "name": "IP address verification in libpq TLS",
+   "action": "merge_into",
+   "target": "TLS certificate validation and selection"
+  },
+  {
+   "name": "Libpq TLS trust anchors",
+   "action": "merge_into",
+   "target": "TLS certificate validation and selection"
+  },
+  {
+   "name": "Multiple TLS server certificates",
+   "action": "merge_into",
+   "target": "TLS certificate validation and selection"
+  },
+  {
+   "name": "OCSP stapling",
+   "action": "merge_into",
+   "target": "TLS certificate validation and selection"
+  },
+  {
+   "name": "TLS certificate revocation lists",
+   "action": "merge_into",
+   "target": "TLS certificate validation and selection"
+  },
+  {
+   "name": "Administrative controls for unlogged tables",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Column redaction",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Database-specific role memberships",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Default function execution privileges",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Default privileges for large objects",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Filesystem-controlled superuser restrictions",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Function and expression trust",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Idempotent role creation",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Per-role CPU resource controls",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Privileges on untrusted procedural languages",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Read-only sessions",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Replacing hard-coded superuser checks",
+   "action": "merge_into",
+   "target": "Predefined roles"
+  },
+  {
+   "name": "Resetting object privileges",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "SQL command restriction policies",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "Table write restrictions",
+   "action": "merge_into",
+   "target": "Roles and privileges"
+  },
+  {
+   "name": "ALTER SESSION",
+   "action": "merge_into",
+   "target": "Configuration and GUCs"
+  },
+  {
+   "name": "Composite GUC options",
+   "action": "merge_into",
+   "target": "Configuration and GUCs"
+  },
+  {
+   "name": "List-valued configuration parameters",
+   "action": "merge_into",
+   "target": "Configuration and GUCs"
+  },
+  {
+   "name": "Protected configuration settings",
+   "action": "merge_into",
+   "target": "Configuration and GUCs"
+  },
+  {
+   "name": "Reloadable listen_addresses",
+   "action": "merge_into",
+   "target": "Configuration and GUCs"
+  },
+  {
+   "name": "Structured server configuration",
+   "action": "merge_into",
+   "target": "Configuration and GUCs"
+  },
+  {
+   "name": "Unix socket directory defaults",
+   "action": "merge_into",
+   "target": "Configuration and GUCs"
+  },
+  {
+   "name": "Lock acquisition failure logging",
+   "action": "merge_into",
+   "target": "Logging and error reporting"
+  },
+  {
+   "name": "Logfmt logging",
+   "action": "merge_into",
+   "target": "JSON logging"
+  },
+  {
+   "name": "Per-module log levels",
+   "action": "merge_into",
+   "target": "Per-process log levels"
+  },
+  {
+   "name": "Redacting information from logs",
+   "action": "merge_into",
+   "target": "Bind parameter logging"
+  },
+  {
+   "name": "Separate log streams",
+   "action": "merge_into",
+   "target": "Log destinations and rotation"
+  },
+  {
+   "name": "Separate statement duration logs",
+   "action": "merge_into",
+   "target": "Log destinations and rotation"
+  },
+  {
+   "name": "Server log destination configuration",
+   "action": "merge_into",
+   "target": "Log destinations and rotation"
+  },
+  {
+   "name": "Server log encoding",
+   "action": "merge_into",
+   "target": "Log destinations and rotation"
+  },
+  {
+   "name": "Server log rotation",
+   "action": "merge_into",
+   "target": "Log destinations and rotation"
+  },
+  {
+   "name": "SQLSTATE-based log filtering",
+   "action": "merge_into",
+   "target": "Logging and error reporting"
+  },
+  {
+   "name": "Structured log metadata",
+   "action": "merge_into",
+   "target": "JSON logging"
+  },
+  {
+   "name": "Exclusive lock monitoring",
+   "action": "merge_into",
+   "target": "Lock monitoring views"
+  },
+  {
+   "name": "Heavyweight lock monitoring",
+   "action": "merge_into",
+   "target": "Lock monitoring views"
+  },
+  {
+   "name": "Lock scope reporting in pg_locks",
+   "action": "merge_into",
+   "target": "Lock monitoring views"
+  },
+  {
+   "name": "Authentication monitoring",
+   "action": "merge_into",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Cross-database unlogged relation size reporting",
+   "action": "merge_into",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Deprecated feature usage monitoring",
+   "action": "merge_into",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Platform-native resource usage reporting",
+   "action": "merge_into",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "PostgreSQL metrics export",
+   "action": "merge_into",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Query profiling and tracing API",
+   "action": "merge_into",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Tablespace workload statistics",
+   "action": "merge_into",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Temporary table usage monitoring",
+   "action": "merge_into",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Temporary-table wraparound monitoring",
+   "action": "merge_into",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "VFD cache monitoring",
+   "action": "merge_into",
+   "target": "Monitoring and statistics views"
+  },
+  {
+   "name": "Live WAL record statistics",
+   "action": "merge_into",
+   "target": "WAL usage statistics"
+  },
+  {
+   "name": "pg_stat_wal",
+   "action": "merge_into",
+   "target": "WAL usage statistics"
+  },
+  {
+   "name": "Buffer access strategy reporting",
+   "action": "merge_into",
+   "target": "EXPLAIN I/O reporting"
+  },
+  {
+   "name": "EXPLAIN ANALYZE rollback",
+   "action": "merge_into",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "EXPLAIN SETTINGS",
+   "action": "merge_into",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "Nested statement plans in EXPLAIN",
+   "action": "merge_into",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "Trigger reporting in EXPLAIN",
+   "action": "merge_into",
+   "target": "EXPLAIN"
+  },
+  {
+   "name": "Multiline COPY headers",
+   "action": "merge_into",
+   "target": "COPY header support and matching"
+  },
+  {
+   "name": "Binary COPY type metadata",
+   "action": "merge_into",
+   "target": "COPY"
+  },
+  {
+   "name": "COPY XML format",
+   "action": "merge_into",
+   "target": "COPY"
+  },
+  {
+   "name": "Structured exports with COPY TO",
+   "action": "merge_into",
+   "target": "COPY"
+  },
+  {
+   "name": "Extension control of catalog OID assignment",
+   "action": "merge_into",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "Extension data on query and plan nodes",
+   "action": "merge_into",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "Extension-defined tablespace options",
+   "action": "merge_into",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "Numeric API for extensions",
+   "action": "merge_into",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "Server-side protocol message hooks",
+   "action": "merge_into",
+   "target": "Extension infrastructure"
+  },
+  {
+   "name": "Asynchronous dblink operations",
+   "action": "merge_into",
+   "target": "Foreign data wrappers"
+  },
+  {
+   "name": "B-tree pageinspect support",
+   "action": "merge_into",
+   "target": "pageinspect"
+  },
+  {
+   "name": "GIN pageinspect support",
+   "action": "merge_into",
+   "target": "pageinspect"
+  },
+  {
+   "name": "Heap pageinspect support",
+   "action": "merge_into",
+   "target": "pageinspect"
+  },
+  {
+   "name": "Gevel index inspection",
+   "action": "merge_into",
+   "target": "pageinspect"
+  },
+  {
+   "name": "ltree binary I/O",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "ltree hash support",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "pgcrypto password hashing",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "Digital signatures in pgcrypto",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "Server-side PGP key management in pgcrypto",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "anyarray extension",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "Bloom indexes for array queries",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "btree_gin type support",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "Cube arithmetic",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "Daitch-Mokotoff Soundex",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "GTIN-14 support in contrib/isn",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "intarray bigint support",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "sepgsql mandatory access control",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "SQL compression functions",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "SSL certificate validity monitoring",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "tablefunc crosstab extensions",
+   "action": "merge_into",
+   "target": "Contrib modules"
+  },
+  {
+   "name": "Strong random source selection",
+   "action": "merge_into",
+   "target": "Build system and portability"
+  },
+  {
+   "name": "Windows static tracing",
+   "action": "merge_into",
+   "target": "Build system and portability"
+  },
+  {
+   "name": "pgAdmin system activity monitoring",
+   "action": "merge_into",
+   "target": "Not PostgreSQL"
+  },
+  {
+   "name": "Isolated copy-on-write cluster forks",
+   "action": "merge_into",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "Multilingual phonetic matching",
+   "action": "merge_into",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "Orphaned relation file management",
+   "action": "merge_into",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "pg_datemath",
+   "action": "merge_into",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "pgmoneta on-disk encryption",
+   "action": "merge_into",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "Pgpool-II failover and failback automation",
+   "action": "merge_into",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "pg_stat_advisor",
+   "action": "merge_into",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "pg_systat",
+   "action": "merge_into",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "PLContainer",
+   "action": "merge_into",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "URL data type",
+   "action": "merge_into",
+   "target": "Out-of-core projects"
+  },
+  {
+   "name": "Searchable encrypted columns",
+   "action": "merge_into",
+   "target": "Transparent column encryption"
+  }
+ ]
+}

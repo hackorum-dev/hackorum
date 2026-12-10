@@ -259,6 +259,8 @@ Long-running feature efforts are collected into feature groups, the classificati
 | `group:"name"` | Same, by name | `group:"OAuth authentication"` |
 | `has:group` | Topics that belong to any group | `-has:group tag:feature` |
 
+Groups form a tree: categories hold areas, areas hold child groups. `group:` with an area or category slug also includes the threads of its child groups, and for a category those of its areas and their groups.
+
 A group that was merged into another one resolves to the group it was merged into. An unknown group gives a warning and matches nothing.
 
 ### Commit Selectors

@@ -5,7 +5,10 @@ RSpec.describe Classify::Ingestor do
 
   let(:topic) { create(:topic) }
   let(:run) { create(:classification_run, topic:, status: "claimed", finished_at: nil) }
-  let(:no_group) { { id: nil, new_name: nil, new_summary: nil } }
+  let(:no_group) { { id: nil, new_name: nil, new_summary: nil, new_parent_id: nil } }
+  let(:area) { create(:feature_group, name: "Area", area: true) }
+
+  def new_group(name, summary = nil, parent: area) = { id: nil, new_name: name, new_summary: summary, new_parent_id: parent&.id }
 
   def ingest(kind: "feature", size: "moderate", enhancement: kind == "feature" ? false : nil, not_a_bug: false, group: no_group, join_linked: [])
     data = { kind:, size:, enhancement:, not_a_bug:, group:, join_linked:, feature_name: "x", evidence: [ "e" ], confidence: "high" }
@@ -20,9 +23,9 @@ RSpec.describe Classify::Ingestor do
   def note_body = Classify::BotNote.new(topic).note&.body
 
   it "writes tags and membership" do
-    ingest(group: { id: nil, new_name: "SQL/PGQ", new_summary: "graph queries" })
-    group = FeatureGroup.sole
-    expect(group).to have_attributes(name: "SQL/PGQ", summary: "graph queries", source: "llm", created_by_run_id: run.id)
+    ingest(group: new_group("SQL/PGQ", "graph queries"))
+    group = FeatureGroup.find_by!(name: "SQL/PGQ")
+    expect(group).to have_attributes(summary: "graph queries", source: "llm", created_by_run_id: run.id, parent_id: area.id)
     expect(note_body).to eq("@global #feature #moderate")
     expect(topic.reload.feature_group_topic).to have_attributes(feature_group_id: group.id, source: "llm", classification_run_id: run.id)
     expect(run.reload).to have_attributes(status: "done", kind: "feature", size: "moderate", not_a_bug: false, feature_group_id: group.id)
@@ -68,8 +71,8 @@ RSpec.describe Classify::Ingestor do
 
   it "reuses a group whose name matches after normalization" do
     existing = create(:feature_group, name: "SQL/PGQ")
-    ingest(group: { id: nil, new_name: " sql/pgq", new_summary: "x" })
-    expect(FeatureGroup.count).to eq(1)
+    ingest(group: new_group(" sql/pgq", "x"))
+    expect(FeatureGroup.where(area: false).count).to eq(1)
     expect(topic.reload.feature_group_topic.feature_group).to eq(existing)
   end
 
@@ -77,8 +80,8 @@ RSpec.describe Classify::Ingestor do
     gone = create(:feature_group, name: "SQL/PGQ")
     survivor = create(:feature_group, name: "Graph queries")
     gone.merge_into!(survivor)
-    ingest(group: { id: nil, new_name: "sql/pgq", new_summary: "x" })
-    expect(FeatureGroup.count).to eq(2)
+    ingest(group: new_group("sql/pgq", "x"))
+    expect(FeatureGroup.where(area: false).count).to eq(2)
     expect(topic.reload.feature_group_topic.feature_group).to eq(survivor)
     expect(run.reload.feature_group_id).to eq(survivor.id)
   end
@@ -87,13 +90,13 @@ RSpec.describe Classify::Ingestor do
     old = create(:feature_group)
     survivor = create(:feature_group)
     old.merge_into!(survivor)
-    ingest(group: { id: old.id, new_name: nil, new_summary: nil })
+    ingest(group: { id: old.id, new_name: nil, new_summary: nil, new_parent_id: nil })
     expect(topic.reload.feature_group_topic.feature_group).to eq(survivor)
 
     other = create(:topic)
     other_run = create(:classification_run, topic: other, status: "claimed")
     file = Tempfile.new([ "r", ".json" ])
-    file.write({ kind: "feature", size: "minor", enhancement: false, not_a_bug: false, group: { id: 999_999, new_name: nil, new_summary: nil }, join_linked: [], feature_name: "x", evidence: [ "e" ], confidence: "low" }.to_json)
+    file.write({ kind: "feature", size: "minor", enhancement: false, not_a_bug: false, group: { id: 999_999, new_name: nil, new_summary: nil, new_parent_id: nil }, join_linked: [], feature_name: "x", evidence: [ "e" ], confidence: "low" }.to_json)
     file.close
     expect { described_class.new(other_run).call(file.path) }.to raise_error(described_class::Error)
     expect(Note.where(topic: other)).to be_empty
@@ -113,7 +116,7 @@ RSpec.describe Classify::Ingestor do
     Classify::BotNote.new(topic).write!(%w[feature minor])
     admin = create(:user, admin: true)
     NoteBuilder.new(author: admin).update!(note: Classify::BotNote.new(topic).note, body: "@global #feature #major")
-    ingest(group: { id: nil, new_name: "Other", new_summary: nil })
+    ingest(group: new_group("Other"))
     expect(note_body).to eq("@global #feature #major")
     expect(topic.reload.feature_group_topic).to have_attributes(feature_group_id: human_group.id, source: "human")
     expect(run.reload).to have_attributes(status: "done", feature_group_id: nil)
@@ -123,16 +126,70 @@ RSpec.describe Classify::Ingestor do
   it "records an id answer under a human membership" do
     create(:feature_group_topic, topic:, feature_group: create(:feature_group), source: "human")
     answer = create(:feature_group)
-    ingest(group: { id: answer.id, new_name: nil, new_summary: nil })
+    ingest(group: { id: answer.id, new_name: nil, new_summary: nil, new_parent_id: nil })
     expect(run.reload.feature_group_id).to eq(answer.id)
     expect(topic.reload.feature_group_topic.feature_group_id).not_to eq(answer.id)
   end
 
   it "keeps a human null membership" do
     create(:feature_group_topic, topic:, feature_group: nil, source: "human")
-    ingest(group: { id: nil, new_name: "Other", new_summary: nil })
+    ingest(group: new_group("Other"))
     expect(topic.reload.feature_group_topic).to have_attributes(feature_group_id: nil, source: "human")
-    expect(FeatureGroup.count).to eq(0)
+    expect(FeatureGroup.where(name: "Other")).to be_empty
+  end
+
+  describe "tree" do
+    it "fails a new group without a live area parent" do
+      child = create(:feature_group, parent: area)
+      gone = create(:feature_group, name: "Gone area", area: true)
+      gone.merge_into!(area)
+      cat = create(:feature_group, category: true)
+      [ nil, child, gone, cat, FeatureGroup.new(id: 999_999) ].each do |parent|
+        expect { ingest(group: new_group("Skip scan", parent:)) }
+          .to raise_error(described_class::Error, "new group needs an area parent")
+      end
+      expect(FeatureGroup.where(name: "Skip scan")).to be_empty
+      expect(Note.where(topic:)).to be_empty
+      expect(run.reload.status).to eq("claimed")
+    end
+
+    it "accepts an area or a child group as the node" do
+      ingest(kind: "bug", size: nil, group: { id: area.id, new_name: nil, new_summary: nil, new_parent_id: nil })
+      expect(topic.reload.feature_group_topic.feature_group_id).to eq(area.id)
+      expect(run.reload.feature_group_id).to eq(area.id)
+
+      child = create(:feature_group, parent: area)
+      ingest(kind: "bug", size: nil, group: { id: child.id, new_name: nil, new_summary: nil, new_parent_id: nil })
+      expect(topic.reload.feature_group_topic.feature_group_id).to eq(child.id)
+      expect(run.reload.feature_group_id).to eq(child.id)
+    end
+
+    it "fails a category as the node, by id or by new name" do
+      cat = create(:feature_group, name: "Query processing", category: true)
+      create(:feature_group_topic, topic:, feature_group: area, source: "llm")
+      [ { id: cat.id, new_name: nil, new_summary: nil, new_parent_id: nil }, new_group("query processing") ].each do |answer|
+        expect { ingest(group: answer) }.to raise_error(described_class::Error, /category/)
+      end
+      expect(topic.reload.feature_group_topic.feature_group_id).to eq(area.id)
+      expect(Note.where(topic:)).to be_empty
+      expect(run.reload.status).to eq("claimed")
+    end
+
+    it "fails new_parent_id without new_name" do
+      create(:feature_group_topic, topic:, source: "seed")
+      child = create(:feature_group, parent: area)
+      [ { id: nil, new_name: nil }, { id: child.id, new_name: nil }, { id: nil, new_name: " " } ].each do |spec|
+        expect { ingest(group: spec.merge(new_summary: nil, new_parent_id: area.id)) }
+          .to raise_error(described_class::Error, "new_parent_id without new_name")
+      end
+      expect(topic.reload.feature_group_topic).to be_present
+      expect(run.reload.status).to eq("claimed")
+    end
+
+    it "requires the new_parent_id key" do
+      expect { ingest(group: { id: nil, new_name: nil, new_summary: nil }) }
+        .to raise_error(described_class::Error, /new_parent_id/)
+    end
   end
 
   describe "join_linked" do
@@ -142,7 +199,7 @@ RSpec.describe Classify::Ingestor do
     let(:w) { on_list(create(:topic), hackers) }
     let(:g) { create(:feature_group) }
     let(:g2) { create(:feature_group) }
-    let(:answer) { { id: g.id, new_name: nil, new_summary: nil } }
+    let(:answer) { { id: g.id, new_name: nil, new_summary: nil, new_parent_id: nil } }
 
     def on_list(t, list)
       create(:topic_mailing_list, topic: t, mailing_list: list)
@@ -176,6 +233,19 @@ RSpec.describe Classify::Ingestor do
       create(:feature_group_topic, topic:, feature_group: g2, source: "human")
       ingest(group: answer, join_linked: [ u.id ])
       expect(u.reload.feature_group_topic).to be_nil
+    end
+
+    it "ignores the list when the node is an area" do
+      ingest(group: { id: area.id, new_name: nil, new_summary: nil, new_parent_id: nil }, join_linked: [ u.id ])
+      expect(topic.reload.feature_group_topic.feature_group_id).to eq(area.id)
+      expect(u.reload.feature_group_topic).to be_nil
+    end
+
+    it "joins linked threads into a new child group" do
+      ingest(group: { id: nil, new_name: "Skip scan", new_summary: nil, new_parent_id: area.id }, join_linked: [ u.id ])
+      group = FeatureGroup.find_by!(name: "Skip scan")
+      expect(group.parent).to eq(area)
+      expect(u.reload.feature_group_topic.feature_group_id).to eq(group.id)
     end
 
     it "ignores the list when the answer has no group" do
@@ -212,7 +282,7 @@ RSpec.describe Classify::Ingestor do
   it "rejects a missing size on a feature, and id with new_name" do
     expect { ingest(size: nil) }.to raise_error(described_class::Error)
     g = create(:feature_group)
-    expect { ingest(group: { id: g.id, new_name: "n", new_summary: nil }) }.to raise_error(described_class::Error)
+    expect { ingest(group: { id: g.id, new_name: "n", new_summary: nil, new_parent_id: area.id }) }.to raise_error(described_class::Error)
   end
 
   it "rejects schema violations" do
@@ -225,7 +295,7 @@ RSpec.describe Classify::Ingestor do
   it "does not fail the run on a version refresh error" do
     allow(FeatureGroups::Versions).to receive(:compute).and_raise(ActiveRecord::StatementInvalid, "boom")
     allow(Rails.error).to receive(:report)
-    ingest(group: { id: nil, new_name: "SQL/PGQ", new_summary: "x" })
+    ingest(group: new_group("SQL/PGQ", "x"))
     expect(run.reload.status).to eq("done")
     expect(topic.reload.feature_group_topic).to be_present
     expect(Rails.error).to have_received(:report).with(an_instance_of(ActiveRecord::StatementInvalid), hash_including(handled: true))
@@ -236,7 +306,7 @@ RSpec.describe Classify::Ingestor do
     create(:feature_group_topic, topic:, feature_group: old, source: "llm")
     new_group = create(:feature_group)
     allow(FeatureGroups::Versions).to receive(:refresh!)
-    ingest(group: { id: new_group.id, new_name: nil, new_summary: nil })
+    ingest(group: { id: new_group.id, new_name: nil, new_summary: nil, new_parent_id: nil })
     expect(FeatureGroups::Versions).to have_received(:refresh!) { |ids| expect(ids).to match_array([ old.id, new_group.id ]) }
   end
 end

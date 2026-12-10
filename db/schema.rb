@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_10_110000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_10_130000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -405,7 +405,11 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_10_110000) do
     t.bigint "created_by_run_id"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "parent_id"
+    t.boolean "area", default: false, null: false
+    t.boolean "category", default: false, null: false
     t.index ["merged_into_id"], name: "index_feature_groups_on_merged_into_id"
+    t.index ["parent_id"], name: "index_feature_groups_on_parent_id"
     t.index ["slug"], name: "index_feature_groups_on_slug", unique: true
   end
 
@@ -1560,6 +1564,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_10_110000) do
   add_foreign_key "feature_group_versions", "feature_groups"
   add_foreign_key "feature_groups", "classification_runs", column: "created_by_run_id", on_delete: :nullify
   add_foreign_key "feature_groups", "feature_groups", column: "merged_into_id"
+  add_foreign_key "feature_groups", "feature_groups", column: "parent_id"
   add_foreign_key "feed_events", "messages", on_delete: :cascade
   add_foreign_key "feed_events", "patch_branches", on_delete: :cascade
   add_foreign_key "feed_events", "patch_ci_runs", on_delete: :cascade

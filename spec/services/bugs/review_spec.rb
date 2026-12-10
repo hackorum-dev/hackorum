@@ -222,6 +222,13 @@ RSpec.describe Bugs::Review do
       expect(FeatureGroupTopic.find_by(topic_id: topic.id)).to have_attributes(feature_group_id: kept.id, source: "human")
       expect(BugEdit.count).to eq(0)
     end
+
+    it "refuses a category" do
+      state = create(:bug_state)
+      cat = create(:feature_group, category: true)
+      expect { review(state).set_group!(cat, lock_version: state.lock_version) }.to raise_error(Bugs::Review::Invalid)
+      expect(FeatureGroupTopic.find_by(topic_id: state.topic_id)).to be_nil
+    end
   end
 
   describe "links" do

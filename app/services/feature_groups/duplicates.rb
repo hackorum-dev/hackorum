@@ -45,9 +45,10 @@ module FeatureGroups
         SELECT c.low_id AS a_id, c.high_id AS b_id,
                similarity(a.name, b.name) AS sim, c.links
         FROM candidates c
-        JOIN feature_groups a ON a.id = c.low_id AND a.merged_into_id IS NULL
-        JOIN feature_groups b ON b.id = c.high_id AND b.merged_into_id IS NULL
-        WHERE (similarity(a.name, b.name) >= #{MIN_SIMILARITY} OR c.links >= #{MIN_LINKS})
+        JOIN feature_groups a ON a.id = c.low_id AND a.merged_into_id IS NULL AND NOT a.category
+        JOIN feature_groups b ON b.id = c.high_id AND b.merged_into_id IS NULL AND NOT b.category
+        WHERE a.parent_id IS DISTINCT FROM b.id AND b.parent_id IS DISTINCT FROM a.id
+          AND (similarity(a.name, b.name) >= #{MIN_SIMILARITY} OR c.links >= #{MIN_LINKS})
           AND NOT EXISTS (SELECT 1 FROM feature_group_dismissed_pairs d WHERE d.low_id = c.low_id AND d.high_id = c.high_id)
         ORDER BY c.links DESC, sim DESC, c.low_id, c.high_id
         LIMIT #{Integer(limit)}

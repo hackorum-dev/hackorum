@@ -163,9 +163,10 @@ module BugsHelper
       when "llm_link" then "LLM linked #{bug_thread_ref(diff['other_topic_id'])} (#{diff['evidence']})"
       when "group_merge" then bug_group_merge(diff)
       when "group_release" then "group released to the bot"
+      when "group_auto" then "area pass #{bug_group_move(diff)}"
       else edit.kind.humanize
       end
-    line += " (from #{bug_thread_ref(diff['other_topic_id'], id_only: true)})" unless edit.endorses
+    line += " (from #{bug_thread_ref(diff['other_topic_id'], id_only: true)})" unless edit.endorses || diff["other_topic_id"].blank?
     line = "reverted: #{line}" if edit.reverted_edit_id
     line
   end

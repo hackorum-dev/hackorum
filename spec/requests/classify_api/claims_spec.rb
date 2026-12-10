@@ -5,7 +5,7 @@ RSpec.describe "Classify API", type: :request do
   let(:json_headers) { headers.merge("CONTENT_TYPE" => "application/json") }
   let(:hackers) { create(:mailing_list, identifier: "pgsql-hackers") }
   let(:valid_json) do
-    { kind: "feature", size: "minor", enhancement: false, not_a_bug: false, join_linked: [], group: { id: nil, new_name: nil, new_summary: nil },
+    { kind: "feature", size: "minor", enhancement: false, not_a_bug: false, join_linked: [], group: { id: nil, new_name: nil, new_summary: nil, new_parent_id: nil },
       feature_name: "x", evidence: [ "e" ], confidence: "high" }
   end
 

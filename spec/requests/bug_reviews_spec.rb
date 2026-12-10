@@ -166,6 +166,13 @@ RSpec.describe "Bug review", type: :request do
       expect(FeatureGroupTopic.find_by(topic_id: topic.id).feature_group_id).to eq(group.id)
     end
 
+    it "refuses a category" do
+      cat = create(:feature_group, name: "Query processing", category: true)
+      post group_topic_bug_review_path(topic), params: { lock_version: state.lock_version, feature_group: cat.slug }
+      expect(flash[:alert]).to match(/category/i)
+      expect(FeatureGroupTopic.find_by(topic_id: topic.id)).to be_nil
+    end
+
     describe "group by typed name" do
       let!(:group) { create(:feature_group, name: "Logical replication") }
 

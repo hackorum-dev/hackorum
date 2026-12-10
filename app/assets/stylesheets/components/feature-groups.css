@@ -46,3 +46,20 @@
   padding: 0;
   font-size: var(--font-size-sm);
 }
+
+.feature-group-area { margin-bottom: var(--spacing-4); }
+
+.feature-group-area h2,
+.feature-group-area h3,
+.feature-group-category h2 { display: inline-block; }
+
+.feature-group-category { margin-bottom: var(--spacing-6); }
+
+.feature-group-category .feature-group-area { margin-left: var(--spacing-4); }
+
+.feature-group-nested { margin-left: var(--spacing-4); }
+
+.feature-group-crumb {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}

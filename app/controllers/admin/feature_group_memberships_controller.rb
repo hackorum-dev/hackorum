@@ -21,6 +21,8 @@ class Admin::FeatureGroupMembershipsController < Admin::BaseController
     end
     write(group)
     back_with(notice: "Feature group updated")
+  rescue Bugs::Review::Invalid => e
+    back_with(alert: e.message)
   end
 
   def destroy

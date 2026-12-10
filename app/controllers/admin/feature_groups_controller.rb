@@ -9,7 +9,7 @@ class Admin::FeatureGroupsController < Admin::BaseController
   end
 
   def index
-    @groups = FeatureGroup.live.order(:name)
+    @groups = FeatureGroup.live.includes(:parent).order(:name)
     if params[:q].present?
       @groups = @groups.where("name ILIKE ?", "%#{FeatureGroup.sanitize_sql_like(params[:q].strip)}%")
     end
@@ -41,17 +41,20 @@ class Admin::FeatureGroupsController < Admin::BaseController
   end
 
   def edit
+    load_parents
   end
 
   def update
-    attrs = params.require(:feature_group).permit(:name, :slug, :summary).merge(source: "human")
+    attrs = params.require(:feature_group).permit(:name, :slug, :summary, :area, :category, :parent_id).merge(source: "human")
     if @group.update(attrs)
       redirect_to admin_feature_group_path(@group), notice: "Group updated"
     else
+      load_parents
       render :edit, status: :unprocessable_entity
     end
   rescue ActiveRecord::RecordNotUnique
     @group.errors.add(:slug, "is already taken")
+    load_parents
     render :edit, status: :unprocessable_entity
   end
 
@@ -105,6 +108,8 @@ class Admin::FeatureGroupsController < Admin::BaseController
       redirect_to admin_feature_group_path(@group), alert: "Merged group keeps its slug redirect"
     elsif @group.feature_group_topics.exists? || FeatureGroup.where(merged_into_id: @group.id).exists?
       redirect_to admin_feature_group_path(@group), alert: "Group still has members or merged groups"
+    elsif FeatureGroup.where(parent_id: @group.id).exists?
+      redirect_to admin_feature_group_path(@group), alert: "Group still has child groups"
     else
       @group.destroy!
       redirect_to admin_feature_groups_path, notice: "Group deleted"
@@ -112,6 +117,13 @@ class Admin::FeatureGroupsController < Admin::BaseController
   end
 
   private
+
+  def load_parents
+    @parents = if @group.category? then []
+    elsif @group.area? then FeatureGroup.categories.to_a
+    else FeatureGroup.areas.where.not(id: @group.id).to_a
+    end
+  end
 
   def set_group
     @group = FeatureGroup.find(params[:id])

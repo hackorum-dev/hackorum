@@ -62,4 +62,22 @@ RSpec.describe Classify::CandidateGroups do
 
     expect(described_class.new(topic).call).to eq(groups.first(2))
   end
+
+  it "returns every live area outside the cap and keeps areas out of the candidates" do
+    stub_const("Classify::CandidateGroups::CANDIDATE_CAP", 2)
+    planner = create(:feature_group, name: "Planner", area: true)
+    logical = create(:feature_group, name: "Logical replication", area: true)
+    create(:feature_group, name: "Old area", area: true).merge_into!(planner)
+    create(:feature_group_topic, topic:, feature_group: logical, source: "llm")
+    groups = 3.times.map { |i| create(:feature_group, name: "Active #{i}", parent: planner) }
+    groups.each_with_index { |g, i| member(g, last_message_at: (i + 1).days.ago) }
+
+    expect(described_class.new(topic).call).to eq([ logical, planner ] + groups.first(2))
+  end
+
+  it "leaves categories out" do
+    cat = create(:feature_group, name: "Logical replication of sequences", category: true)
+    area = create(:feature_group, name: "Replication", area: true, parent: cat)
+    expect(described_class.new(topic).call).to eq([ area ])
+  end
 end

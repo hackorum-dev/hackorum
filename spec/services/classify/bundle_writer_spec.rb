@@ -129,7 +129,7 @@ RSpec.describe Classify::BundleWriter do
     create(:feature_group_topic, topic: other, feature_group: group)
 
     previous = { "kind" => "feature", "size" => "minor", "enhancement" => false, "not_a_bug" => false, "join_linked" => [],
-                 "group" => { "id" => group.id, "new_name" => nil, "new_summary" => nil },
+                 "group" => { "id" => group.id, "new_name" => nil, "new_summary" => nil, "new_parent_id" => nil },
                  "feature_name" => "COPY FOO", "evidence" => [ "[001] adds FOO" ], "confidence" => "medium" }
 
     idx = described_class.new(topic:, previous:).write(dir)
@@ -162,7 +162,70 @@ RSpec.describe Classify::BundleWriter do
     described_class.new(topic:).write(dir)
 
     rows = File.read(File.join(dir, "groups.tsv")).lines(chomp: true).map { |l| l.split("\t", -1) }
-    expect(rows).to eq([ %w[id name threads summary], [ a.id.to_s, "Alpha", "0", "" ], [ b.id.to_s, "Bravo", "1", "two lines here" ] ])
+    expect(rows).to eq([ %w[id area parent name threads summary], [ a.id.to_s, "", "", "Alpha", "0", "" ],
+                         [ b.id.to_s, "", "", "Bravo", "1", "two lines here" ] ])
+  end
+
+  it "writes areas and parents into the catalog" do
+    post(body: "hello", at: 1.day.ago)
+    area = create(:feature_group, name: "Planner", summary: "Query planning", area: true)
+    child = create(:feature_group, name: "Skip scan", parent: area)
+    create(:feature_group_topic, topic:, feature_group: area)
+    create(:feature_group_topic, topic: create(:topic), feature_group: child)
+
+    described_class.new(topic:).write(dir)
+
+    rows = File.read(File.join(dir, "groups.tsv")).lines(chomp: true).map { |l| l.split("\t", -1) }
+    expect(rows).to eq([ %w[id area parent name threads summary], [ area.id.to_s, "yes", "", "Planner", "1", "Query planning" ],
+                         [ child.id.to_s, "", area.id.to_s, "Skip scan", "1", "" ] ])
+  end
+
+  it "lists categories in the catalog, with areas under them" do
+    post(body: "hello", at: 1.day.ago)
+    cat = create(:feature_group, name: "Query processing", category: true)
+    area = create(:feature_group, name: "Planner", area: true, parent: cat)
+
+    idx = described_class.new(topic:).write(dir)
+
+    rows = File.read(File.join(dir, "groups.tsv")).lines(chomp: true).map { |l| l.split("\t", -1) }
+    expect(rows).to eq([ %w[id area parent name threads summary], [ area.id.to_s, "yes", cat.id.to_s, "Planner", "0", "" ],
+                         [ cat.id.to_s, "category", "", "Query processing", "0", "" ] ])
+    expect(prompt).to include("- area #{area.id}: Planner [Query processing] (0 threads)\n")
+    expect(idx["candidate_group_ids"]).to eq([ area.id ])
+  end
+
+  it "lists every area and candidate groups under their area" do
+    post(body: "hello", at: 1.day.ago)
+    planner = create(:feature_group, name: "Planner", summary: "Query planning", area: true)
+    process = create(:feature_group, name: "Process", area: true)
+    child = create(:feature_group, name: "Skip scan", summary: "Index skip scan", parent: planner)
+    create(:feature_group_topic, topic:, feature_group: child, source: "llm")
+    create(:feature_group_topic, topic: create(:topic), feature_group: planner)
+
+    idx = described_class.new(topic:).write(dir)
+
+    expect(prompt).to include("Areas:\n\n- area #{planner.id}: Planner (1 thread): Query planning\n" \
+                              "- area #{process.id}: Process (0 threads)\n")
+    expect(prompt).to include("- group #{child.id}: Planner > Skip scan (1 thread): Index skip scan")
+    expect(prompt).to include("- Current group: group #{child.id}, Planner > Skip scan (set by an earlier run)")
+    expect(prompt).not_to include("group #{planner.id}")
+    expect(idx["candidate_group_ids"]).to contain_exactly(planner.id, process.id, child.id)
+  end
+
+  it "labels an area as the current node and on linked threads" do
+    post(body: "hello", at: 1.day.ago)
+    planner = create(:feature_group, name: "Planner", area: true)
+    create(:feature_group_topic, topic:, feature_group: planner, source: "seed")
+    hackers = create(:mailing_list, identifier: "pgsql-hackers")
+    linked = create(:topic, title: "Planner crash")
+    create(:topic_mailing_list, topic: linked, mailing_list: hackers)
+    create(:topic_link, topic:, other_topic: linked, kind: "mention", direction: "out")
+    create(:feature_group_topic, topic: linked, feature_group: planner)
+
+    described_class.new(topic:).write(dir)
+
+    expect(prompt).to include("- Current group: area #{planner.id}, Planner (suggested by the automatic first pass)")
+    expect(prompt).to include("topic #{linked.id}: \"Planner crash\" (this thread mentions it; not classified; area: Planner)")
   end
 
   it "labels a membership set by a run on another thread" do
@@ -199,7 +262,7 @@ RSpec.describe Classify::BundleWriter do
 
     described_class.new(topic:, previous: answer.(999_999)).write(dir)
     expect(File.read(File.join(dir, "prompt.md")))
-      .to include("Group 999999 in that answer no longer exists; pick another group or none.")
+      .to include("Group 999999 in that answer no longer exists; pick another group or area.")
   end
 
   it "says when there is no previous result and no candidate group" do
@@ -213,11 +276,12 @@ RSpec.describe Classify::BundleWriter do
   it "validates a sample answer against the schema" do
     schema = JSONSchemer.schema(described_class::SCHEMA_PATH)
     answer = { "kind" => "feature", "size" => "moderate", "enhancement" => false, "not_a_bug" => false, "join_linked" => [],
-               "group" => { "id" => nil, "new_name" => "COPY improvements", "new_summary" => "Options for COPY." },
+               "group" => { "id" => nil, "new_name" => "COPY improvements", "new_summary" => "Options for COPY.", "new_parent_id" => 7 },
                "feature_name" => "COPY FOO option", "evidence" => [ "[001] proposes FOO" ], "confidence" => "high" }
 
     expect(schema.valid?(answer)).to be(true)
-    expect(schema.valid?(answer.merge("kind" => "bug", "size" => nil, "group" => { "id" => 3, "new_name" => nil, "new_summary" => nil }))).to be(true)
+    expect(schema.valid?(answer.merge("kind" => "bug", "size" => nil, "group" => { "id" => 3, "new_name" => nil, "new_summary" => nil, "new_parent_id" => nil }))).to be(true)
+    expect(schema.valid?(answer.merge("group" => answer["group"].except("new_parent_id")))).to be(false)
     expect(schema.valid?(answer.merge("size" => "huge"))).to be(false)
     expect(schema.valid?(answer.merge("evidence" => []))).to be(false)
     expect(schema.valid?(answer.except("group"))).to be(false)

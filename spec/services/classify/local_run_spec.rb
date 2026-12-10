@@ -2,7 +2,7 @@ require "rails_helper"
 
 RSpec.describe Classify::LocalRun do
   let(:result_json) do
-    { kind: "feature", size: "minor", enhancement: false, not_a_bug: false, join_linked: [], group: { id: nil, new_name: nil, new_summary: nil },
+    { kind: "feature", size: "minor", enhancement: false, not_a_bug: false, join_linked: [], group: { id: nil, new_name: nil, new_summary: nil, new_parent_id: nil },
       feature_name: "x", evidence: [ "e" ], confidence: "high" }.to_json
   end
   let(:topic) do

@@ -363,6 +363,16 @@ RSpec.describe "Bugs dashboard", type: :request do
       expect(ids).to eq([])
     end
 
+    it "group search carries a display label" do
+      sign_in_as(alice)
+      area = create(:feature_group, name: "Replication", area: true)
+      child = create(:feature_group, name: "Slots tuning", parent: area)
+      get groups_bugs_path(q: "slots")
+      expect(response.parsed_body).to eq([
+        { "id" => child.id, "name" => "Slots tuning", "slug" => child.slug, "label" => "Replication \u203a Slots tuning" }
+      ])
+    end
+
     it "group search returns live groups by name" do
       sign_in_as(alice)
       zeta = create(:feature_group, name: "Zeta joins")
@@ -371,8 +381,18 @@ RSpec.describe "Bugs dashboard", type: :request do
       create(:feature_group, name: "Vacuum")
       get groups_bugs_path(q: "JOIN")
       expect(response.parsed_body).to eq([
-        { "id" => alpha.id, "name" => "Alpha joins", "slug" => alpha.slug },
-        { "id" => zeta.id, "name" => "Zeta joins", "slug" => zeta.slug }
+        { "id" => alpha.id, "name" => "Alpha joins", "slug" => alpha.slug, "label" => "Alpha joins" },
+        { "id" => zeta.id, "name" => "Zeta joins", "slug" => zeta.slug, "label" => "Zeta joins" }
+      ])
+    end
+
+    it "group search leaves categories out" do
+      sign_in_as(alice)
+      cat = create(:feature_group, name: "Replication and backup", category: true)
+      area = create(:feature_group, name: "Replication", area: true, parent: cat)
+      get groups_bugs_path(q: "replication")
+      expect(response.parsed_body).to eq([
+        { "id" => area.id, "name" => "Replication", "slug" => area.slug, "label" => "Replication" }
       ])
     end
 
@@ -382,6 +402,39 @@ RSpec.describe "Bugs dashboard", type: :request do
       get groups_bugs_path(q: "crash")
       expect(response).to redirect_to(new_session_path)
     end
+  end
+
+  it "shows areas in the categorization card and sidebar" do
+    area = create(:feature_group, name: "Replication", area: true)
+    child = create(:feature_group, name: "Slots tuning", parent: area)
+    create(:feature_group_topic, feature_group: child, topic: bug("Slot crash").topic)
+    bug("Plain crash")
+    get "/dashboard/bugs", params: { tab: "statistics" }
+    card = page.css("section.bug-card").find { |c| c.at_css("h2")&.text == "Areas" }
+    expect(card).to be_present
+    expect(card.css("a").map { |a| a.text.squish }).to include("1 without an area")
+    expect(card.at_css("a[href*='group=#{area.slug}']")).to be_present
+    options = page.css("select[name=group] option").map { |o| [ o.text, o["value"] ] }
+    expect(options).to eq([ [ "All", "" ], [ "No area", "none" ], [ "Replication", area.slug ], [ "Replication \u203a Slots tuning", child.slug ] ])
+    expect(page.at_css("label[for=bug-filter-group]").text).to eq("Area or group")
+  end
+
+  it "rolls areas up by category in the card and offers categories in the sidebar" do
+    cat = create(:feature_group, name: "Replication and backup", category: true)
+    area = create(:feature_group, name: "Replication", area: true, parent: cat)
+    child = create(:feature_group, name: "Slots tuning", parent: area)
+    loose = create(:feature_group, name: "Free area", area: true)
+    create(:feature_group_topic, feature_group: child, topic: bug("Slot crash").topic)
+    create(:feature_group_topic, feature_group: loose, topic: bug("Loose crash").topic)
+    get "/dashboard/bugs", params: { tab: "statistics" }
+    card = page.css("section.bug-card").find { |c| c.at_css("h2")&.text == "Areas" }
+    expect(card.at_css("a[href*='group=#{cat.slug}']")).to be_present
+    expect(card.at_css("a[href*='group=#{area.slug}']")).to be_present
+    expect(card.at_css("a[href*='group=#{loose.slug}']")).to be_present
+    expect(card.text.index("Replication and backup")).to be < card.text.index("Free area")
+    options = page.css("select[name=group] option").map { |o| [ o.text, o["value"] ] }
+    expect(options).to eq([ [ "All", "" ], [ "No area", "none" ], [ "Replication and backup (category)", cat.slug ],
+                            [ "Free area", loose.slug ], [ "Replication", area.slug ], [ "Replication \u203a Slots tuning", child.slug ] ])
   end
 
   it "adds a nav link" do

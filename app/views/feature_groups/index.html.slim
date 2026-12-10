@@ -1,14 +1,27 @@
 .feature-group-page
   h1 Features
-  - if @groups.empty?
+  - loose = @areas_by_category.fetch(nil, [])
+  - if @categories.empty? && loose.empty? && @unsorted.empty?
     p.sidebar-muted No feature groups yet.
   - else
-    ul.feature-group-list
-      - @groups.each do |g|
-        - s = @stats[g.id]
-        li
-          = link_to g.name, feature_group_path(g.slug)
-          span.feature-group-meta
-            = pluralize(s[:count], "thread")
-            - if s[:latest]
-              = " · last activity #{time_ago_in_words(s[:latest])} ago"
+    - @categories.each do |c|
+      section.feature-group-category
+        h2 = link_to c.name, feature_group_path(c.slug)
+        = render "feature_groups/meta", stats: @stats[c.id]
+        - @areas_by_category.fetch(c.id, []).each do |a|
+          = render "feature_groups/area", area: a, heading: :h3
+    - if loose.any?
+      - if @categories.any?
+        section.feature-group-category
+          h2 Other areas
+          - loose.each do |a|
+            = render "feature_groups/area", area: a, heading: :h3
+      - else
+        - loose.each do |a|
+          = render "feature_groups/area", area: a, heading: :h2
+    - if @unsorted.any?
+      section.feature-group-area
+        h2 Unsorted
+        ul.feature-group-list
+          - @unsorted.each do |g|
+            = render "feature_groups/row", group: g, stats: @stats[g.id]

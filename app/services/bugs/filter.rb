@@ -91,9 +91,10 @@ module Bugs
       if value == "none"
         rel.where.not(topic_id: Dashboard::GROUPED_TOPICS)
       else
+        ids = FeatureGroup.find_by(slug: value)&.surviving&.subtree_ids.to_a
         rel.where(topic_id: FeatureGroupTopic.joins(:feature_group)
           .joins("JOIN feature_groups eg ON eg.id = COALESCE(feature_groups.merged_into_id, feature_groups.id)")
-          .where("eg.slug = ?", value).select(:topic_id))
+          .where("eg.id IN (?)", ids.presence || [ 0 ]).select(:topic_id))
       end
     end
 

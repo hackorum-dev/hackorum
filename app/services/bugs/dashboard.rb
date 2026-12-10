@@ -20,7 +20,7 @@ module Bugs
       human_only: ->(s) { s.human_not_a_bug.where.not(id: BugState.llm_not_a_bug.select(:id)) }
     }.freeze
 
-    GROUPED_TOPICS = FeatureGroupTopic.where.not(feature_group_id: nil).select(:topic_id)
+    GROUPED_TOPICS = FeatureGroupTopic.with_area.select(:topic_id)
 
     REPORTED_AT = "COALESCE(bt.reported_at, (SELECT t.created_at FROM topics t WHERE t.id = bug_states.topic_id))".freeze
 
@@ -108,13 +108,10 @@ module Bugs
       BugState::EFFECTS.to_h { |v| [ v, counts[v].to_i ] }
     end
 
-    def groups
-      counts = @scope
-        .joins("LEFT JOIN feature_group_topics fgt ON fgt.topic_id = bug_states.topic_id")
-        .joins("LEFT JOIN feature_groups fg ON fg.id = fgt.feature_group_id")
-        .group("COALESCE(fg.merged_into_id, fg.id)").count
-      records = FeatureGroup.where(id: counts.keys.compact).index_by(&:id)
-      counts.map { |id, n| [ records[id], n ] }.sort_by { |g, n| [ -n, g&.name.to_s ] }
+    def groups = rollup(FeatureGroup.area_id_sql("eg"))
+
+    def categories
+      rollup(FeatureGroup.category_id_sql("ag"), "LEFT JOIN feature_groups ag ON ag.id = #{FeatureGroup.area_id_sql('eg')}")
     end
 
     def not_a_bug
@@ -127,6 +124,17 @@ module Bugs
     end
 
     private
+
+    def rollup(key_sql, extra_join = nil)
+      rel = @scope
+        .joins("LEFT JOIN feature_group_topics fgt ON fgt.topic_id = bug_states.topic_id")
+        .joins("LEFT JOIN feature_groups fg ON fg.id = fgt.feature_group_id")
+        .joins("LEFT JOIN feature_groups eg ON eg.id = COALESCE(fg.merged_into_id, fg.id)")
+      rel = rel.joins(extra_join) if extra_join
+      counts = rel.group(Arel.sql(key_sql)).count
+      records = FeatureGroup.where(id: counts.keys.compact).index_by(&:id)
+      counts.map { |id, n| [ records[id], n ] }.sort_by { |g, n| [ g ? 0 : 1, -n, g&.name.to_s ] }
+    end
 
     def confirmed
       @scope.where(verdict: "confirmed_bug")

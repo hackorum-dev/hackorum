@@ -28,6 +28,27 @@ RSpec.describe "Search group: selector", type: :service do
     expect(ids("group:#{group.slug}")).to contain_exactly(grouped.id)
   end
 
+  it "area includes child group threads" do
+    area = create(:feature_group, name: "Backup area", area: true)
+    child = create(:feature_group, name: "Child", parent: area)
+    kid_topic = create(:topic)
+    create(:feature_group_topic, feature_group: child, topic: kid_topic)
+    expect(ids("group:#{area.slug}")).to contain_exactly(kid_topic.id)
+    expect(ids("group:#{child.slug}")).to contain_exactly(kid_topic.id)
+    expect(ids("group:#{group.slug}")).to contain_exactly(grouped.id)
+  end
+
+  it "category includes its areas and their groups" do
+    cat = create(:feature_group, name: "Replication and backup", category: true)
+    area = create(:feature_group, name: "Backup area", area: true, parent: cat)
+    child = create(:feature_group, name: "Child", parent: area)
+    area_topic = create(:topic)
+    kid_topic = create(:topic)
+    create(:feature_group_topic, feature_group: area, topic: area_topic)
+    create(:feature_group_topic, feature_group: child, topic: kid_topic)
+    expect(ids("group:#{cat.slug}")).to contain_exactly(area_topic.id, kid_topic.id)
+  end
+
   it "finds by name in other case" do
     expect(ids('group:"incremental BACKUP"')).to contain_exactly(grouped.id)
   end

@@ -91,6 +91,18 @@ RSpec.describe Topics::RelatedThreads do
       expect(described_class.new(bug).entries.map { |e| e[:topic] }).to eq([ patch, linked_sibling, sibling ])
     end
 
+    it "has no siblings when the node is an area" do
+      group.update!(area: true)
+      rel = described_class.new(bug)
+      expect(rel.feature_group).to eq(group)
+      expect(rel.entries.map { |e| e[:topic] }).not_to include(sibling)
+    end
+
+    it "lists siblings in a child group" do
+      group.update!(parent: create(:feature_group, area: true))
+      expect(described_class.new(bug).entries.map { |e| e[:topic] }).to include(sibling)
+    end
+
     it "ignores merged-away siblings" do
       sibling.update!(merged_into_topic_id: bug.id)
       expect(described_class.new(bug).entries.map { |e| e[:topic] }).not_to include(sibling)

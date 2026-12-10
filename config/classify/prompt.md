@@ -16,11 +16,13 @@ After these instructions come, under "This thread":
   commitfest entry with this one, or mention it or are mentioned by it; a
   commit here that refers to another thread's commit, or a message that
   mentions a commit hash, links the threads too), with
-  their classification tags and group when known, each line starting with
-  `topic <id>:`; the thread's current group.
-- Candidate groups: existing feature groups this thread may belong to.
-  `groups.tsv` in the working directory lists every feature group (id, name,
-  thread count, summary).
+  their classification tags and group or area when known, each line starting
+  with `topic <id>:`; the thread's current group or area.
+- Candidate groups: every area with its category in brackets, then existing
+  feature groups this thread may belong to, shown as "Area > Group".
+  `groups.tsv` in the working directory lists every category, area and
+  feature group (id, area flag: `yes` or `category`, parent id: the category
+  of an area or the area of a group, name, thread count, summary).
 - Previous answer: the answer of an earlier run on this thread, if any.
 - Thread: the messages, oldest first.
 
@@ -44,8 +46,9 @@ it is developed.
 3. `enhancement`: for `feature` and `performance` only, whether it builds on an
    existing feature.
 4. `not_a_bug`: for `bug` only, whether the thread concluded there is no bug.
-5. `group`: the long-running feature effort the thread belongs to, if any.
-6. `join_linked`: linked threads to put in the same group.
+5. `group`: the area, or the feature group inside an area, the thread belongs
+   to.
+6. `join_linked`: linked threads to put in the same feature group.
 7. `feature_name`, `evidence` and `confidence`.
 
 Judge the thread as a whole: what the work is, not which list it is on or what
@@ -147,59 +150,81 @@ other kinds.
 
 ### Group
 
-A feature group is a long-running effort that spans many threads and often
-several release cycles, for example "SQL/PGQ" or "Asynchronous I/O"; it is not
-one deliverable. Threads about a part of it (a sub-feature, a fix in it, a
-refactoring done for it, its tests or docs) belong to the group, each with its
-own kind and size. Not every thread needs a group.
+Areas and feature groups form a two-level tree. An area is a part of
+PostgreSQL, a subsystem like "Planner", "psql" or "Logical replication". A
+feature group is a long-running effort inside an area that spans many threads
+and often several release cycles, for example "SQL/PGQ" or "Asynchronous
+I/O"; it is not one deliverable. Threads about a part of an effort (a
+sub-feature, a fix in it, a refactoring done for it, its tests or docs) belong
+to its group, each with its own kind and size. Areas are fixed: you never
+create one. Categories only organize areas: never pick one as `id` or
+`new_parent_id`.
 
-- `feature` of size moderate or major, and `performance` of size major, always
-  get a group: a candidate, or a new group when none fits, even if the thread
-  is alone. `feature` and `performance` of size minor, and every other kind,
-  join an existing group or stay ungrouped; they never start a new one.
-- Part of an existing effort: pick it from the candidate groups,
-  `{"id": <group id>, "new_name": null, "new_summary": null}`. The candidates
-  include the groups of linked threads and the thread's current group, if it
-  has one; the facts show both. The candidates are the likely ones: when none
-  fits, search `groups.tsv` (grep -i is fine) before proposing a new group.
-  A current group may be a suggestion from an automatic first pass: keep it
-  when it fits, replace it when it does not.
-- Part of, or the start of, a larger effort that no candidate covers: propose
-  a new group, `{"id": null, "new_name": "<name>", "new_summary": "<one or
-  two sentences on what the effort is>"}`. Name it after the effort as
-  developers call it ("Temporal tables", "Logical replication of sequences"),
-  not after this patch. Do not propose a variant of a candidate's name; use
-  that candidate instead.
-- A one-off thread stays ungrouped: `{"id": null, "new_name": null,
-  "new_summary": null}`. Most bug reports, small features, refactors, docs and
-  test changes are one-off. A bug in a feature that has a group (for example a
-  crash in a recently committed piece of it) belongs to that group.
+Every thread gets the most specific node that fits: a feature group when one
+fits, else the area the work is in. This holds for every kind: a bug report, a
+refactoring or a docs fix gets at least its area.
+
+- Part of an existing effort: pick the group from the candidate groups,
+  `{"id": <group id>, "new_name": null, "new_summary": null,
+  "new_parent_id": null}`. The candidates include the groups of linked threads
+  and the thread's current group, if it has one; the facts show both. The
+  candidates are the likely ones: when none fits, search `groups.tsv` (grep -i
+  is fine) before settling on an area or proposing a new group. A current
+  group may be a suggestion from an automatic first pass: keep it when it
+  fits, replace it when it does not. A bug in a feature that has a group (for
+  example a crash in a recently committed piece of it) belongs to that group.
+- No group fits: pick the area, `{"id": <area id>, "new_name": null,
+  "new_summary": null, "new_parent_id": null}`. Most bug reports, small
+  features, refactors, docs and test changes are one-off work and land here.
+- A new group: a `feature` or `performance` thread of size major that no
+  group covers gets a new group under its area, even when it is alone. Other
+  threads start a new group only when `join_linked` is non-empty and no group
+  covers the effort. A new group is `{"id": null, "new_name": "<name>",
+  "new_summary": "<one or two sentences on what the effort is>",
+  "new_parent_id": <area id>}`; the parent is an existing area. Name the
+  group after the effort as developers call it ("Temporal tables", "Logical
+  replication of sequences"), not after this patch. Do not propose a variant
+  of an existing group's or area's name; use that one instead. Every other
+  thread joins an existing group or an area; it never starts a new group.
+- No node: `{"id": null, "new_name": null, "new_summary": null,
+  "new_parent_id": null}`, only when no area fits at all. That should be rare:
+  process and meta threads (release planning, commitfest management, policies)
+  go to the "Development process" area, threads about software that is not
+  PostgreSQL (installers, pgAdmin, drivers) to "Not PostgreSQL", and
+  extensions, tools and forks developed outside the PostgreSQL tree to
+  "Out-of-core projects" or one of its groups.
 
 ### Join linked
 
 `join_linked`: ids of linked threads (from the facts, the number after
-`topic`) that have no group and belong to the same effort as this thread,
-typically the earlier piece of a feature this thread continues. Empty when
-none.
+`topic`) that have no group or area yet and belong to the same effort as this
+thread, typically the earlier piece of a feature this thread continues. Only
+when `group` is a feature group (an existing one or a new one), never an area:
+threads that only share an area are not joined. Empty otherwise.
 
 ### Rechecks
 
 When there is a previous answer, this thread was classified before and has new
 messages since. Keep the earlier values unless the new messages, or a clear
 mistake in the earlier answer, call for a change. Do not flip between two
-close calls.
+close calls. An earlier answer with no group, or with a group not shown under
+an area, predates areas: pick a node by the rules above; that is not a flip.
 
 ### Output
 
 - `kind`, `size`, `enhancement`, `not_a_bug`, `group` and `join_linked` as
   above. `size` and `enhancement` are null unless `kind` is `feature` or
   `performance`; `not_a_bug` is false unless `kind` is `bug`.
+- `group`: `id` is the chosen group or area, null for a new group or no node.
+  `new_name`, `new_summary` and `new_parent_id` (the id of an existing area)
+  are set only for a new group; null otherwise.
 - `feature_name`: a short name, a few words, for what the thread is about,
   e.g. "COPY ON_ERROR set_null", "WAL statistics in pg_stat_io", "crash in
   ALTER TABLE SET EXPRESSION". Name the feature or the bug, not the patch
   version.
 - `evidence`: 2 to 5 short lines, each citing message numbers like [003]:
-  why this kind, why this size, the outcome of a bug report, the group.
+  why this kind, why this size, the outcome of a bug report, the group or
+  area.
 - `confidence`: `high` when the thread makes the answer clear, `medium` when
   you made a judgment call between two close options, `low` when the thread
   is too thin or too confusing to tell.

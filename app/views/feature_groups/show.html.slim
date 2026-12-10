@@ -1,9 +1,16 @@
 - content_for :title, @group.name
 .feature-group-page
   p.feature-group-back = link_to "All features", feature_groups_path
+  - if @crumbs.any?
+    p.feature-group-crumb = safe_join(@crumbs.map { |c| link_to(c.name, feature_group_path(c.slug)) }, " \u203a ")
   h1 = @group.name
   - if @group.summary.present?
     p.feature-group-summary = @group.summary
+  - if @children.any?
+    h2 Groups
+    ul.feature-group-list
+      - @children.each do |c|
+        li = link_to c.name, feature_group_path(c.slug)
   - if @versions.any?
     h2 Versions
     ul.feature-group-versions

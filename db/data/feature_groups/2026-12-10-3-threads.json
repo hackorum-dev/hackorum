@@ -1,0 +1,7199 @@
+{
+ "kind": "threads",
+ "entries": [
+  {
+   "topic_id": 27957,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "semi/anti join selectivity misestimate"
+  },
+  {
+   "topic_id": 47407,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "ownership change permission check"
+  },
+  {
+   "topic_id": 47716,
+   "before": null,
+   "node": "Development process",
+   "rationale": "cfbot site issue"
+  },
+  {
+   "topic_id": 48012,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "join selectivity from MCV stats"
+  },
+  {
+   "topic_id": 48361,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "pg_regress option"
+  },
+  {
+   "topic_id": 48699,
+   "before": null,
+   "node": "COPY",
+   "rationale": "COPY default prepared during restore"
+  },
+  {
+   "topic_id": 49014,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "compiler warning"
+  },
+  {
+   "topic_id": 49486,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "sanitizer build slowdown"
+  },
+  {
+   "topic_id": 49782,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "ecpg debug logging overread"
+  },
+  {
+   "topic_id": 50143,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "pg_ctl on Windows"
+  },
+  {
+   "topic_id": 50388,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "GCC warning in release build"
+  },
+  {
+   "topic_id": 50695,
+   "before": null,
+   "node": "Buffer manager and I/O",
+   "rationale": "temp table buffer extension"
+  },
+  {
+   "topic_id": 51025,
+   "before": null,
+   "node": "Heap free space management",
+   "rationale": "FSM page recovery"
+  },
+  {
+   "topic_id": 51309,
+   "before": null,
+   "node": "libpq",
+   "rationale": "libpq connection error message"
+  },
+  {
+   "topic_id": 51686,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "frontend linking of backend CRC code"
+  },
+  {
+   "topic_id": 52235,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "pg_control read during write"
+  },
+  {
+   "topic_id": 52579,
+   "before": null,
+   "node": "Numeric types and math",
+   "rationale": "to_char numeric formatting"
+  },
+  {
+   "topic_id": 53057,
+   "before": null,
+   "node": "Development process",
+   "rationale": "buildfarm client issue"
+  },
+  {
+   "topic_id": 53451,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "intarray selectivity crash"
+  },
+  {
+   "topic_id": 71597,
+   "before": null,
+   "node": "psql",
+   "rationale": "psql signal handling"
+  },
+  {
+   "topic_id": 71731,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "pglogical extension"
+  },
+  {
+   "topic_id": 71808,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "package repository issue"
+  },
+  {
+   "topic_id": 71859,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "delete through updatable view on catalog"
+  },
+  {
+   "topic_id": 71909,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "bytea output size limit"
+  },
+  {
+   "topic_id": 71966,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "OS jail crash"
+  },
+  {
+   "topic_id": 72024,
+   "before": null,
+   "node": "Executor",
+   "rationale": "memory growth in subquery execution"
+  },
+  {
+   "topic_id": 72082,
+   "before": null,
+   "node": "Index infrastructure",
+   "rationale": "index inconsistency fixed by REINDEX"
+  },
+  {
+   "topic_id": 72148,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "connection limit"
+  },
+  {
+   "topic_id": 72217,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "constraint trigger rename"
+  },
+  {
+   "topic_id": 72276,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "installer"
+  },
+  {
+   "topic_id": 72335,
+   "before": null,
+   "node": "GIN indexes",
+   "rationale": "GIN split assertion"
+  },
+  {
+   "topic_id": 72392,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "repeated abort cleanup"
+  },
+  {
+   "topic_id": 72443,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "LISTEN/NOTIFY queue status"
+  },
+  {
+   "topic_id": 72481,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "package signing"
+  },
+  {
+   "topic_id": 72516,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "pg_ctl on Windows"
+  },
+  {
+   "topic_id": 72579,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "package signing"
+  },
+  {
+   "topic_id": 72638,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "installer"
+  },
+  {
+   "topic_id": 72700,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "installer encoding problem"
+  },
+  {
+   "topic_id": 72752,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "alias identifier question"
+  },
+  {
+   "topic_id": 72800,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "ecpg use-after-free"
+  },
+  {
+   "topic_id": 72848,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "pgAdmin restore"
+  },
+  {
+   "topic_id": 72886,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "primary key violation question"
+  },
+  {
+   "topic_id": 72961,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "PITR with DROP DATABASE"
+  },
+  {
+   "topic_id": 73034,
+   "before": null,
+   "node": "Planner",
+   "rationale": "wrong join result"
+  },
+  {
+   "topic_id": 73120,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "package repository"
+  },
+  {
+   "topic_id": 73171,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "installer"
+  },
+  {
+   "topic_id": 73245,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "package repository"
+  },
+  {
+   "topic_id": 73302,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "timestamptz interval arithmetic"
+  },
+  {
+   "topic_id": 73389,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "package dependency"
+  },
+  {
+   "topic_id": 73432,
+   "before": null,
+   "node": "Planner",
+   "rationale": "min/max partial index plan"
+  },
+  {
+   "topic_id": 73506,
+   "before": null,
+   "node": "Authentication",
+   "rationale": "RADIUS packet"
+  },
+  {
+   "topic_id": 77785,
+   "before": null,
+   "node": "Documentation",
+   "rationale": "docs site search"
+  },
+  {
+   "topic_id": 139319,
+   "before": null,
+   "node": "Buffer manager and I/O",
+   "rationale": "fsync request handling"
+  },
+  {
+   "topic_id": 139492,
+   "before": null,
+   "node": "Development process",
+   "rationale": "gitweb link issue"
+  },
+  {
+   "topic_id": 139764,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "record field expansion"
+  },
+  {
+   "topic_id": 248622,
+   "before": null,
+   "node": "COPY",
+   "rationale": "COPY FROM target check"
+  },
+  {
+   "topic_id": 252984,
+   "before": null,
+   "node": "GIN indexes",
+   "rationale": "GIN pending list scan"
+  },
+  {
+   "topic_id": 253223,
+   "before": null,
+   "node": "TOAST",
+   "rationale": "lock lost during toast update"
+  },
+  {
+   "topic_id": 253290,
+   "before": null,
+   "node": "REINDEX CONCURRENTLY",
+   "rationale": "missing toast chunk with concurrent reindex"
+  },
+  {
+   "topic_id": 253415,
+   "before": null,
+   "node": "Planner",
+   "rationale": "qual pushdown wrong result"
+  },
+  {
+   "topic_id": 253659,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "to_date field range"
+  },
+  {
+   "topic_id": 253778,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "standby recovery stuck"
+  },
+  {
+   "topic_id": 253855,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pg_trgm threshold"
+  },
+  {
+   "topic_id": 254001,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "OS removes shared memory objects"
+  },
+  {
+   "topic_id": 254165,
+   "before": null,
+   "node": "Development process",
+   "rationale": "list of unrelated regressions"
+  },
+  {
+   "topic_id": 254341,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pgcrypto test generator"
+  },
+  {
+   "topic_id": 254443,
+   "before": null,
+   "node": "libpq",
+   "rationale": "PQsocketPoll bounds"
+  },
+  {
+   "topic_id": 254520,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "cube comparison"
+  },
+  {
+   "topic_id": 258334,
+   "before": null,
+   "node": "GIN indexes",
+   "rationale": "GIN pending cleanup race"
+  },
+  {
+   "topic_id": 258499,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "hstore expression index"
+  },
+  {
+   "topic_id": 259248,
+   "before": null,
+   "node": "Other procedural languages",
+   "rationale": "PL/Python crash"
+  },
+  {
+   "topic_id": 259585,
+   "before": null,
+   "node": "pg_waldump",
+   "rationale": "pg_waldump tar handling"
+  },
+  {
+   "topic_id": 259811,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "fuzzystrmatch levenshtein"
+  },
+  {
+   "topic_id": 259981,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "temp dependency column loss"
+  },
+  {
+   "topic_id": 260201,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "standby page writes"
+  },
+  {
+   "topic_id": 33422,
+   "before": null,
+   "node": "XML",
+   "rationale": "xml error memory context"
+  },
+  {
+   "topic_id": 47409,
+   "before": null,
+   "node": "Documentation",
+   "rationale": "doc build advice"
+  },
+  {
+   "topic_id": 47751,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "privilege check race"
+  },
+  {
+   "topic_id": 48123,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_dump policies"
+  },
+  {
+   "topic_id": 48366,
+   "before": null,
+   "node": "psql",
+   "rationale": "\\dp ACL display"
+  },
+  {
+   "topic_id": 48754,
+   "before": null,
+   "node": "Logging and error reporting",
+   "rationale": "errcode mapping"
+  },
+  {
+   "topic_id": 49106,
+   "before": null,
+   "node": "Authentication",
+   "rationale": "GSSAPI crash"
+  },
+  {
+   "topic_id": 49546,
+   "before": null,
+   "node": "Parallel pg_dump",
+   "rationale": "parallel dump race report"
+  },
+  {
+   "topic_id": 49791,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "IPC::Run test issues"
+  },
+  {
+   "topic_id": 50195,
+   "before": null,
+   "node": "CREATE EXTENSION",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 50432,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "wait event set Windows"
+  },
+  {
+   "topic_id": 50696,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "PITR dropped database"
+  },
+  {
+   "topic_id": 51033,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "full page writes WAL record"
+  },
+  {
+   "topic_id": 51331,
+   "before": null,
+   "node": "Functions and procedures",
+   "rationale": "concurrent function DDL"
+  },
+  {
+   "topic_id": 51776,
+   "before": null,
+   "node": "Development process",
+   "rationale": "commitfest website"
+  },
+  {
+   "topic_id": 52253,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "drop column whole-row"
+  },
+  {
+   "topic_id": 52581,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Windows gettimeofday"
+  },
+  {
+   "topic_id": 53078,
+   "before": null,
+   "node": "Wire protocol",
+   "rationale": "statement timeout after complete"
+  },
+  {
+   "topic_id": 53464,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "pg_proc.dat defaults"
+  },
+  {
+   "topic_id": 71627,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "backend start OOM crash"
+  },
+  {
+   "topic_id": 71738,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_dump namespace error"
+  },
+  {
+   "topic_id": 71810,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "restore failure"
+  },
+  {
+   "topic_id": 71860,
+   "before": null,
+   "node": "TOAST",
+   "rationale": "detoast crash"
+  },
+  {
+   "topic_id": 71910,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "polygon comparison"
+  },
+  {
+   "topic_id": 71974,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows service"
+  },
+  {
+   "topic_id": 72028,
+   "before": null,
+   "node": "Authentication",
+   "rationale": "hba token length"
+  },
+  {
+   "topic_id": 72083,
+   "before": null,
+   "node": "EXPLAIN",
+   "rationale": "EXPLAIN VERBOSE custom scan"
+  },
+  {
+   "topic_id": 72155,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Stack Builder"
+  },
+  {
+   "topic_id": 72219,
+   "before": null,
+   "node": "Tuple deformation performance",
+   "rationale": "null test slow on late column"
+  },
+  {
+   "topic_id": 72279,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "standby replay drop database"
+  },
+  {
+   "topic_id": 72338,
+   "before": null,
+   "node": "Planner",
+   "rationale": "slow query, likely plan"
+  },
+  {
+   "topic_id": 72393,
+   "before": null,
+   "node": "Planner",
+   "rationale": "cast evaluated before filter"
+  },
+  {
+   "topic_id": 72444,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PostGIS package"
+  },
+  {
+   "topic_id": 72482,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PGDG repo"
+  },
+  {
+   "topic_id": 72517,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer"
+  },
+  {
+   "topic_id": 72582,
+   "before": null,
+   "node": "B-tree indexes",
+   "rationale": "duplicate primary key"
+  },
+  {
+   "topic_id": 72643,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "installer"
+  },
+  {
+   "topic_id": 72703,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "pgAdmin display"
+  },
+  {
+   "topic_id": 72759,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "installer"
+  },
+  {
+   "topic_id": 72801,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "ECPG preprocessor"
+  },
+  {
+   "topic_id": 72849,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "message encoding"
+  },
+  {
+   "topic_id": 72887,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "parser nesting memory"
+  },
+  {
+   "topic_id": 72963,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "pgtypes alloc"
+  },
+  {
+   "topic_id": 73039,
+   "before": null,
+   "node": "Planner",
+   "rationale": "NOT IN subplan plan"
+  },
+  {
+   "topic_id": 73122,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PGDG repo"
+  },
+  {
+   "topic_id": 73176,
+   "before": null,
+   "node": "Planner",
+   "rationale": "plan change in 17"
+  },
+  {
+   "topic_id": 73246,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "repo metadata"
+  },
+  {
+   "topic_id": 73307,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "APT packaging"
+  },
+  {
+   "topic_id": 73390,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "pgAdmin"
+  },
+  {
+   "topic_id": 73442,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "installer"
+  },
+  {
+   "topic_id": 73512,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_dump hang"
+  },
+  {
+   "topic_id": 77856,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "ECPG docs"
+  },
+  {
+   "topic_id": 139325,
+   "before": null,
+   "node": "Plan caching and prepared statements",
+   "rationale": "cached plan after ALTER TYPE"
+  },
+  {
+   "topic_id": 139499,
+   "before": null,
+   "node": "Arrays, ranges and composite types",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 139772,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PGDG packages"
+  },
+  {
+   "topic_id": 248624,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "pg_ctl Windows"
+  },
+  {
+   "topic_id": 252986,
+   "before": null,
+   "node": "psql scripting",
+   "rationale": "psql single-step"
+  },
+  {
+   "topic_id": 253224,
+   "before": null,
+   "node": "psql",
+   "rationale": "\\dn quoting"
+  },
+  {
+   "topic_id": 253293,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "pgcrypto crypt"
+  },
+  {
+   "topic_id": 253431,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "pg_class corruption vacuum"
+  },
+  {
+   "topic_id": 253660,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "to_date ranges"
+  },
+  {
+   "topic_id": 253781,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "shmem size"
+  },
+  {
+   "topic_id": 253856,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "base64 decode"
+  },
+  {
+   "topic_id": 254008,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "NOT IN type resolution"
+  },
+  {
+   "topic_id": 254179,
+   "before": null,
+   "node": "Parallel reindexdb jobs",
+   "rationale": "reindexdb schema lookup"
+  },
+  {
+   "topic_id": 254342,
+   "before": null,
+   "node": "Executor",
+   "rationale": "EPQ initplan crash"
+  },
+  {
+   "topic_id": 254445,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "2PC prepare LSN race"
+  },
+  {
+   "topic_id": 254525,
+   "before": null,
+   "node": "Heap and table access methods",
+   "rationale": "lost key share lock"
+  },
+  {
+   "topic_id": 258336,
+   "before": null,
+   "node": "XML",
+   "rationale": "XMLROOT declaration"
+  },
+  {
+   "topic_id": 258545,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "interval parsing"
+  },
+  {
+   "topic_id": 259257,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "psqlODBC driver"
+  },
+  {
+   "topic_id": 259592,
+   "before": null,
+   "node": "Memory management",
+   "rationale": "simplehash OOM"
+  },
+  {
+   "topic_id": 259823,
+   "before": null,
+   "node": "EXPLAIN",
+   "rationale": "EXPLAIN ANALYZE read-only"
+  },
+  {
+   "topic_id": 259982,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "option_parse_int"
+  },
+  {
+   "topic_id": 260208,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "DROP OWNED default ACL"
+  },
+  {
+   "topic_id": 37261,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "Orphaned files after crash recovery"
+  },
+  {
+   "topic_id": 47415,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "btree_gist inet opclass wrong results"
+  },
+  {
+   "topic_id": 47777,
+   "before": null,
+   "node": "Locking",
+   "rationale": "Local lock hash memory context mismatch"
+  },
+  {
+   "topic_id": 48145,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "Prepared transaction duplicate during recovery"
+  },
+  {
+   "topic_id": 48374,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "DefineSequence compiler warning"
+  },
+  {
+   "topic_id": 48767,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "Vacuum skips index scan, stale relpages"
+  },
+  {
+   "topic_id": 49131,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM compiler LTO incompatibility"
+  },
+  {
+   "topic_id": 49561,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "get_actual_variable_range scanning many index pages"
+  },
+  {
+   "topic_id": 49824,
+   "before": null,
+   "node": "Executor",
+   "rationale": "Valgrind warning in tuplestore on ARM"
+  },
+  {
+   "topic_id": 50214,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Windows socket behavior"
+  },
+  {
+   "topic_id": 50448,
+   "before": null,
+   "node": "psql",
+   "rationale": "\\d catalog query race with ALTER TYPE"
+  },
+  {
+   "topic_id": 50720,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "ECPG test null dereference"
+  },
+  {
+   "topic_id": 51046,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "pg_receivewal leak"
+  },
+  {
+   "topic_id": 51335,
+   "before": null,
+   "node": "Locking",
+   "rationale": "Deadlock on concurrent inserts"
+  },
+  {
+   "topic_id": 51784,
+   "before": null,
+   "node": "libpq",
+   "rationale": "connection failure handling"
+  },
+  {
+   "topic_id": 52259,
+   "before": null,
+   "node": "COPY",
+   "rationale": "binary COPY buffer accounting"
+  },
+  {
+   "topic_id": 52587,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "Windows orphaned backends after postmaster crash"
+  },
+  {
+   "topic_id": 53145,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pg_trgm flexible array allocation"
+  },
+  {
+   "topic_id": 53465,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "postmaster crash restart blocks pg_ctl stop"
+  },
+  {
+   "topic_id": 71637,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "Recovery fails after unlogged table creation"
+  },
+  {
+   "topic_id": 71746,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "CTAS snapshot timing after lock wait"
+  },
+  {
+   "topic_id": 71811,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "pg_notify duplicate delivery"
+  },
+  {
+   "topic_id": 71861,
+   "before": null,
+   "node": "Extension infrastructure",
+   "rationale": "Custom type crash in output function"
+  },
+  {
+   "topic_id": 71911,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "pgAgent password problem"
+  },
+  {
+   "topic_id": 71978,
+   "before": null,
+   "node": "psql",
+   "rationale": "psql crash on connect"
+  },
+  {
+   "topic_id": 72031,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Bad plan for tuple IN list"
+  },
+  {
+   "topic_id": 72086,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pg_visibility check false positives"
+  },
+  {
+   "topic_id": 72162,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "btree_gist char padding stripped"
+  },
+  {
+   "topic_id": 72221,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "Windows locale name removed"
+  },
+  {
+   "topic_id": 72281,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "VACUUM ANALYZE aborts on concurrent DROP"
+  },
+  {
+   "topic_id": 72344,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "psycopg2 RPM issue"
+  },
+  {
+   "topic_id": 72395,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": ".NET provider connection problems"
+  },
+  {
+   "topic_id": 72448,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Missing WindowFunc in subplan target list"
+  },
+  {
+   "topic_id": 72486,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "Polymorphic function result mismatch after ALTER"
+  },
+  {
+   "topic_id": 72521,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM SELinux labels"
+  },
+  {
+   "topic_id": 72583,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Stack Builder certificate warning"
+  },
+  {
+   "topic_id": 72647,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM dependency problem"
+  },
+  {
+   "topic_id": 72704,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "ODBC driver parameter syntax"
+  },
+  {
+   "topic_id": 72762,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "Server segfault during pg_dump"
+  },
+  {
+   "topic_id": 72803,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "ALTER COLUMN TYPE drops statistics"
+  },
+  {
+   "topic_id": 72851,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "ALTER ROLE SET ROLE broken"
+  },
+  {
+   "topic_id": 72895,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Client shows wrong server version"
+  },
+  {
+   "topic_id": 72964,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "ecpg null dereference"
+  },
+  {
+   "topic_id": 73042,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Row estimate error with ProjectSet under Gather"
+  },
+  {
+   "topic_id": 73125,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "Foreign key drop failure"
+  },
+  {
+   "topic_id": 73182,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Windows shared memory reservation failure"
+  },
+  {
+   "topic_id": 73247,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Empty repo signature"
+  },
+  {
+   "topic_id": 73308,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Empty repo signature"
+  },
+  {
+   "topic_id": 73391,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 73446,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Double-counted PathTarget costs"
+  },
+  {
+   "topic_id": 73514,
+   "before": null,
+   "node": "TOAST",
+   "rationale": "TOAST snapshot assertion"
+  },
+  {
+   "topic_id": 77872,
+   "before": null,
+   "node": "psql",
+   "rationale": "\\sf tab completion overloads"
+  },
+  {
+   "topic_id": 139339,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Missing Patroni RPM"
+  },
+  {
+   "topic_id": 139500,
+   "before": null,
+   "node": "Executor",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 139783,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "substring UTF-8 errors"
+  },
+  {
+   "topic_id": 248628,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 253001,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 253227,
+   "before": null,
+   "node": "Native Windows ARM64 support",
+   "rationale": "aarch64 MinGW setjmp build"
+  },
+  {
+   "topic_id": 253294,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "citext split_part semantics"
+  },
+  {
+   "topic_id": 253449,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "VACUUM underestimates reltuples"
+  },
+  {
+   "topic_id": 253674,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "Full-page image hole bounds"
+  },
+  {
+   "topic_id": 253786,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "SET TABLESPACE rollback index corruption"
+  },
+  {
+   "topic_id": 253863,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "information_schema usage_privileges sequence owner"
+  },
+  {
+   "topic_id": 254032,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "SET STORAGE corrupts index metadata"
+  },
+  {
+   "topic_id": 254187,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "ROW() deparse misparse"
+  },
+  {
+   "topic_id": 254347,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "ALTER DOMAIN DROP CONSTRAINT inval error"
+  },
+  {
+   "topic_id": 254447,
+   "before": null,
+   "node": "Backup and archiving",
+   "rationale": "Base backup stack buffer crash"
+  },
+  {
+   "topic_id": 254529,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "Refresh database frozen IDs"
+  },
+  {
+   "topic_id": 258340,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "statement_timeout races"
+  },
+  {
+   "topic_id": 258564,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "SIGFPE handling in workers"
+  },
+  {
+   "topic_id": 259259,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "FILE_COPY WAL replay data loss"
+  },
+  {
+   "topic_id": 259594,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "WAL consistency check on zero pages"
+  },
+  {
+   "topic_id": 259825,
+   "before": null,
+   "node": "Wire protocol",
+   "rationale": "Mixed extended/simple protocol batch"
+  },
+  {
+   "topic_id": 259989,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Stale join key after left join removal"
+  },
+  {
+   "topic_id": 260218,
+   "before": null,
+   "node": "GiST and SP-GiST indexes",
+   "rationale": "Buffered GiST build hang"
+  },
+  {
+   "topic_id": 37720,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 47422,
+   "before": null,
+   "node": "Memory management",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 47859,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 48146,
+   "before": null,
+   "node": "Planner",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 48487,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 48776,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 49133,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 49568,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 49840,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 50237,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 50457,
+   "before": null,
+   "node": "psql",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 50742,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 51049,
+   "before": null,
+   "node": "Authentication",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 51426,
+   "before": null,
+   "node": "GIN indexes",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 51785,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 52281,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 52601,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 53148,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 53471,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 71652,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 71747,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 71821,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 71862,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 71912,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 71981,
+   "before": null,
+   "node": "Executor",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72045,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72088,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72163,
+   "before": null,
+   "node": "COPY",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72226,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72288,
+   "before": null,
+   "node": "Planner",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72345,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72396,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72450,
+   "before": null,
+   "node": "Logging and error reporting",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72488,
+   "before": null,
+   "node": "Heap and table access methods",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72539,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72586,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72654,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72706,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72763,
+   "before": null,
+   "node": "DML: INSERT, UPDATE, DELETE, MERGE",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72806,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72854,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72896,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 72969,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 73049,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 73127,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 73183,
+   "before": null,
+   "node": "Logging and error reporting",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 73248,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 73312,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 73394,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 73452,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 73517,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 77891,
+   "before": null,
+   "node": "psql",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 139346,
+   "before": null,
+   "node": "Planner",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 139514,
+   "before": null,
+   "node": "Memory management",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 139787,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 248633,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 253043,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 253233,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 253295,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 253464,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 253688,
+   "before": null,
+   "node": "pg_surgery",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 253787,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 253868,
+   "before": null,
+   "node": "Planner",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 254044,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 254203,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 254348,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 254450,
+   "before": null,
+   "node": "WAL usage statistics",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 254533,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 258379,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 258918,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 259270,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 259612,
+   "before": null,
+   "node": "libpq",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 259826,
+   "before": null,
+   "node": "Planner",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 259991,
+   "before": null,
+   "node": "JSON",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 260221,
+   "before": null,
+   "node": "JSON",
+   "rationale": "per triage summary"
+  },
+  {
+   "topic_id": 40531,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "kernel signal bug on PPC64"
+  },
+  {
+   "topic_id": 47444,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "SIGQUIT to process groups at shutdown"
+  },
+  {
+   "topic_id": 47885,
+   "before": null,
+   "node": "psql",
+   "rationale": "frontend SIGTERM cancel handling in psql"
+  },
+  {
+   "topic_id": 48155,
+   "before": null,
+   "node": "DML: INSERT, UPDATE, DELETE, MERGE",
+   "rationale": "INSERT RETURNING command tag via portal"
+  },
+  {
+   "topic_id": 48488,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "buildfarm animal failure"
+  },
+  {
+   "topic_id": 48804,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "autovacuum worker assertion"
+  },
+  {
+   "topic_id": 49139,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "WAL segment install vs flush race"
+  },
+  {
+   "topic_id": 49576,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "dropped column name collision"
+  },
+  {
+   "topic_id": 49842,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "timestamp offset parsing"
+  },
+  {
+   "topic_id": 50242,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "pg_ctl stop on Windows"
+  },
+  {
+   "topic_id": 50464,
+   "before": null,
+   "node": "Planner",
+   "rationale": "bitmap recheck costing"
+  },
+  {
+   "topic_id": 50747,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "timezone abbreviation round trip"
+  },
+  {
+   "topic_id": 51089,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "statement timeout cause handling"
+  },
+  {
+   "topic_id": 51475,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "CFbot Windows failure"
+  },
+  {
+   "topic_id": 51815,
+   "before": null,
+   "node": "Functions and procedures",
+   "rationale": "CREATE OR REPLACE FUNCTION volatility"
+  },
+  {
+   "topic_id": 52364,
+   "before": null,
+   "node": "Documentation",
+   "rationale": "doc build xref"
+  },
+  {
+   "topic_id": 52636,
+   "before": null,
+   "node": "libpq",
+   "rationale": "PQgetResult OOM handling"
+  },
+  {
+   "topic_id": 53173,
+   "before": null,
+   "node": "Executor",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 53479,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "dblink interrupts"
+  },
+  {
+   "topic_id": 71685,
+   "before": null,
+   "node": "SQL queries and syntax",
+   "rationale": "date cast NULL with join, unclear"
+  },
+  {
+   "topic_id": 71752,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PGDG repo GPG"
+  },
+  {
+   "topic_id": 71825,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_dump verbose stderr hang"
+  },
+  {
+   "topic_id": 71863,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "pg_description column change crash"
+  },
+  {
+   "topic_id": 71914,
+   "before": null,
+   "node": "XML",
+   "rationale": "XMLELEMENT control characters"
+  },
+  {
+   "topic_id": 71983,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "systemd packaging"
+  },
+  {
+   "topic_id": 72047,
+   "before": null,
+   "node": "Dynamic shared memory",
+   "rationale": "dynamic_shared_memory_type posix"
+  },
+  {
+   "topic_id": 72089,
+   "before": null,
+   "node": "TOAST",
+   "rationale": "missing TOAST file"
+  },
+  {
+   "topic_id": 72166,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_dump crash on corruption"
+  },
+  {
+   "topic_id": 72229,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM packaging"
+  },
+  {
+   "topic_id": 72289,
+   "before": null,
+   "node": "JSONB",
+   "rationale": "jsonb comparison order"
+  },
+  {
+   "topic_id": 72349,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "libkrb5 crash"
+  },
+  {
+   "topic_id": 72399,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "logging collector child on shutdown"
+  },
+  {
+   "topic_id": 72451,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Postgres.app install"
+  },
+  {
+   "topic_id": 72490,
+   "before": null,
+   "node": "Extension infrastructure",
+   "rationale": "extnamespace after extension update"
+  },
+  {
+   "topic_id": 72540,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer"
+  },
+  {
+   "topic_id": 72588,
+   "before": null,
+   "node": "Buffer manager and I/O",
+   "rationale": "Windows file sharing and checkpointer fsync"
+  },
+  {
+   "topic_id": 72655,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "pg_get_indexdef cache lookup race"
+  },
+  {
+   "topic_id": 72711,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "checkpointer crash on disk full"
+  },
+  {
+   "topic_id": 72766,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "yum repo"
+  },
+  {
+   "topic_id": 72808,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "macOS launch error"
+  },
+  {
+   "topic_id": 72856,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "dnf modular filtering"
+  },
+  {
+   "topic_id": 72901,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "autovacuum after index error"
+  },
+  {
+   "topic_id": 72980,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "standby invalid page PANIC in replay"
+  },
+  {
+   "topic_id": 73052,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "end-of-WAL recovery test"
+  },
+  {
+   "topic_id": 73129,
+   "before": null,
+   "node": "Parallel query",
+   "rationale": "parallel worker count and costs"
+  },
+  {
+   "topic_id": 73188,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows service config"
+  },
+  {
+   "topic_id": 73251,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "aggressive autovacuum pg_shdepend"
+  },
+  {
+   "topic_id": 73314,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "unspecific macOS slowdown"
+  },
+  {
+   "topic_id": 73395,
+   "before": null,
+   "node": "DML: INSERT, UPDATE, DELETE, MERGE",
+   "rationale": "ctid concurrent UPDATE"
+  },
+  {
+   "topic_id": 73454,
+   "before": null,
+   "node": "PL/pgSQL composite and record variables",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 73518,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "RETURN QUERY TOAST pointer after drop"
+  },
+  {
+   "topic_id": 110076,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PostGIS extension"
+  },
+  {
+   "topic_id": 139362,
+   "before": null,
+   "node": "Planner",
+   "rationale": "pathlist dangling pointers"
+  },
+  {
+   "topic_id": 139534,
+   "before": null,
+   "node": "Plan caching and prepared statements",
+   "rationale": "prepared statement after ALTER TYPE"
+  },
+  {
+   "topic_id": 139841,
+   "before": null,
+   "node": "psql",
+   "rationale": "help URL version"
+  },
+  {
+   "topic_id": 248647,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "visibility map state"
+  },
+  {
+   "topic_id": 253059,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "subxact abort and TOAST chunks"
+  },
+  {
+   "topic_id": 253235,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "website HTML"
+  },
+  {
+   "topic_id": 253296,
+   "before": null,
+   "node": "Other procedural languages",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 253467,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM packaging pkg-config"
+  },
+  {
+   "topic_id": 253696,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "PITR target before DROP DATABASE"
+  },
+  {
+   "topic_id": 253790,
+   "before": null,
+   "node": "Plan caching and prepared statements",
+   "rationale": "cached plans and casts"
+  },
+  {
+   "topic_id": 253877,
+   "before": null,
+   "node": "Planner",
+   "rationale": "left join removal"
+  },
+  {
+   "topic_id": 254046,
+   "before": null,
+   "node": "Numeric types and math",
+   "rationale": "avg float8 overflow"
+  },
+  {
+   "topic_id": 254229,
+   "before": null,
+   "node": "Plan caching and prepared statements",
+   "rationale": "cached plan invalidation during planning"
+  },
+  {
+   "topic_id": 254355,
+   "before": null,
+   "node": "psql",
+   "rationale": "tab completion"
+  },
+  {
+   "topic_id": 254460,
+   "before": null,
+   "node": "Numeric types and math",
+   "rationale": "to_char numeric formatting"
+  },
+  {
+   "topic_id": 254537,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pgcrypto salt parsing"
+  },
+  {
+   "topic_id": 258386,
+   "before": null,
+   "node": "GiST and SP-GiST indexes",
+   "rationale": "GiST NaN distance"
+  },
+  {
+   "topic_id": 258924,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "cube expression index"
+  },
+  {
+   "topic_id": 259344,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "isn ISSN output"
+  },
+  {
+   "topic_id": 259613,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "drop of queued relation"
+  },
+  {
+   "topic_id": 259827,
+   "before": null,
+   "node": "GiST and SP-GiST indexes",
+   "rationale": "GiST KNN NaN"
+  },
+  {
+   "topic_id": 260025,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_dumpall password prompt"
+  },
+  {
+   "topic_id": 260223,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "Windows socket wait event race"
+  },
+  {
+   "topic_id": 43669,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "reload of cost delay not applied in running autovacuum"
+  },
+  {
+   "topic_id": 47470,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "stale pg_init_privs entry after DROP ROLE"
+  },
+  {
+   "topic_id": 47889,
+   "before": null,
+   "node": "SQL queries and syntax",
+   "rationale": "wrong command name in writable CTE errors"
+  },
+  {
+   "topic_id": 48173,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "wal_sync_method defaults on macOS/Windows"
+  },
+  {
+   "topic_id": 48539,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "psqlODBC installer file versions"
+  },
+  {
+   "topic_id": 48812,
+   "before": null,
+   "node": "pgbench",
+   "rationale": "prepared statement failure handling in pgbench"
+  },
+  {
+   "topic_id": 49159,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "rmtree leak in common code"
+  },
+  {
+   "topic_id": 49580,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "type cache lookup failure under concurrent DROP"
+  },
+  {
+   "topic_id": 49853,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "slow spread checkpoint"
+  },
+  {
+   "topic_id": 50248,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "timeline rescan leak in startup"
+  },
+  {
+   "topic_id": 50467,
+   "before": null,
+   "node": "Heap and table access methods",
+   "rationale": "FSM page modified without buffer lock"
+  },
+  {
+   "topic_id": 50759,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "createdb/createuser name encoding on Windows"
+  },
+  {
+   "topic_id": 51091,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "orphaned relation files after crash recovery"
+  },
+  {
+   "topic_id": 51496,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "commit callback runs too early"
+  },
+  {
+   "topic_id": 51855,
+   "before": null,
+   "node": "Backup and archiving",
+   "rationale": "archiver process patch issues"
+  },
+  {
+   "topic_id": 52413,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "WAL writer child startup setsid failure"
+  },
+  {
+   "topic_id": 52650,
+   "before": null,
+   "node": "Documentation",
+   "rationale": "translation fixes"
+  },
+  {
+   "topic_id": 53182,
+   "before": null,
+   "node": "pgbench",
+   "rationale": "synchronous prepare stalls pgbench worker"
+  },
+  {
+   "topic_id": 53492,
+   "before": null,
+   "node": "Monitoring and statistics views",
+   "rationale": "missing stats_reset column in view"
+  },
+  {
+   "topic_id": 71688,
+   "before": null,
+   "node": "COPY",
+   "rationale": "large file COPY on Windows"
+  },
+  {
+   "topic_id": 71754,
+   "before": null,
+   "node": "SQL queries and syntax",
+   "rationale": "CTE query returns wrong rows"
+  },
+  {
+   "topic_id": 71826,
+   "before": null,
+   "node": "JSON",
+   "rationale": "jsonb ordering of empty array"
+  },
+  {
+   "topic_id": 71864,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "custom type crash in detoast copy"
+  },
+  {
+   "topic_id": 71932,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "FK check ordering with cascading actions"
+  },
+  {
+   "topic_id": 71991,
+   "before": null,
+   "node": "Parallel query",
+   "rationale": "hang with parallel Gather Merge plan"
+  },
+  {
+   "topic_id": 72048,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer version display"
+  },
+  {
+   "topic_id": 72097,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "missing pg_xact segment"
+  },
+  {
+   "topic_id": 72178,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "missed catcache invalidation"
+  },
+  {
+   "topic_id": 72232,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "polygon containment hang"
+  },
+  {
+   "topic_id": 72291,
+   "before": null,
+   "node": "Recovery prefetching",
+   "rationale": "recovery fetches extra WAL, prefetch related"
+  },
+  {
+   "topic_id": 72360,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM package update failure"
+  },
+  {
+   "topic_id": 72402,
+   "before": null,
+   "node": "psql",
+   "rationale": "psql segfault report"
+  },
+  {
+   "topic_id": 72452,
+   "before": null,
+   "node": "Executor",
+   "rationale": "slow hash aggregation"
+  },
+  {
+   "topic_id": 72491,
+   "before": null,
+   "node": "psql",
+   "rationale": "psql error message encoding on Windows"
+  },
+  {
+   "topic_id": 72545,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_dump segfault"
+  },
+  {
+   "topic_id": 72590,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM repo packages missing"
+  },
+  {
+   "topic_id": 72657,
+   "before": null,
+   "node": "Memory management",
+   "rationale": "backend memory growth OOM"
+  },
+  {
+   "topic_id": 72713,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_restore loses trigger enabled state"
+  },
+  {
+   "topic_id": 72769,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "NO INHERIT lock level"
+  },
+  {
+   "topic_id": 72812,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "Windows locale name handling in initdb"
+  },
+  {
+   "topic_id": 72857,
+   "before": null,
+   "node": "psql",
+   "rationale": "psql history docs on Windows"
+  },
+  {
+   "topic_id": 72905,
+   "before": null,
+   "node": "B-tree indexes",
+   "rationale": "unique index duplicate question"
+  },
+  {
+   "topic_id": 72981,
+   "before": null,
+   "node": "Development process",
+   "rationale": "CommitFest web form issue"
+  },
+  {
+   "topic_id": 73058,
+   "before": null,
+   "node": "GiST and SP-GiST indexes",
+   "rationale": "ltree GiST incomplete split"
+  },
+  {
+   "topic_id": 73130,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM packaging ccache dependency"
+  },
+  {
+   "topic_id": 73196,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "queries hang, unclear cause"
+  },
+  {
+   "topic_id": 73258,
+   "before": null,
+   "node": "GiST and SP-GiST indexes",
+   "rationale": "ltree GiST split unbounded recursion"
+  },
+  {
+   "topic_id": 73316,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "build failure on old macOS PowerPC"
+  },
+  {
+   "topic_id": 73396,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM OpenSSL dependency"
+  },
+  {
+   "topic_id": 73456,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 73524,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "yum DNS failure"
+  },
+  {
+   "topic_id": 139141,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pg_prewarm block range validation"
+  },
+  {
+   "topic_id": 139365,
+   "before": null,
+   "node": "libpq",
+   "rationale": "libpq BIO index leak on dlclose"
+  },
+  {
+   "topic_id": 139569,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "error in PREPARE xact callback"
+  },
+  {
+   "topic_id": 139864,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "CP949 byte validation"
+  },
+  {
+   "topic_id": 248672,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "ECPG per-thread leak"
+  },
+  {
+   "topic_id": 253097,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "DNF package lookup failure"
+  },
+  {
+   "topic_id": 253240,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "hashchar depends on char signedness"
+  },
+  {
+   "topic_id": 253340,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "postmaster lock file PID reuse"
+  },
+  {
+   "topic_id": 253479,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "pgtypes timestamp parsing overflow"
+  },
+  {
+   "topic_id": 253711,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "test module bitmapset assertion"
+  },
+  {
+   "topic_id": 253793,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "ALTER SEQUENCE missing lock"
+  },
+  {
+   "topic_id": 253879,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "LC_NUMERIC on Windows"
+  },
+  {
+   "topic_id": 254062,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pgcrypto crypt rounds overflow"
+  },
+  {
+   "topic_id": 254242,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "view deparse of unary operator"
+  },
+  {
+   "topic_id": 254356,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pgcrypto sha-crypt rounds"
+  },
+  {
+   "topic_id": 254461,
+   "before": null,
+   "node": "Numeric types and math",
+   "rationale": "numeric log infinity results"
+  },
+  {
+   "topic_id": 254540,
+   "before": null,
+   "node": "B-tree indexes",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 258388,
+   "before": null,
+   "node": "Full text search",
+   "rationale": "GiST tsquery containment misses"
+  },
+  {
+   "topic_id": 258930,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "initdb restricted token errors"
+  },
+  {
+   "topic_id": 259345,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "missing pg_xact file"
+  },
+  {
+   "topic_id": 259635,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "cube containment and ordering"
+  },
+  {
+   "topic_id": 259853,
+   "before": null,
+   "node": "pg_receivewal compression",
+   "rationale": "truncated LZ4 WAL segment accepted"
+  },
+  {
+   "topic_id": 260032,
+   "before": null,
+   "node": "Full text search",
+   "rationale": "tsquery equality ignores flags"
+  },
+  {
+   "topic_id": 260224,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_dump version mismatch with newer server"
+  },
+  {
+   "topic_id": 43962,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "signalfd latch hang on WSL1"
+  },
+  {
+   "topic_id": 47476,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "SIGALRM handler valgrind report in timeout code"
+  },
+  {
+   "topic_id": 47905,
+   "before": null,
+   "node": "Other procedural languages",
+   "rationale": "PL/Perl overrides locale settings"
+  },
+  {
+   "topic_id": 48178,
+   "before": null,
+   "node": "Index infrastructure",
+   "rationale": "missing btree operator class in catalog index definition"
+  },
+  {
+   "topic_id": 48553,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "third-party odbc_fdw driver failure"
+  },
+  {
+   "topic_id": 48816,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "view deparse emits GROUP BY (- 1)"
+  },
+  {
+   "topic_id": 49166,
+   "before": null,
+   "node": "SSL/TLS",
+   "rationale": "libpq encrypted PKCS#8 client key unsupported"
+  },
+  {
+   "topic_id": 49597,
+   "before": null,
+   "node": "JSON",
+   "rationale": "JSON lexer overread on incomplete multibyte input"
+  },
+  {
+   "topic_id": 49854,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "macOS SDK regex type redefinition"
+  },
+  {
+   "topic_id": 50259,
+   "before": null,
+   "node": "Locking",
+   "rationale": "lock accounting left stale after already-held error"
+  },
+  {
+   "topic_id": 50480,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "lcov coverage report problems"
+  },
+  {
+   "topic_id": 50826,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Windows long junction path handling"
+  },
+  {
+   "topic_id": 51094,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "temp file cleanup after crash"
+  },
+  {
+   "topic_id": 51534,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "condition variable wait-list race"
+  },
+  {
+   "topic_id": 51858,
+   "before": null,
+   "node": "Buffer manager and I/O",
+   "rationale": "smgr/md offset type overflow"
+  },
+  {
+   "topic_id": 52437,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "latch state after postmaster death"
+  },
+  {
+   "topic_id": 52702,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PGDG package dependency issue"
+  },
+  {
+   "topic_id": 53204,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "unknown to text coercion internal error"
+  },
+  {
+   "topic_id": 53519,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "SIGBUS crashes on FreeBSD in jemalloc"
+  },
+  {
+   "topic_id": 71690,
+   "before": null,
+   "node": "psql",
+   "rationale": "tab-completion escape warnings"
+  },
+  {
+   "topic_id": 71755,
+   "before": null,
+   "node": "GiST and SP-GiST indexes",
+   "rationale": "GiST KNN assertion on NaN points"
+  },
+  {
+   "topic_id": 71830,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "missing PGDG RPM dependencies"
+  },
+  {
+   "topic_id": 71865,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "expanded record crash with bad custom type"
+  },
+  {
+   "topic_id": 71937,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "unquoted path with space in batch file"
+  },
+  {
+   "topic_id": 71994,
+   "before": null,
+   "node": "B-tree indexes",
+   "rationale": "reported duplicate primary key, not reproduced"
+  },
+  {
+   "topic_id": 72050,
+   "before": null,
+   "node": "Locking",
+   "rationale": "fast-path lock rows in pg_locks"
+  },
+  {
+   "topic_id": 72107,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "dump emits policy conflicting with extension"
+  },
+  {
+   "topic_id": 72182,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "Windows parallel worker socket inheritance failure"
+  },
+  {
+   "topic_id": 72236,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "ALTER TABLE IF EXISTS handling"
+  },
+  {
+   "topic_id": 72311,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "VACUUM FULL memory use"
+  },
+  {
+   "topic_id": 72361,
+   "before": null,
+   "node": "Identity columns",
+   "rationale": "duplicate identity values on insert"
+  },
+  {
+   "topic_id": 72406,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "DROP SCHEMA catalog error"
+  },
+  {
+   "topic_id": 72457,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "stale NEW/OLD expansion in trigger after ADD COLUMN"
+  },
+  {
+   "topic_id": 72497,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer failure"
+  },
+  {
+   "topic_id": 72548,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Meson uuid-ossp probe missing include dir"
+  },
+  {
+   "topic_id": 72594,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "pip certificate path, unrelated"
+  },
+  {
+   "topic_id": 72661,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer temp dir error"
+  },
+  {
+   "topic_id": 72715,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer localized LocalSystem check"
+  },
+  {
+   "topic_id": 72776,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "memory dump exposure in client app"
+  },
+  {
+   "topic_id": 72820,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "macOS launch popup"
+  },
+  {
+   "topic_id": 72859,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "VACUUM FULL xmin check"
+  },
+  {
+   "topic_id": 72913,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "pg_get_viewdef mixed snapshots"
+  },
+  {
+   "topic_id": 72993,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PGDG repo timeout"
+  },
+  {
+   "topic_id": 73059,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "ecpg crash on GET DESCRIPTOR"
+  },
+  {
+   "topic_id": 73134,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Stack Builder certificate check failure"
+  },
+  {
+   "topic_id": 73197,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pg_trgm GiST cost underestimation"
+  },
+  {
+   "topic_id": 73264,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "SMgrRelation leak in standby redo"
+  },
+  {
+   "topic_id": 73323,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "stale regrole constant in plpgsql expression"
+  },
+  {
+   "topic_id": 73399,
+   "before": null,
+   "node": "Planner",
+   "rationale": "bad plan after mass delete, empty index"
+  },
+  {
+   "topic_id": 73460,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "macOS client latency"
+  },
+  {
+   "topic_id": 77413,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "pgweb link bug"
+  },
+  {
+   "topic_id": 139145,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "PGXS bitcode vs bison dependency race"
+  },
+  {
+   "topic_id": 139366,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "FOREACH SLICE keyword parsing"
+  },
+  {
+   "topic_id": 139582,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PGDG APT repo missing files"
+  },
+  {
+   "topic_id": 139875,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "crashes with TimescaleDB extension"
+  },
+  {
+   "topic_id": 248674,
+   "before": null,
+   "node": "psql",
+   "rationale": "garbled Russian output on Windows"
+  },
+  {
+   "topic_id": 253098,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "duplicate IS NULL selectivity"
+  },
+  {
+   "topic_id": 253243,
+   "before": null,
+   "node": "Index infrastructure",
+   "rationale": "whole-row expression index stale after DDL"
+  },
+  {
+   "topic_id": 253356,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "subxact abort after subcommit corrupts pg_xact"
+  },
+  {
+   "topic_id": 253500,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "dump object sorting defects"
+  },
+  {
+   "topic_id": 253717,
+   "before": null,
+   "node": "Meson build system",
+   "rationale": "Meson include dirs missing for extensions"
+  },
+  {
+   "topic_id": 253809,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer Tcl errors"
+  },
+  {
+   "topic_id": 253896,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "MultiXact WAL replay stall"
+  },
+  {
+   "topic_id": 254066,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "interval output not parsable"
+  },
+  {
+   "topic_id": 254259,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "plpgsql R/W expression optimization wrong result"
+  },
+  {
+   "topic_id": 254385,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "unassigned bytes accepted in single-byte encodings"
+  },
+  {
+   "topic_id": 254466,
+   "before": null,
+   "node": "Executor",
+   "rationale": "slot deform crash, not reproduced"
+  },
+  {
+   "topic_id": 254542,
+   "before": null,
+   "node": "COPY header support and matching",
+   "rationale": "HEADER MATCH with DEFAULT marker"
+  },
+  {
+   "topic_id": 258390,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "--if-exists domain constraint drop error"
+  },
+  {
+   "topic_id": 258934,
+   "before": null,
+   "node": "Foreign data wrappers",
+   "rationale": "dblink spins on remote COPY"
+  },
+  {
+   "topic_id": 259346,
+   "before": null,
+   "node": "Planner",
+   "rationale": "qual pushdown past DISTINCT ON"
+  },
+  {
+   "topic_id": 259665,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "CASCADE drop lock-order deadlock"
+  },
+  {
+   "topic_id": 259873,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "ALTER COLUMN TYPE loses index tablespace"
+  },
+  {
+   "topic_id": 260034,
+   "before": null,
+   "node": "Full text search",
+   "rationale": "phrase position wraparound"
+  },
+  {
+   "topic_id": 260236,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "point-to-box distance inexact"
+  },
+  {
+   "topic_id": 44060,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "Bug is in Collations, encodings and locales code per triage summary"
+  },
+  {
+   "topic_id": 47483,
+   "before": null,
+   "node": "CRC32C acceleration",
+   "rationale": "Bug is in CRC32C acceleration code per triage summary"
+  },
+  {
+   "topic_id": 47908,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "Bug is in pg_dump and pg_restore code per triage summary"
+  },
+  {
+   "topic_id": 48184,
+   "before": null,
+   "node": "Executor",
+   "rationale": "Bug is in Executor code per triage summary"
+  },
+  {
+   "topic_id": 48574,
+   "before": null,
+   "node": "psql",
+   "rationale": "Bug is in psql code per triage summary"
+  },
+  {
+   "topic_id": 48836,
+   "before": null,
+   "node": "XML",
+   "rationale": "Bug is in XML code per triage summary"
+  },
+  {
+   "topic_id": 49197,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "Bug is in Contrib modules code per triage summary"
+  },
+  {
+   "topic_id": 49598,
+   "before": null,
+   "node": "Monitoring and statistics views",
+   "rationale": "Bug is in Monitoring and statistics views code per triage summary"
+  },
+  {
+   "topic_id": 49946,
+   "before": null,
+   "node": "psql",
+   "rationale": "Bug is in psql code per triage summary"
+  },
+  {
+   "topic_id": 50269,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "Bug is in Constraints and triggers code per triage summary"
+  },
+  {
+   "topic_id": 50507,
+   "before": null,
+   "node": "COPY",
+   "rationale": "Bug is in COPY code per triage summary"
+  },
+  {
+   "topic_id": 50896,
+   "before": null,
+   "node": "Extension infrastructure",
+   "rationale": "Bug is in Extension infrastructure code per triage summary"
+  },
+  {
+   "topic_id": 51108,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 51541,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 51893,
+   "before": null,
+   "node": "Functions and procedures",
+   "rationale": "Bug is in Functions and procedures code per triage summary"
+  },
+  {
+   "topic_id": 52453,
+   "before": null,
+   "node": "pg_waldump",
+   "rationale": "Bug is in pg_waldump code per triage summary"
+  },
+  {
+   "topic_id": 52730,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "Bug is in Transactions and MVCC code per triage summary"
+  },
+  {
+   "topic_id": 53211,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Bug is in Planner code per triage summary"
+  },
+  {
+   "topic_id": 53520,
+   "before": null,
+   "node": "Development process",
+   "rationale": "Bug is in Development process code per triage summary"
+  },
+  {
+   "topic_id": 71693,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "Bug is in Views and rules code per triage summary"
+  },
+  {
+   "topic_id": 71759,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "Bug is in DDL and ALTER TABLE code per triage summary"
+  },
+  {
+   "topic_id": 71832,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 71877,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 71939,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "Bug is in Statistics and estimates code per triage summary"
+  },
+  {
+   "topic_id": 71995,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "Bug is in Process model and shared memory code per triage summary"
+  },
+  {
+   "topic_id": 72054,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 72110,
+   "before": null,
+   "node": "DML: INSERT, UPDATE, DELETE, MERGE",
+   "rationale": "Bug is in DML code per triage summary"
+  },
+  {
+   "topic_id": 72183,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 72238,
+   "before": null,
+   "node": "libpq",
+   "rationale": "Bug is in libpq code per triage summary"
+  },
+  {
+   "topic_id": 72313,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 72362,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "Bug is in PL/pgSQL code per triage summary"
+  },
+  {
+   "topic_id": 72407,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "Bug is in pg_dump and pg_restore code per triage summary"
+  },
+  {
+   "topic_id": 72459,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 72498,
+   "before": null,
+   "node": "Executor",
+   "rationale": "Bug is in Executor code per triage summary"
+  },
+  {
+   "topic_id": 72551,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 72595,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "Bug is in Process model and shared memory code per triage summary"
+  },
+  {
+   "topic_id": 72667,
+   "before": null,
+   "node": "Functions and procedures",
+   "rationale": "Bug is in Functions and procedures code per triage summary"
+  },
+  {
+   "topic_id": 72717,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "Bug is in Physical replication code per triage summary"
+  },
+  {
+   "topic_id": 72777,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "Bug is in Catalogs and caches code per triage summary"
+  },
+  {
+   "topic_id": 72822,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 72860,
+   "before": null,
+   "node": "pg_stat_statements",
+   "rationale": "Bug is in pg_stat_statements code per triage summary"
+  },
+  {
+   "topic_id": 72919,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "Bug is in Text, strings and regex code per triage summary"
+  },
+  {
+   "topic_id": 72994,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 73066,
+   "before": null,
+   "node": "JSON",
+   "rationale": "Bug is in JSON code per triage summary"
+  },
+  {
+   "topic_id": 73135,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Bug is in Planner code per triage summary"
+  },
+  {
+   "topic_id": 73200,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "Bug is in Recovery and PITR code per triage summary"
+  },
+  {
+   "topic_id": 73265,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 73325,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 73400,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Not a PostgreSQL defect: installer, packaging, driver or unreproducible report"
+  },
+  {
+   "topic_id": 73473,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "Bug is in Recovery and PITR code per triage summary"
+  },
+  {
+   "topic_id": 77560,
+   "before": null,
+   "node": "COPY",
+   "rationale": "Bug is in COPY code per triage summary"
+  },
+  {
+   "topic_id": 139170,
+   "before": null,
+   "node": "PL/pgSQL composite and record variables",
+   "rationale": "Bug is in PL/pgSQL composite and record variables code per triage summary"
+  },
+  {
+   "topic_id": 139395,
+   "before": null,
+   "node": "DML: INSERT, UPDATE, DELETE, MERGE",
+   "rationale": "Bug is in DML code per triage summary"
+  },
+  {
+   "topic_id": 139619,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "Bug is in Collations, encodings and locales code per triage summary"
+  },
+  {
+   "topic_id": 139901,
+   "before": null,
+   "node": "Authentication",
+   "rationale": "Bug is in Authentication code per triage summary"
+  },
+  {
+   "topic_id": 248678,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "Bug is in Date and time code per triage summary"
+  },
+  {
+   "topic_id": 253118,
+   "before": null,
+   "node": "Extension infrastructure",
+   "rationale": "Bug is in Extension infrastructure code per triage summary"
+  },
+  {
+   "topic_id": 253245,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "Bug is in Parser and analysis code per triage summary"
+  },
+  {
+   "topic_id": 253365,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 253502,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "Bug is in pg_dump and pg_restore code per triage summary"
+  },
+  {
+   "topic_id": 253726,
+   "before": null,
+   "node": "B-tree indexes",
+   "rationale": "Bug is in B-tree indexes code per triage summary"
+  },
+  {
+   "topic_id": 253814,
+   "before": null,
+   "node": "Other procedural languages",
+   "rationale": "Bug is in Other procedural languages code per triage summary"
+  },
+  {
+   "topic_id": 253897,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Bug is in Planner code per triage summary"
+  },
+  {
+   "topic_id": 254073,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "Bug is in ECPG code per triage summary"
+  },
+  {
+   "topic_id": 254290,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Bug is in Planner code per triage summary"
+  },
+  {
+   "topic_id": 254396,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "Bug is in Statistics and estimates code per triage summary"
+  },
+  {
+   "topic_id": 254470,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "Bug is in Constraints and triggers code per triage summary"
+  },
+  {
+   "topic_id": 254545,
+   "before": null,
+   "node": "psql",
+   "rationale": "Bug is in psql code per triage summary"
+  },
+  {
+   "topic_id": 258392,
+   "before": null,
+   "node": "LDAP authentication",
+   "rationale": "Bug is in LDAP authentication code per triage summary"
+  },
+  {
+   "topic_id": 258936,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "Bug is in Collations, encodings and locales code per triage summary"
+  },
+  {
+   "topic_id": 259410,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "Bug is in pg_dump and pg_restore code per triage summary"
+  },
+  {
+   "topic_id": 259718,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "Bug is in Contrib modules code per triage summary"
+  },
+  {
+   "topic_id": 259874,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "Bug is in Views and rules code per triage summary"
+  },
+  {
+   "topic_id": 260105,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "Bug is in Text, strings and regex code per triage summary"
+  },
+  {
+   "topic_id": 260275,
+   "before": null,
+   "node": "Authentication",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 44224,
+   "before": null,
+   "node": "Index infrastructure",
+   "rationale": "amvalidate index AM validation error"
+  },
+  {
+   "topic_id": 47494,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "CREATE TABLE OF type handling"
+  },
+  {
+   "topic_id": 47934,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "WAL size vs max_wal_size"
+  },
+  {
+   "topic_id": 48207,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "buildfarm ASan stack depth test"
+  },
+  {
+   "topic_id": 48588,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "32-bit Windows build"
+  },
+  {
+   "topic_id": 48877,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "restore errors during migration"
+  },
+  {
+   "topic_id": 49225,
+   "before": null,
+   "node": "BRIN indexes",
+   "rationale": "BRIN bitmap overflow"
+  },
+  {
+   "topic_id": 49616,
+   "before": null,
+   "node": "Development process",
+   "rationale": "cfbot problem"
+  },
+  {
+   "topic_id": 49980,
+   "before": null,
+   "node": "Planner",
+   "rationale": "LIMIT costing picks seq scan"
+  },
+  {
+   "topic_id": 50291,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "attndims in LIKE/CTAS columns"
+  },
+  {
+   "topic_id": 50541,
+   "before": null,
+   "node": "psql client-side files and COPY",
+   "rationale": "psql \\copy NUL bytes"
+  },
+  {
+   "topic_id": 50913,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "timeline after interrupted promotion"
+  },
+  {
+   "topic_id": 51111,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "meson TAP test port collisions"
+  },
+  {
+   "topic_id": 51571,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pg_amcheck test flake"
+  },
+  {
+   "topic_id": 51900,
+   "before": null,
+   "node": "Index infrastructure",
+   "rationale": "expression index function immutability"
+  },
+  {
+   "topic_id": 52454,
+   "before": null,
+   "node": "pg_waldump",
+   "rationale": "pg_waldump timestamp crash"
+  },
+  {
+   "topic_id": 52759,
+   "before": null,
+   "node": "Development process",
+   "rationale": "cfbot certificate"
+  },
+  {
+   "topic_id": 53234,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "test_shm_mq worker process title"
+  },
+  {
+   "topic_id": 53561,
+   "before": null,
+   "node": "Development process",
+   "rationale": "unchecked fclose results patch"
+  },
+  {
+   "topic_id": 71704,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Stack Builder"
+  },
+  {
+   "topic_id": 71782,
+   "before": null,
+   "node": "COPY",
+   "rationale": "COPY CSV FORCE_QUOTE"
+  },
+  {
+   "topic_id": 71834,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Stack Builder checksum"
+  },
+  {
+   "topic_id": 71878,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "procedure call segfault"
+  },
+  {
+   "topic_id": 71942,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "yum repo metadata"
+  },
+  {
+   "topic_id": 71999,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Stack Builder"
+  },
+  {
+   "topic_id": 72056,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "dynamic shared memory segment missing"
+  },
+  {
+   "topic_id": 72111,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pgstattuple on sequences"
+  },
+  {
+   "topic_id": 72189,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "index reltuples misestimate after upgrade"
+  },
+  {
+   "topic_id": 72239,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "DROP DATABASE report"
+  },
+  {
+   "topic_id": 72319,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM dependency"
+  },
+  {
+   "topic_id": 72367,
+   "before": null,
+   "node": "Locking",
+   "rationale": "conditional lock with held stronger lock"
+  },
+  {
+   "topic_id": 72408,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "ICU ordering"
+  },
+  {
+   "topic_id": 72462,
+   "before": null,
+   "node": "Other procedural languages",
+   "rationale": "PL/Python DLL load"
+  },
+  {
+   "topic_id": 72499,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows install crash"
+  },
+  {
+   "topic_id": 72553,
+   "before": null,
+   "node": "Executor",
+   "rationale": "LIMIT with ties"
+  },
+  {
+   "topic_id": 72596,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Windows meson import library name"
+  },
+  {
+   "topic_id": 72668,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM packaging"
+  },
+  {
+   "topic_id": 72722,
+   "before": null,
+   "node": "Memory management",
+   "rationale": "high memory report"
+  },
+  {
+   "topic_id": 72778,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Stack Builder packaging"
+  },
+  {
+   "topic_id": 72824,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_dump missing definitions"
+  },
+  {
+   "topic_id": 72862,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PostGIS installer"
+  },
+  {
+   "topic_id": 72920,
+   "before": null,
+   "node": "Executor",
+   "rationale": "merge right anti join missing rows"
+  },
+  {
+   "topic_id": 72995,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer"
+  },
+  {
+   "topic_id": 73067,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "download issue"
+  },
+  {
+   "topic_id": 73141,
+   "before": null,
+   "node": "Planner",
+   "rationale": "information_schema plan regression"
+  },
+  {
+   "topic_id": 73209,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer locale"
+  },
+  {
+   "topic_id": 73269,
+   "before": null,
+   "node": "Log destinations and rotation",
+   "rationale": "log rotation failure"
+  },
+  {
+   "topic_id": 73328,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "apt package headers"
+  },
+  {
+   "topic_id": 73401,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM mirror"
+  },
+  {
+   "topic_id": 73474,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "yum repo"
+  },
+  {
+   "topic_id": 77565,
+   "before": null,
+   "node": "Other procedural languages",
+   "rationale": "PL/Python DLL load"
+  },
+  {
+   "topic_id": 139185,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer"
+  },
+  {
+   "topic_id": 139397,
+   "before": null,
+   "node": "pg_surgery",
+   "rationale": "heap_force_kill WAL"
+  },
+  {
+   "topic_id": 139652,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM missing"
+  },
+  {
+   "topic_id": 139910,
+   "before": null,
+   "node": "Buffer manager and I/O",
+   "rationale": "orphaned buffers missing file"
+  },
+  {
+   "topic_id": 248679,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "interval typmod error"
+  },
+  {
+   "topic_id": 253129,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "explicit_bzero declaration"
+  },
+  {
+   "topic_id": 253246,
+   "before": null,
+   "node": "Buffer manager and I/O",
+   "rationale": "LockBuffer hang"
+  },
+  {
+   "topic_id": 253367,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "shell escaping in frontend tools"
+  },
+  {
+   "topic_id": 253503,
+   "before": null,
+   "node": "psql",
+   "rationale": "pager test race"
+  },
+  {
+   "topic_id": 253746,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "time interval overflow"
+  },
+  {
+   "topic_id": 253815,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "SET TABLESPACE rollback"
+  },
+  {
+   "topic_id": 253898,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pgcrypto option validation"
+  },
+  {
+   "topic_id": 254079,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_dumpall --clean exclusion"
+  },
+  {
+   "topic_id": 254291,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Windows fopen mode"
+  },
+  {
+   "topic_id": 254397,
+   "before": null,
+   "node": "XML",
+   "rationale": "xpath cancellation"
+  },
+  {
+   "topic_id": 254486,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "walreceiver restart standby stuck"
+  },
+  {
+   "topic_id": 254551,
+   "before": null,
+   "node": "Functions and procedures",
+   "rationale": "security definer fmgr hook"
+  },
+  {
+   "topic_id": 258393,
+   "before": null,
+   "node": "SQL/XML functions",
+   "rationale": "XMLELEMENT declaration"
+  },
+  {
+   "topic_id": 259192,
+   "before": null,
+   "node": "Point-in-time recovery controls",
+   "rationale": "immediate recovery target"
+  },
+  {
+   "topic_id": 259426,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "option_parse_int empty string"
+  },
+  {
+   "topic_id": 259723,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "macaddr8 parsing"
+  },
+  {
+   "topic_id": 259886,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "expression statistics after PHV removal"
+  },
+  {
+   "topic_id": 260117,
+   "before": null,
+   "node": "Configuration and GUCs",
+   "rationale": "identifier list parsing no CFI"
+  },
+  {
+   "topic_id": 260280,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM size mismatch"
+  },
+  {
+   "topic_id": 45318,
+   "before": null,
+   "node": "Backup and archiving",
+   "rationale": "pg_receivewal WAL file handling"
+  },
+  {
+   "topic_id": 47532,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "MSVC link of libpq"
+  },
+  {
+   "topic_id": 47942,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "anti-wraparound autovacuum selection"
+  },
+  {
+   "topic_id": 48226,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "postmaster crash handling in startup"
+  },
+  {
+   "topic_id": 48604,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "WAL cleanup after archiving"
+  },
+  {
+   "topic_id": 48895,
+   "before": null,
+   "node": "Index infrastructure",
+   "rationale": "expression index on whole-row"
+  },
+  {
+   "topic_id": 49293,
+   "before": null,
+   "node": "psql",
+   "rationale": "psql watch cancel handling"
+  },
+  {
+   "topic_id": 49655,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "package repository"
+  },
+  {
+   "topic_id": 50017,
+   "before": null,
+   "node": "Index infrastructure",
+   "rationale": "index AM static pointer per backend"
+  },
+  {
+   "topic_id": 50302,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_dump failure with replaced catalog"
+  },
+  {
+   "topic_id": 50543,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "ALTER DOMAIN constraint handling"
+  },
+  {
+   "topic_id": 50916,
+   "before": null,
+   "node": "Planner",
+   "rationale": "costsize assertion"
+  },
+  {
+   "topic_id": 51168,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "sanitizer callback type mismatches"
+  },
+  {
+   "topic_id": 51583,
+   "before": null,
+   "node": "Memoize",
+   "rationale": "memoize regression test EXPLAIN counts"
+  },
+  {
+   "topic_id": 51906,
+   "before": null,
+   "node": "Wire protocol",
+   "rationale": "extended/simple protocol mixing"
+  },
+  {
+   "topic_id": 52461,
+   "before": null,
+   "node": "JIT compilation",
+   "rationale": "JIT crashes in buildfarm"
+  },
+  {
+   "topic_id": 52934,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "postmaster data directory lock"
+  },
+  {
+   "topic_id": 53278,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "get_actual_variable_range estimate"
+  },
+  {
+   "topic_id": 53586,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "autovacuum scheduling with clock change"
+  },
+  {
+   "topic_id": 71708,
+   "before": null,
+   "node": "Buffer manager and I/O",
+   "rationale": "file open error on vm fork"
+  },
+  {
+   "topic_id": 71793,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PGDG repo package"
+  },
+  {
+   "topic_id": 71835,
+   "before": null,
+   "node": "Backup and archiving",
+   "rationale": "WAL archive .ready handling"
+  },
+  {
+   "topic_id": 71879,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "installer bundled DLLs"
+  },
+  {
+   "topic_id": 71943,
+   "before": null,
+   "node": "libpq",
+   "rationale": "libpq stall"
+  },
+  {
+   "topic_id": 72003,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Debian package configuration"
+  },
+  {
+   "topic_id": 72059,
+   "before": null,
+   "node": "libpq",
+   "rationale": "PGRES_EMPTY_QUERY result"
+  },
+  {
+   "topic_id": 72116,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "plpgsql memory growth"
+  },
+  {
+   "topic_id": 72192,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "yum repo signature"
+  },
+  {
+   "topic_id": 72244,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "third-party chdb"
+  },
+  {
+   "topic_id": 72322,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM repo packaging"
+  },
+  {
+   "topic_id": 72368,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "crash on special character in query"
+  },
+  {
+   "topic_id": 72410,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "pgAdmin"
+  },
+  {
+   "topic_id": 72464,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "locale startup failure"
+  },
+  {
+   "topic_id": 72502,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "walsender memory"
+  },
+  {
+   "topic_id": 72557,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "gettext DLL crash in installer build"
+  },
+  {
+   "topic_id": 72598,
+   "before": null,
+   "node": "PL/pgSQL composite and record variables",
+   "rationale": "composite type replaced"
+  },
+  {
+   "topic_id": 72670,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "meson test setup on Windows"
+  },
+  {
+   "topic_id": 72727,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "plpgsql CASE parsing"
+  },
+  {
+   "topic_id": 72788,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installation"
+  },
+  {
+   "topic_id": 72825,
+   "before": null,
+   "node": "Logging and error reporting",
+   "rationale": "log_timezone out of bounds in elog"
+  },
+  {
+   "topic_id": 72869,
+   "before": null,
+   "node": "pgbench high connection counts",
+   "rationale": "pgbench segfault with connection limit"
+  },
+  {
+   "topic_id": 72928,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "reltuples decrease on vacuum"
+  },
+  {
+   "topic_id": 72997,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "pg_wal size"
+  },
+  {
+   "topic_id": 73080,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "timezone semantics"
+  },
+  {
+   "topic_id": 73145,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "source RPM hosting"
+  },
+  {
+   "topic_id": 73211,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "configure/make build issue"
+  },
+  {
+   "topic_id": 73276,
+   "before": null,
+   "node": "Backup and archiving",
+   "rationale": "restore_command partial WAL"
+  },
+  {
+   "topic_id": 73348,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "EXECUTE in procedure"
+  },
+  {
+   "topic_id": 73406,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "unstable regression test"
+  },
+  {
+   "topic_id": 73476,
+   "before": null,
+   "node": "PL/pgSQL composite and record variables",
+   "rationale": "cached plan with recreated composite type"
+  },
+  {
+   "topic_id": 77618,
+   "before": null,
+   "node": "Documentation",
+   "rationale": "docs HTML anchors"
+  },
+  {
+   "topic_id": 139190,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "LC_MESSAGES on Windows"
+  },
+  {
+   "topic_id": 139400,
+   "before": null,
+   "node": "pg_upgrade",
+   "rationale": "pg_upgrade translation"
+  },
+  {
+   "topic_id": 139653,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "dblink"
+  },
+  {
+   "topic_id": 139954,
+   "before": null,
+   "node": "Functions and procedures",
+   "rationale": "function library path resolution"
+  },
+  {
+   "topic_id": 248688,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "TAP test LSN newline"
+  },
+  {
+   "topic_id": 253134,
+   "before": null,
+   "node": "Authentication",
+   "rationale": "hba parser memory contexts"
+  },
+  {
+   "topic_id": 253248,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "hashchar signedness"
+  },
+  {
+   "topic_id": 253370,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_restore segfault"
+  },
+  {
+   "topic_id": 253515,
+   "before": null,
+   "node": "Heap and table access methods",
+   "rationale": "heap_fill_tuple varlena"
+  },
+  {
+   "topic_id": 253747,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "inet/cidr prefix"
+  },
+  {
+   "topic_id": 253832,
+   "before": null,
+   "node": "psql",
+   "rationale": "psql tab completion"
+  },
+  {
+   "topic_id": 253928,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "recovery with invalid WAL"
+  },
+  {
+   "topic_id": 254095,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "regress test deadlock"
+  },
+  {
+   "topic_id": 254295,
+   "before": null,
+   "node": "pg_waldump",
+   "rationale": "pg_waldump segfault"
+  },
+  {
+   "topic_id": 254406,
+   "before": null,
+   "node": "Configuration and GUCs",
+   "rationale": "set_config identifier handling"
+  },
+  {
+   "topic_id": 254489,
+   "before": null,
+   "node": "Executor",
+   "rationale": "slot_getsomeattrs segfault"
+  },
+  {
+   "topic_id": 254552,
+   "before": null,
+   "node": "psql",
+   "rationale": "psql watch interval"
+  },
+  {
+   "topic_id": 258471,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "acldefault"
+  },
+  {
+   "topic_id": 259193,
+   "before": null,
+   "node": "Numeric types and math",
+   "rationale": "int4 avg overflow"
+  },
+  {
+   "topic_id": 259444,
+   "before": null,
+   "node": "Executor",
+   "rationale": "aggregate support functions"
+  },
+  {
+   "topic_id": 259724,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "information_schema domains"
+  },
+  {
+   "topic_id": 259890,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "option parsing in tools"
+  },
+  {
+   "topic_id": 260124,
+   "before": null,
+   "node": "Executor",
+   "rationale": "sort memory leak"
+  },
+  {
+   "topic_id": 260289,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "FK validation crash"
+  },
+  {
+   "topic_id": 47239,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "Missed Windows signals during WAL recovery"
+  },
+  {
+   "topic_id": 47549,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "Standby WAL replay stalls after network loss"
+  },
+  {
+   "topic_id": 47944,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "macOS regression test library loading failure"
+  },
+  {
+   "topic_id": 48235,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "Data loss on WAL replay OOM"
+  },
+  {
+   "topic_id": 48622,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PostgreSQL 16 RPM dependency failure on Tumbleweed"
+  },
+  {
+   "topic_id": 48898,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "Autovacuum skips tables under database role settings"
+  },
+  {
+   "topic_id": 49300,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "Windows Turkish dotted I case conversion"
+  },
+  {
+   "topic_id": 49691,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "Stale plan-selection history after invalidation"
+  },
+  {
+   "topic_id": 50058,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Broken CommitFest review checkbox layout"
+  },
+  {
+   "topic_id": 50307,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "ECPG mishandles multiline comments in preprocessor directives"
+  },
+  {
+   "topic_id": 50581,
+   "before": null,
+   "node": "Locking",
+   "rationale": "Intermittent deadlock-soft isolation test failure"
+  },
+  {
+   "topic_id": 50928,
+   "before": null,
+   "node": "pgbench",
+   "rationale": "pgbench ignores -U when defaulting the database name"
+  },
+  {
+   "topic_id": 51188,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Buildfarm client 19 build failures"
+  },
+  {
+   "topic_id": 51584,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Undeclared pwritev when compiling a C extension on macOS"
+  },
+  {
+   "topic_id": 52044,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Valgrind-enabled printtup build failure"
+  },
+  {
+   "topic_id": 52484,
+   "before": null,
+   "node": "Logging and error reporting",
+   "rationale": "ThrowErrorData source-location pointer lifetime"
+  },
+  {
+   "topic_id": 52945,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "Standby promotion PANIC on zero-filled WAL"
+  },
+  {
+   "topic_id": 53316,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "Intermittent shared-memory segfault"
+  },
+  {
+   "topic_id": 53590,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "Bloom filter false positive rate formatting"
+  },
+  {
+   "topic_id": 71709,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Stale cache for PostgreSQL 15.2 release notes"
+  },
+  {
+   "topic_id": 71794,
+   "before": null,
+   "node": "pg_upgrade",
+   "rationale": "pg_upgrade check fails on missing PostGIS libraries"
+  },
+  {
+   "topic_id": 71837,
+   "before": null,
+   "node": "pg_upgrade",
+   "rationale": "Windows pg_upgrade tablespace access failure"
+  },
+  {
+   "topic_id": 71888,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PostgreSQL 14 RHEL 7 RPM checksum mismatch"
+  },
+  {
+   "topic_id": 71944,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "Startup fails with invalid checkpoint record"
+  },
+  {
+   "topic_id": 72005,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer hangs with custom .bat association"
+  },
+  {
+   "topic_id": 72061,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PostgreSQL 14 service failure after Windows Insider upgrade"
+  },
+  {
+   "topic_id": 72117,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Stack Builder ignores HTTPS_PROXY"
+  },
+  {
+   "topic_id": 72193,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "Windows Turkish locale startup failure"
+  },
+  {
+   "topic_id": 72248,
+   "before": null,
+   "node": "Extension infrastructure",
+   "rationale": "Unexpected characters in C text argument"
+  },
+  {
+   "topic_id": 72324,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "Reported PostgreSQL 10.23 crash"
+  },
+  {
+   "topic_id": 72373,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer temp directory write failure"
+  },
+  {
+   "topic_id": 72416,
+   "before": null,
+   "node": "SSL/TLS",
+   "rationale": "Default SSL client certificate permission error"
+  },
+  {
+   "topic_id": 72465,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Subplan target list error on hypertable DELETE"
+  },
+  {
+   "topic_id": 72505,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "Excessive walsender memory usage"
+  },
+  {
+   "topic_id": 72559,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PostGIS RPM dependency failure on Rocky 9"
+  },
+  {
+   "topic_id": 72610,
+   "before": null,
+   "node": "Executor",
+   "rationale": "Wrong UPDATE results with Merge Right Anti Join"
+  },
+  {
+   "topic_id": 72679,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "REINDEX waits for a future transaction ID"
+  },
+  {
+   "topic_id": 72729,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer failure under SCCM"
+  },
+  {
+   "topic_id": 72790,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "macOS libpq exit-symbol check failure"
+  },
+  {
+   "topic_id": 72828,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "Physical replication connection failure on HP-UX"
+  },
+  {
+   "topic_id": 72870,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "pgAdmin macOS connection timeout after upgrade"
+  },
+  {
+   "topic_id": 72933,
+   "before": null,
+   "node": "psql",
+   "rationale": "psql connection segfault after switching users"
+  },
+  {
+   "topic_id": 73007,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows cluster initialization under AllSigned"
+  },
+  {
+   "topic_id": 73084,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "Unexpected inner join row"
+  },
+  {
+   "topic_id": 73148,
+   "before": null,
+   "node": "Extension infrastructure",
+   "rationale": "PGXS uninstall leaves documentation files behind"
+  },
+  {
+   "topic_id": 73225,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "Autovacuum worker assertion during statistics cleanup"
+  },
+  {
+   "topic_id": 73288,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Premature connection closure during systemd reboot"
+  },
+  {
+   "topic_id": 73354,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "B-tree WAL replay crash on replica"
+  },
+  {
+   "topic_id": 73411,
+   "before": null,
+   "node": "TOAST",
+   "rationale": "TOAST initializer compiler warning"
+  },
+  {
+   "topic_id": 73477,
+   "before": null,
+   "node": "Memory management",
+   "rationale": "Suspected checkpointer and WAL replay memory leak"
+  },
+  {
+   "topic_id": 77654,
+   "before": null,
+   "node": "Documentation",
+   "rationale": "COALESCE null handling for row values"
+  },
+  {
+   "topic_id": 139213,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "WAL receiver fails to restart on delayed standby"
+  },
+  {
+   "topic_id": 139413,
+   "before": null,
+   "node": "Logging and error reporting",
+   "rationale": "Punctuation in translated messages"
+  },
+  {
+   "topic_id": 139659,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "Inconsistent pg_dump table ordering"
+  },
+  {
+   "topic_id": 248539,
+   "before": null,
+   "node": "REPACK",
+   "rationale": "Missing TOAST chunks during heap rewrites and index builds"
+  },
+  {
+   "topic_id": 248698,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "Internal error for invalid interval typmods"
+  },
+  {
+   "topic_id": 253142,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Missing PGDG pgcli RPM dependencies"
+  },
+  {
+   "topic_id": 253259,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Wrong results from DISTINCT ON filter pushdown"
+  },
+  {
+   "topic_id": 253376,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 253520,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "Partial WAL files in PITR tests"
+  },
+  {
+   "topic_id": 253749,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "IPv6 subtraction overflow"
+  },
+  {
+   "topic_id": 253833,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "DISTINCT ON row underestimate with a set-returning function"
+  },
+  {
+   "topic_id": 253949,
+   "before": null,
+   "node": "Heap and table access methods",
+   "rationale": "Visibility map corruption and recovery"
+  },
+  {
+   "topic_id": 254115,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Lost FATAL errors on Windows disconnects"
+  },
+  {
+   "topic_id": 254305,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Single-batch hash join rescan undercosting"
+  },
+  {
+   "topic_id": 254407,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "ltree GiST insertion crash"
+  },
+  {
+   "topic_id": 254497,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "BEFORE and INSTEAD OF trigger memory leaks"
+  },
+  {
+   "topic_id": 254563,
+   "before": null,
+   "node": "Heap and table access methods",
+   "rationale": "Heap rewrite row loss after subtransaction rollback"
+  },
+  {
+   "topic_id": 258473,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "Signed WAL segment size in pg_resetwal warning"
+  },
+  {
+   "topic_id": 259208,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Hash join costing with a provably unique inner side"
+  },
+  {
+   "topic_id": 259460,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "Savepoint DDL invalidation error after dropping a domain constraint"
+  },
+  {
+   "topic_id": 259725,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "parse_ident rejects Unicode-escaped identifiers"
+  },
+  {
+   "topic_id": 259891,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "Client floating-point option validation"
+  },
+  {
+   "topic_id": 260125,
+   "before": null,
+   "node": "TOAST",
+   "rationale": "Dropped-column data retained in row values"
+  },
+  {
+   "topic_id": 260298,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "Internal error for oversized regex"
+  },
+  {
+   "topic_id": 47334,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "lockup in parallel hash join on dikkop (freebsd 14.0-current)"
+  },
+  {
+   "topic_id": 47557,
+   "before": null,
+   "node": "psql",
+   "rationale": "Documentation of psql's \\df no longer matches reality"
+  },
+  {
+   "topic_id": 47950,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "Inconsistent results with libc sorting on Windows"
+  },
+  {
+   "topic_id": 48276,
+   "before": null,
+   "node": "Streaming replication and WAL archive interactions",
+   "rationale": "Should the archiver process always make sure that the timeline history files exi"
+  },
+  {
+   "topic_id": 48654,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Invalid Path with UpperRel"
+  },
+  {
+   "topic_id": 48899,
+   "before": null,
+   "node": "Locking",
+   "rationale": "Obscure lwlock assertion failure if write fails in initdb"
+  },
+  {
+   "topic_id": 49323,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "Be strict when request to flush past end of WAL in WaitXLogInsertionsToFinish"
+  },
+  {
+   "topic_id": 49704,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "Timeout gets unset on a syntax error."
+  },
+  {
+   "topic_id": 50062,
+   "before": null,
+   "node": "Authentication",
+   "rationale": "BlastRADIUS mitigation"
+  },
+  {
+   "topic_id": 50324,
+   "before": null,
+   "node": "Planner",
+   "rationale": "SET or STRICT modifiers on function affect planner row estimates"
+  },
+  {
+   "topic_id": 50615,
+   "before": null,
+   "node": "Configuration and GUCs",
+   "rationale": "Missing INFO on client_min_messages"
+  },
+  {
+   "topic_id": 50939,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "Converting pqsignal to void return"
+  },
+  {
+   "topic_id": 51222,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "initdb.exe Fails on Windows When Password File Path Contains Non-ASCII Character"
+  },
+  {
+   "topic_id": 51591,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Possible regression in PG18 beta1"
+  },
+  {
+   "topic_id": 52090,
+   "before": null,
+   "node": "Development process",
+   "rationale": "cfbot mistakenly reports that a rebase is needed"
+  },
+  {
+   "topic_id": 52487,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "Clarification on pg_dump behavior for security labels and policies on extension "
+  },
+  {
+   "topic_id": 53014,
+   "before": null,
+   "node": "Planner",
+   "rationale": "planner makes provably suboptimal index selection choices with partial indexes"
+  },
+  {
+   "topic_id": 53367,
+   "before": null,
+   "node": "Logging and error reporting",
+   "rationale": "[PATCH] Fix incorrect Spanish translation and remove obsolete FIXME comments"
+  },
+  {
+   "topic_id": 65519,
+   "before": null,
+   "node": "Monitoring and statistics views",
+   "rationale": "BUG #10123: Weird entries in pg_stat_activity"
+  },
+  {
+   "topic_id": 71712,
+   "before": null,
+   "node": "GIN indexes",
+   "rationale": "BUG #17787: Seriously wrong value of pg_class.reltuples for FTS GIN index after "
+  },
+  {
+   "topic_id": 71795,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "BUG #17851: RHEL 8 GIS packages missing from common"
+  },
+  {
+   "topic_id": 71845,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "BUG #17887: EDB Community Installer for windows, locale selection not working pr"
+  },
+  {
+   "topic_id": 71891,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "BUG #17918: Checksum failed while sync repos for a package"
+  },
+  {
+   "topic_id": 71945,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "BUG #17956: proj90-debuginfo (proj90-debuginfo-9.0.1) CRC does not match proj90."
+  },
+  {
+   "topic_id": 72006,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "BUG #18013: Failed installing"
+  },
+  {
+   "topic_id": 72067,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "BUG #18069: pg_is_in_recovery() is false but recovery is not yet completed(i.e. "
+  },
+  {
+   "topic_id": 72123,
+   "before": null,
+   "node": "Executor",
+   "rationale": "BUG #18125: Ordered set aggregate results (MD5 hashing) vary between postgres ve"
+  },
+  {
+   "topic_id": 72194,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Installation problem with application stack builder"
+  },
+  {
+   "topic_id": 72250,
+   "before": null,
+   "node": "SQL function result type coercion",
+   "rationale": "BUG #18233: coerce_type accepts NULL as pstate and can pass it to coerce_record_"
+  },
+  {
+   "topic_id": 72325,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "bug in polish translation"
+  },
+  {
+   "topic_id": 72375,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "BUG #18339: Erroneous dependency references of Postgres 15.4 packages when insta"
+  },
+  {
+   "topic_id": 72418,
+   "before": null,
+   "node": "Memory management",
+   "rationale": "BUG #18374: Printing memory contexts on OOM condition might lead to segmentation"
+  },
+  {
+   "topic_id": 72467,
+   "before": null,
+   "node": "Logging and error reporting",
+   "rationale": "BUG #18412: could not send data to client: Broken pipe"
+  },
+  {
+   "topic_id": 72507,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "BUG #18452: [PostgreSQL and 16.1]: [Postgres.exe crash observed while installing"
+  },
+  {
+   "topic_id": 72560,
+   "before": null,
+   "node": "COPY",
+   "rationale": "COPY FROM STDIN BINARY failure"
+  },
+  {
+   "topic_id": 72613,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "BUG #18528: Installer displays error when installing"
+  },
+  {
+   "topic_id": 72680,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "BUG #18584: Triggers are not fired or executing when any DML transaction runs"
+  },
+  {
+   "topic_id": 72730,
+   "before": null,
+   "node": "COPY",
+   "rationale": "BUG #18624: Memory Leak Issue with PostgreSQL Connection During COPY Command Exe"
+  },
+  {
+   "topic_id": 72791,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "BUG #18673: Uninstallation of second instance"
+  },
+  {
+   "topic_id": 72829,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "BUG #18704: Installing postgis fails due to depencies"
+  },
+  {
+   "topic_id": 72872,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "BUG #18734: pg_terminate_backend was unresponsive for processes with the status "
+  },
+  {
+   "topic_id": 72935,
+   "before": null,
+   "node": "Executor",
+   "rationale": "BUG #18781: pg group gy The number of returned data bars in a field is inconsist"
+  },
+  {
+   "topic_id": 73020,
+   "before": null,
+   "node": "pg_waldump",
+   "rationale": "Is it possible for a WAL file to be missing records?"
+  },
+  {
+   "topic_id": 73093,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "BUG #18895: Installation failure on Fedora 42 due to missing repos"
+  },
+  {
+   "topic_id": 73156,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "sudo dnf upgrade fails due to new llvm-libs-19.1.7-2.el9.x86_64"
+  },
+  {
+   "topic_id": 73227,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "[PERFORMANCE] regression: EXECUTE loop TRUNCATE slower in 17.5 vs 17.2"
+  },
+  {
+   "topic_id": 73290,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "PostgreSQL fails to start inside Nix' darwin sandbox"
+  },
+  {
+   "topic_id": 73355,
+   "before": null,
+   "node": "B-tree indexes",
+   "rationale": "Re: PG17.6 wal apply bug (SIGSEGV)"
+  },
+  {
+   "topic_id": 73412,
+   "before": null,
+   "node": "Executor",
+   "rationale": "Segfault due to NULL ParamExecData value"
+  },
+  {
+   "topic_id": 73484,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "BUG #19407: pg_dump : DROP RULE creates forward references"
+  },
+  {
+   "topic_id": 77691,
+   "before": null,
+   "node": "Documentation",
+   "rationale": "Does the html document style has some problem of inline code?"
+  },
+  {
+   "topic_id": 139229,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "Adding event mask validation for ModifyWaitEvent"
+  },
+  {
+   "topic_id": 139446,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "to_date()/to_timestamp() silently accept month=0 and day=0"
+  },
+  {
+   "topic_id": 139682,
+   "before": null,
+   "node": "TOAST",
+   "rationale": "VACUUM FULL or CREATE INDEX fails with error: missing chunk number 0 for toast v"
+  },
+  {
+   "topic_id": 248548,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "BUG #19521: After a minor PostgreSQL update from 14.22 to 14.23, the database go"
+  },
+  {
+   "topic_id": 248721,
+   "before": null,
+   "node": "Heap and table access methods",
+   "rationale": "BTree index corruption (heap-tid-past-end, unexpected zero page, misplaced TID i"
+  },
+  {
+   "topic_id": 253176,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "BUG #19576: startup process hangs indefinitely replaying MultiXact/CREATE_ID rec"
+  },
+  {
+   "topic_id": 253263,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "[PATCH] Fix timeline history after recovery stops on an ancestor"
+  },
+  {
+   "topic_id": 253389,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 253541,
+   "before": null,
+   "node": "Executor",
+   "rationale": "Confusing behaviour of UPDATE together with FOR UPDATE subquery"
+  },
+  {
+   "topic_id": 253750,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "BUG #19677: Silent int64\u2192int32 Truncation in timestamp_izone() Produces Wrong Ti"
+  },
+  {
+   "topic_id": 253834,
+   "before": null,
+   "node": "Planner",
+   "rationale": "BUG #19697: HAVING-to-WHERE transfer gives wrong count when scale(numeric) disti"
+  },
+  {
+   "topic_id": 253953,
+   "before": null,
+   "node": "Planner",
+   "rationale": "BUG #19722: Window PARTITION BY numeric treats equal values with different scale"
+  },
+  {
+   "topic_id": 254127,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "[WIP] pg_restore -j with IAM authentication fails on reconnect (expiring credent"
+  },
+  {
+   "topic_id": 254313,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "BUG #19782: SET CONSTRAINTS in a released savepoint survives ROLLBACK TO an encl"
+  },
+  {
+   "topic_id": 254422,
+   "before": null,
+   "node": "Numeric types and math",
+   "rationale": "BUG #19801: atan2d underflow causes equivalent queries to return different resul"
+  },
+  {
+   "topic_id": 254498,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "Reject wholerow references where ColumnRef is forbidden"
+  },
+  {
+   "topic_id": 254573,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "BUG #19831: convert() between single-byte Cyrillic encodings returns wrong chara"
+  },
+  {
+   "topic_id": 258479,
+   "before": null,
+   "node": "CREATE SCHEMA subcommands",
+   "rationale": "BUG #19874: CREATE SCHEMA view binds same-named table in pg_temp and fails"
+  },
+  {
+   "topic_id": 259210,
+   "before": null,
+   "node": "CREATE SCHEMA subcommands",
+   "rationale": "CREATE SCHEMA still resolves unqualified type names in pg_temp"
+  },
+  {
+   "topic_id": 259461,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "BUG #19920: Out-of-Bounds Read on a Zero-Length Array in pg_trgm word_similarity"
+  },
+  {
+   "topic_id": 259726,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "pg_snapshot_recv accepts an XIP entry equal to xmax"
+  },
+  {
+   "topic_id": 259913,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "Fix empty and whitespace-only input handling in option_parse_int()"
+  },
+  {
+   "topic_id": 260133,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "BUG #19964: ltree GiST index returns too few rows for lquery with a {0,n} quanti"
+  },
+  {
+   "topic_id": 260301,
+   "before": null,
+   "node": "Memory management",
+   "rationale": "Memory leak in InitMaterializedSRF when a set-returning function is called once "
+  },
+  {
+   "topic_id": 47338,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "PostgreSQL test failure with LLVM LTO"
+  },
+  {
+   "topic_id": 47558,
+   "before": null,
+   "node": "Parallel query",
+   "rationale": "Parallel worker startup snapshot visibility"
+  },
+  {
+   "topic_id": 47955,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "Collation error during ANALYZE"
+  },
+  {
+   "topic_id": 48290,
+   "before": null,
+   "node": "Locking",
+   "rationale": "Backend startup blocked by a database lock"
+  },
+  {
+   "topic_id": 48657,
+   "before": null,
+   "node": "TOAST",
+   "rationale": "Intermittent missing TOAST chunks during VACUUM"
+  },
+  {
+   "topic_id": 48916,
+   "before": null,
+   "node": "Configuration and GUCs",
+   "rationale": "Startup failure with multi-dot custom parameters"
+  },
+  {
+   "topic_id": 49365,
+   "before": null,
+   "node": "Planner",
+   "rationale": "UNION planner crash with a CTE"
+  },
+  {
+   "topic_id": 49710,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Unprompted cluster deletion after upgrade check failure"
+  },
+  {
+   "topic_id": 50098,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "Missing rule RETURNING rows in extended query protocol"
+  },
+  {
+   "topic_id": 50337,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "Standby promotion timeout on slow Windows systems"
+  },
+  {
+   "topic_id": 50616,
+   "before": null,
+   "node": "GIN indexes",
+   "rationale": "Potential GIN page offset underflow"
+  },
+  {
+   "topic_id": 50955,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer failure with non-ASCII locales"
+  },
+  {
+   "topic_id": 51237,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "DROP TABLESPACE suppresses interrupts during checkpoint wait"
+  },
+  {
+   "topic_id": 51618,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "Inflated reltuples after VACUUM FULL and CLUSTER"
+  },
+  {
+   "topic_id": 52115,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "Cached plan memory leak after dropping PL/pgSQL routines"
+  },
+  {
+   "topic_id": 52527,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "pg_regress SSPI address allocation leak"
+  },
+  {
+   "topic_id": 53029,
+   "before": null,
+   "node": "Logical replication",
+   "rationale": "Possible memory leak in libpqrcv_processTuples()"
+  },
+  {
+   "topic_id": 53368,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "Divergent WAL replay from a parent timeline"
+  },
+  {
+   "topic_id": 67789,
+   "before": null,
+   "node": "psql",
+   "rationale": "Premature CSV termination in psql \\copy"
+  },
+  {
+   "topic_id": 71716,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Broken SLES 12 SP5 download link"
+  },
+  {
+   "topic_id": 71796,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "gdal34 RPM build regression on RHEL 8 and 9"
+  },
+  {
+   "topic_id": 71847,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer fails to load SQL modules"
+  },
+  {
+   "topic_id": 71892,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Missing TLS SNI on OpenShift routes"
+  },
+  {
+   "topic_id": 71947,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer fails to start PostgreSQL"
+  },
+  {
+   "topic_id": 72011,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Missing PostGIS RPM dependencies on SUSE"
+  },
+  {
+   "topic_id": 72069,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "GROUP BY TRUE compatibility regression"
+  },
+  {
+   "topic_id": 72126,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "Dump references dropped extension creator role"
+  },
+  {
+   "topic_id": 72205,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PostgreSQL 16.1 RPM packaging issues on EL8 and EL9"
+  },
+  {
+   "topic_id": 72252,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PGDG repository metadata signature failure"
+  },
+  {
+   "topic_id": 72326,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Broken YUM repository GPG key link"
+  },
+  {
+   "topic_id": 72383,
+   "before": null,
+   "node": "Executor",
+   "rationale": "UPDATE affects extra rows with LIMIT 1 FOR UPDATE"
+  },
+  {
+   "topic_id": 72428,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "Missing NOTIFY after LEFT JOIN"
+  },
+  {
+   "topic_id": 72470,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Access ODBC syntax error with LEFT JOIN"
+  },
+  {
+   "topic_id": 72509,
+   "before": null,
+   "node": "JIT compilation",
+   "rationale": "SIGSEGV during parallel query"
+  },
+  {
+   "topic_id": 72561,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "High CPU from an unidentified postgres-owned process"
+  },
+  {
+   "topic_id": 72615,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer TEMP failure under SYSTEM"
+  },
+  {
+   "topic_id": 72687,
+   "before": null,
+   "node": "Executor",
+   "rationale": "PostgreSQL 16.4 query segfault at higher pod memory"
+  },
+  {
+   "topic_id": 72733,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer failure with ampersand in password"
+  },
+  {
+   "topic_id": 72793,
+   "before": null,
+   "node": "psql",
+   "rationale": "Missing locale column during pgBouncer installation"
+  },
+  {
+   "topic_id": 72830,
+   "before": null,
+   "node": "Buffer manager and I/O",
+   "rationale": "Page checksum failures during osm2pgsql import"
+  },
+  {
+   "topic_id": 72880,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "Possible null dereference in query rewriting"
+  },
+  {
+   "topic_id": 72945,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Segfault executing a mixed-type UNION"
+  },
+  {
+   "topic_id": 73022,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PGDG YUM repository metadata 404"
+  },
+  {
+   "topic_id": 73101,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Stack Builder application catalog access failure"
+  },
+  {
+   "topic_id": 73160,
+   "before": null,
+   "node": "XML",
+   "rationale": "Missing SQLSTATE 10000 for XQuery errors"
+  },
+  {
+   "topic_id": 73231,
+   "before": null,
+   "node": "Planner",
+   "rationale": "Incorrect composite IS NOT NULL filtering"
+  },
+  {
+   "topic_id": 73294,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "Turkish ILIKE matching on Windows"
+  },
+  {
+   "topic_id": 73356,
+   "before": null,
+   "node": "TOAST",
+   "rationale": "pg_detoast_datum crash on Windows"
+  },
+  {
+   "topic_id": 73420,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "Premature immediate recovery stop"
+  },
+  {
+   "topic_id": 73495,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "MultiXact WAL replay crash in PostgreSQL 14.21"
+  },
+  {
+   "topic_id": 77706,
+   "before": null,
+   "node": "Extension infrastructure",
+   "rationale": "C function example linker failure"
+  },
+  {
+   "topic_id": 139241,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "Buildfarm skips contrib TAP tests"
+  },
+  {
+   "topic_id": 139463,
+   "before": null,
+   "node": "Heap and table access methods",
+   "rationale": "Incorrect standby free-space map entries"
+  },
+  {
+   "topic_id": 139689,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "Query cancellation stalls during join-list construction"
+  },
+  {
+   "topic_id": 248570,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "Missing NaN rows in btree_gist scans"
+  },
+  {
+   "topic_id": 248730,
+   "before": null,
+   "node": "Logging and error reporting",
+   "rationale": "Translation of concurrent-drop error"
+  },
+  {
+   "topic_id": 253177,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PostgreSQL 18 package unavailable on RHEL 9"
+  },
+  {
+   "topic_id": 253265,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "Out-of-range Y,YYY year parsing"
+  },
+  {
+   "topic_id": 253390,
+   "before": null,
+   "node": "Subquery pull-up and decorrelation",
+   "rationale": "Nested SubLink pull-up regression"
+  },
+  {
+   "topic_id": 253606,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "date_trunc across time zone transitions"
+  },
+  {
+   "topic_id": 253758,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "Prepared transaction checkpoint race"
+  },
+  {
+   "topic_id": 253837,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "Inconsistent LIKE trailing escape errors"
+  },
+  {
+   "topic_id": 253955,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "ALTER TYPE internal error with domain CHECK"
+  },
+  {
+   "topic_id": 254145,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Windows static pthread symbol collisions"
+  },
+  {
+   "topic_id": 254319,
+   "before": null,
+   "node": "Logging and error reporting",
+   "rationale": "Chinese transaction warning mistranslation"
+  },
+  {
+   "topic_id": 254423,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pg_trgm GiST scan misses threshold matches"
+  },
+  {
+   "topic_id": 254499,
+   "before": null,
+   "node": "pgbench",
+   "rationale": "Missing final interval in pgbench aggregate logs"
+  },
+  {
+   "topic_id": 254574,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "BIG5\u2013EUC_TW conversion mismatch"
+  },
+  {
+   "topic_id": 258480,
+   "before": null,
+   "node": "XML",
+   "rationale": "XML parser memory leak with older libxml2"
+  },
+  {
+   "topic_id": 259225,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Missing PGDG yum repository for RHEL 10.3"
+  },
+  {
+   "topic_id": 259462,
+   "before": null,
+   "node": "auto_explain",
+   "rationale": "auto_explain reads SQL function parameters after buffer unpin"
+  },
+  {
+   "topic_id": 259733,
+   "before": null,
+   "node": "XML",
+   "rationale": "Delayed cancellation during XPath result serialization"
+  },
+  {
+   "topic_id": 259914,
+   "before": null,
+   "node": "Configuration and GUCs",
+   "rationale": "Infinite retry on GUC report encoding failure"
+  },
+  {
+   "topic_id": 260135,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "Missing rows in btree_gist timetz scans"
+  },
+  {
+   "topic_id": 260332,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Missing gettext message extraction"
+  },
+  {
+   "topic_id": 47377,
+   "before": null,
+   "node": "Numeric types and math",
+   "rationale": "palloc undersized NumericData"
+  },
+  {
+   "topic_id": 47642,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "pg_bsd_indent vpath build"
+  },
+  {
+   "topic_id": 47961,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "dropped schema storage question"
+  },
+  {
+   "topic_id": 48291,
+   "before": null,
+   "node": "pg_waldump",
+   "rationale": "pg_waldump rejects zero WAL files"
+  },
+  {
+   "topic_id": 48665,
+   "before": null,
+   "node": "Planner",
+   "rationale": "dangling path refs in planner"
+  },
+  {
+   "topic_id": 48957,
+   "before": null,
+   "node": "Full text search",
+   "rationale": "snowball dictionary load failure"
+  },
+  {
+   "topic_id": 49367,
+   "before": null,
+   "node": "Planner",
+   "rationale": "plan/row count query confusion"
+  },
+  {
+   "topic_id": 49717,
+   "before": null,
+   "node": "CREATE EXTENSION",
+   "rationale": "DROP EXTENSION CASCADE ordering"
+  },
+  {
+   "topic_id": 50108,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "dshash entry size question"
+  },
+  {
+   "topic_id": 50365,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "orphaned 2PC state file"
+  },
+  {
+   "topic_id": 50625,
+   "before": null,
+   "node": "Planner",
+   "rationale": "parameterized append row estimate"
+  },
+  {
+   "topic_id": 50961,
+   "before": null,
+   "node": "Configuration and GUCs",
+   "rationale": "memory GUC cap on Win64"
+  },
+  {
+   "topic_id": 51250,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "hosted gitweb issue"
+  },
+  {
+   "topic_id": 51622,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "concurrent ALTER/DROP DOMAIN"
+  },
+  {
+   "topic_id": 52136,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "postmaster death handling"
+  },
+  {
+   "topic_id": 52536,
+   "before": null,
+   "node": "Testing infrastructure",
+   "rationale": "BackgroundPsql test helper"
+  },
+  {
+   "topic_id": 53032,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "encryption layer checksum failures"
+  },
+  {
+   "topic_id": 53374,
+   "before": null,
+   "node": "Recovery and PITR",
+   "rationale": "incorrect WAL prev-link"
+  },
+  {
+   "topic_id": 69595,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "FK revalidation cast error"
+  },
+  {
+   "topic_id": 71718,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "ProcArrayEndTransaction assertion"
+  },
+  {
+   "topic_id": 71799,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PGDG repo missing RPM"
+  },
+  {
+   "topic_id": 71853,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "view owner privilege check"
+  },
+  {
+   "topic_id": 71901,
+   "before": null,
+   "node": "B-tree indexes",
+   "rationale": "btree IN-array scan loses rows"
+  },
+  {
+   "topic_id": 71951,
+   "before": null,
+   "node": "Arrays, ranges and composite types",
+   "rationale": "ragged array parsing"
+  },
+  {
+   "topic_id": 72015,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer error"
+  },
+  {
+   "topic_id": 72071,
+   "before": null,
+   "node": "Configuration and GUCs",
+   "rationale": "idle_session_timeout report"
+  },
+  {
+   "topic_id": 72135,
+   "before": null,
+   "node": "Locking",
+   "rationale": "suspected undetected deadlock"
+  },
+  {
+   "topic_id": 72211,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "Windows Turkish locale name"
+  },
+  {
+   "topic_id": 72254,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "installer icacls failure"
+  },
+  {
+   "topic_id": 72328,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "pgAdmin package version"
+  },
+  {
+   "topic_id": 72384,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "restore ACL ordering"
+  },
+  {
+   "topic_id": 72432,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PL/Java build failure"
+  },
+  {
+   "topic_id": 72471,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "standby repeated WAL wait logs"
+  },
+  {
+   "topic_id": 72512,
+   "before": null,
+   "node": "Other procedural languages",
+   "rationale": "PL/Python TD overwritten"
+  },
+  {
+   "topic_id": 72562,
+   "before": null,
+   "node": "Index infrastructure",
+   "rationale": "pg_class reindex race"
+  },
+  {
+   "topic_id": 72621,
+   "before": null,
+   "node": "Wire protocol",
+   "rationale": "portal missing JDBC"
+  },
+  {
+   "topic_id": 72693,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PostGIS raster GDAL"
+  },
+  {
+   "topic_id": 72737,
+   "before": null,
+   "node": "INSERT ... ON CONFLICT",
+   "rationale": "INSERT ON CONFLICT hang"
+  },
+  {
+   "topic_id": 72794,
+   "before": null,
+   "node": "Memory management",
+   "rationale": "memory growth OOM"
+  },
+  {
+   "topic_id": 72832,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "installer failure"
+  },
+  {
+   "topic_id": 72881,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_restore null deref"
+  },
+  {
+   "topic_id": 72947,
+   "before": null,
+   "node": "Buffer manager and I/O",
+   "rationale": "bmr.rel null deref"
+  },
+  {
+   "topic_id": 73028,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "pgflex PATH build"
+  },
+  {
+   "topic_id": 73106,
+   "before": null,
+   "node": "Index infrastructure",
+   "rationale": "reindex pg_class assertion"
+  },
+  {
+   "topic_id": 73162,
+   "before": null,
+   "node": "Planner",
+   "rationale": "GIN plan regression"
+  },
+  {
+   "topic_id": 73234,
+   "before": null,
+   "node": "GiST and SP-GiST indexes",
+   "rationale": "btree_gist inet wrong results"
+  },
+  {
+   "topic_id": 73295,
+   "before": null,
+   "node": "Collations, encodings and locales",
+   "rationale": "Turkish ILIKE Windows"
+  },
+  {
+   "topic_id": 73364,
+   "before": null,
+   "node": "psql",
+   "rationale": "echo-queries omissions"
+  },
+  {
+   "topic_id": 73422,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "initdb version check"
+  },
+  {
+   "topic_id": 73496,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "substring on toasted text"
+  },
+  {
+   "topic_id": 77709,
+   "before": null,
+   "node": "Documentation",
+   "rationale": "docs page access"
+  },
+  {
+   "topic_id": 139261,
+   "before": null,
+   "node": "Memory management",
+   "rationale": "allocation size overflow"
+  },
+  {
+   "topic_id": 139473,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Windows build PGDLLIMPORT"
+  },
+  {
+   "topic_id": 139694,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "RI trigger use-after-free"
+  },
+  {
+   "topic_id": 248588,
+   "before": null,
+   "node": "Other procedural languages",
+   "rationale": "PL/Perl circular reference"
+  },
+  {
+   "topic_id": 248731,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 253182,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Windows pthread emulation race"
+  },
+  {
+   "topic_id": 253273,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "area(circle) overflow"
+  },
+  {
+   "topic_id": 253400,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM repo metadata"
+  },
+  {
+   "topic_id": 253614,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "pageinspect validation"
+  },
+  {
+   "topic_id": 253769,
+   "before": null,
+   "node": "Configuration and GUCs",
+   "rationale": "numeric GUC parsing"
+  },
+  {
+   "topic_id": 253839,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "bloom/amcheck filter sizing"
+  },
+  {
+   "topic_id": 253957,
+   "before": null,
+   "node": "GIN indexes",
+   "rationale": "GIN posting list validation"
+  },
+  {
+   "topic_id": 254156,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "DROP DATABASE vs VACUUM hang"
+  },
+  {
+   "topic_id": 254323,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "EXECUTE NULL parameter crash"
+  },
+  {
+   "topic_id": 254431,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "inet prefix overflow"
+  },
+  {
+   "topic_id": 254503,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "checkpoint races hash and clog"
+  },
+  {
+   "topic_id": 254578,
+   "before": null,
+   "node": "Contrib modules",
+   "rationale": "btree_gist bit corruption"
+  },
+  {
+   "topic_id": 258482,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "FK implicit I/O cast"
+  },
+  {
+   "topic_id": 259226,
+   "before": null,
+   "node": "auto_explain",
+   "rationale": "auto_explain sampling"
+  },
+  {
+   "topic_id": 259555,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "timetz zone names"
+  },
+  {
+   "topic_id": 259766,
+   "before": null,
+   "node": "Configuration and GUCs",
+   "rationale": "auto-tuned settings restart flag"
+  },
+  {
+   "topic_id": 259916,
+   "before": null,
+   "node": "Shared-memory statistics",
+   "rationale": "dsa_free crash in shared stats"
+  },
+  {
+   "topic_id": 260136,
+   "before": null,
+   "node": "Planner",
+   "rationale": "FULL JOIN null-test fold"
+  },
+  {
+   "topic_id": 260335,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "Julian day rounding"
+  },
+  {
+   "topic_id": 47386,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "EXEC_BACKEND ASLR reattach in backends"
+  },
+  {
+   "topic_id": 47688,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Python crash on Windows buildfarm host"
+  },
+  {
+   "topic_id": 47974,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Windows bincheck connection failures"
+  },
+  {
+   "topic_id": 48301,
+   "before": null,
+   "node": "XML",
+   "rationale": "xmlmap test race"
+  },
+  {
+   "topic_id": 48670,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "unknown-type row literal in DISTINCT"
+  },
+  {
+   "topic_id": 48961,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "commit after I/O error PANIC"
+  },
+  {
+   "topic_id": 49399,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "NOT IN selectivity null fraction"
+  },
+  {
+   "topic_id": 49764,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "psqlODBC download link"
+  },
+  {
+   "topic_id": 50131,
+   "before": null,
+   "node": "Logging and error reporting",
+   "rationale": "PG_TRY/pg_re_throw misuse"
+  },
+  {
+   "topic_id": 50367,
+   "before": null,
+   "node": "libpq",
+   "rationale": "static libpq link failure"
+  },
+  {
+   "topic_id": 50666,
+   "before": null,
+   "node": "Extension infrastructure",
+   "rationale": "PGXS out-of-tree build"
+  },
+  {
+   "topic_id": 51004,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "autovacuum analyze recheck"
+  },
+  {
+   "topic_id": 51267,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "FSM vacuuming load"
+  },
+  {
+   "topic_id": 51628,
+   "before": null,
+   "node": "Functions and procedures",
+   "rationale": "SRF result tupdesc lifetime"
+  },
+  {
+   "topic_id": 52157,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "get_actual_variable_range planning cost"
+  },
+  {
+   "topic_id": 52554,
+   "before": null,
+   "node": "Extension infrastructure",
+   "rationale": "object access hook"
+  },
+  {
+   "topic_id": 53037,
+   "before": null,
+   "node": "Planner",
+   "rationale": "predicate pushdown into grouped subquery"
+  },
+  {
+   "topic_id": 53379,
+   "before": null,
+   "node": "Planner",
+   "rationale": "ROWID_VAR in custom scan UPDATE"
+  },
+  {
+   "topic_id": 70476,
+   "before": null,
+   "node": "GIN indexes",
+   "rationale": "GIN corruption wrong results"
+  },
+  {
+   "topic_id": 71727,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_restore IF EXISTS warning"
+  },
+  {
+   "topic_id": 71800,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PostGIS RPM dependency"
+  },
+  {
+   "topic_id": 71854,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "duplicate rows under primary key"
+  },
+  {
+   "topic_id": 71902,
+   "before": null,
+   "node": "BRIN indexes",
+   "rationale": "segfault with BRIN scans"
+  },
+  {
+   "topic_id": 71952,
+   "before": null,
+   "node": "Other data types and functions",
+   "rationale": "geometric on_ps wrong result"
+  },
+  {
+   "topic_id": 72016,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "missing pg_attribute rows"
+  },
+  {
+   "topic_id": 72072,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "SIGBUS on ARM64 VM"
+  },
+  {
+   "topic_id": 72141,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "initdb lc_messages"
+  },
+  {
+   "topic_id": 72212,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer failure"
+  },
+  {
+   "topic_id": 72263,
+   "before": null,
+   "node": "Index infrastructure",
+   "rationale": "whole-row expression index corruption"
+  },
+  {
+   "topic_id": 72329,
+   "before": null,
+   "node": "JSON",
+   "rationale": "jsonb scalar subscripting"
+  },
+  {
+   "topic_id": 72387,
+   "before": null,
+   "node": "TOAST",
+   "rationale": "missing toast chunk in VACUUM FULL"
+  },
+  {
+   "topic_id": 72434,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "pg_attribute layout slows relcache init"
+  },
+  {
+   "topic_id": 72472,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "autovacuum skipping tables"
+  },
+  {
+   "topic_id": 72513,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "possible data loss across sessions"
+  },
+  {
+   "topic_id": 72565,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer reinstall"
+  },
+  {
+   "topic_id": 72632,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "OS swap behavior"
+  },
+  {
+   "topic_id": 72694,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 72740,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM dependency"
+  },
+  {
+   "topic_id": 72798,
+   "before": null,
+   "node": "psql",
+   "rationale": "psql 16 \\l against 17 server"
+  },
+  {
+   "topic_id": 72837,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "pg_get_viewdef assertion"
+  },
+  {
+   "topic_id": 72882,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "pg_waldump localtime null"
+  },
+  {
+   "topic_id": 72948,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "te->defn null check"
+  },
+  {
+   "topic_id": 73029,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "pg_stat_replication walsender state"
+  },
+  {
+   "topic_id": 73110,
+   "before": null,
+   "node": "Planner",
+   "rationale": "plan choice slowdown in function"
+  },
+  {
+   "topic_id": 73163,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "MinGW MSVCRT test failure"
+  },
+  {
+   "topic_id": 73243,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "package repo signature"
+  },
+  {
+   "topic_id": 73298,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "SIMILAR TO regression"
+  },
+  {
+   "topic_id": 73376,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "ADD COLUMN volatile default"
+  },
+  {
+   "topic_id": 73425,
+   "before": null,
+   "node": "JIT compilation",
+   "rationale": "JIT aggregation slowdown"
+  },
+  {
+   "topic_id": 73497,
+   "before": null,
+   "node": "Documentation",
+   "rationale": "translation typo"
+  },
+  {
+   "topic_id": 77746,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows extension DLL dependency"
+  },
+  {
+   "topic_id": 139310,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "XLOG_SWITCH end LSN"
+  },
+  {
+   "topic_id": 139476,
+   "before": null,
+   "node": "Documentation",
+   "rationale": "translation typo"
+  },
+  {
+   "topic_id": 139731,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "COMMIT PREPARED orphaned locks"
+  },
+  {
+   "topic_id": 248601,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "rule DO ALSO sequence"
+  },
+  {
+   "topic_id": 248735,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "ruleutils deparse"
+  },
+  {
+   "topic_id": 253195,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "partial index selectivity"
+  },
+  {
+   "topic_id": 253285,
+   "before": null,
+   "node": "WAL and checkpoints",
+   "rationale": "WAL block image bounds"
+  },
+  {
+   "topic_id": 253403,
+   "before": null,
+   "node": "Executor",
+   "rationale": "Hash node actual rows"
+  },
+  {
+   "topic_id": 253640,
+   "before": null,
+   "node": "Planner",
+   "rationale": "planner interrupt latency"
+  },
+  {
+   "topic_id": 253774,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "START_REPLICATION LSN parsing"
+  },
+  {
+   "topic_id": 253844,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "temp schema drop"
+  },
+  {
+   "topic_id": 253968,
+   "before": null,
+   "node": "Monitoring and statistics views",
+   "rationale": "pg_stat_database timing"
+  },
+  {
+   "topic_id": 254162,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "Win32 error handling"
+  },
+  {
+   "topic_id": 254324,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "interval input limits"
+  },
+  {
+   "topic_id": 254440,
+   "before": null,
+   "node": "Configuration and GUCs",
+   "rationale": "PGC_S_ARGV settings views"
+  },
+  {
+   "topic_id": 254514,
+   "before": null,
+   "node": "Memory management",
+   "rationale": "resource owner reuse"
+  },
+  {
+   "topic_id": 254592,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "regex declarations"
+  },
+  {
+   "topic_id": 258493,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "yum repo metadata"
+  },
+  {
+   "topic_id": 259233,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "ROW deparse casts"
+  },
+  {
+   "topic_id": 259576,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 259786,
+   "before": null,
+   "node": "XML",
+   "rationale": "xmlelement memory"
+  },
+  {
+   "topic_id": 259952,
+   "before": null,
+   "node": "TOAST",
+   "rationale": "TOAST value id reuse"
+  },
+  {
+   "topic_id": 260137,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "ecpg cursor crash"
+  },
+  {
+   "topic_id": 260344,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 47400,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "ecpg message translation"
+  },
+  {
+   "topic_id": 47698,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM spec build"
+  },
+  {
+   "topic_id": 47988,
+   "before": null,
+   "node": "Arrays, ranges and composite types",
+   "rationale": "array helper type switches"
+  },
+  {
+   "topic_id": 48357,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "git hosting outage"
+  },
+  {
+   "topic_id": 48674,
+   "before": null,
+   "node": "pg_upgrade",
+   "rationale": "pg_upgrade test version output on Windows"
+  },
+  {
+   "topic_id": 48971,
+   "before": null,
+   "node": "DML: INSERT, UPDATE, DELETE, MERGE",
+   "rationale": "UPDATE segfault"
+  },
+  {
+   "topic_id": 49421,
+   "before": null,
+   "node": "Locking",
+   "rationale": "spinlock delay PANIC"
+  },
+  {
+   "topic_id": 49774,
+   "before": null,
+   "node": "Monitoring and statistics views",
+   "rationale": "stats flushed only at statement end"
+  },
+  {
+   "topic_id": 50133,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "standby reconnect after promotion"
+  },
+  {
+   "topic_id": 50380,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "static libpq link"
+  },
+  {
+   "topic_id": 50681,
+   "before": null,
+   "node": "Buffer manager and I/O",
+   "rationale": "local buffer assertions"
+  },
+  {
+   "topic_id": 51010,
+   "before": null,
+   "node": "Build system and portability",
+   "rationale": "GCC 15 C23 build"
+  },
+  {
+   "topic_id": 51305,
+   "before": null,
+   "node": "Locking",
+   "rationale": "deadlock on concurrent inserts"
+  },
+  {
+   "topic_id": 51629,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Debian package availability"
+  },
+  {
+   "topic_id": 52215,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "pg_ctl hang"
+  },
+  {
+   "topic_id": 52565,
+   "before": null,
+   "node": "Planner",
+   "rationale": "plan change in 17"
+  },
+  {
+   "topic_id": 53055,
+   "before": null,
+   "node": "Process model and shared memory",
+   "rationale": "timeout reason race"
+  },
+  {
+   "topic_id": 53423,
+   "before": null,
+   "node": "Extension infrastructure",
+   "rationale": "shared library loading"
+  },
+  {
+   "topic_id": 71387,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "IS NOT DISTINCT FROM selectivity"
+  },
+  {
+   "topic_id": 71729,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer log"
+  },
+  {
+   "topic_id": 71802,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "PostGIS RPM dependency"
+  },
+  {
+   "topic_id": 71858,
+   "before": null,
+   "node": "PL/pgSQL",
+   "rationale": "datumTransfer crash in assignment"
+  },
+  {
+   "topic_id": 71908,
+   "before": null,
+   "node": "Other server tools",
+   "rationale": "service stop on Windows"
+  },
+  {
+   "topic_id": 71958,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer"
+  },
+  {
+   "topic_id": 72017,
+   "before": null,
+   "node": "Parser and analysis",
+   "rationale": "missing parameter error"
+  },
+  {
+   "topic_id": 72078,
+   "before": null,
+   "node": "Functions and procedures",
+   "rationale": "stale procedure OID in CALL"
+  },
+  {
+   "topic_id": 72142,
+   "before": null,
+   "node": "psql",
+   "rationale": "\\sf and \\sv name handling"
+  },
+  {
+   "topic_id": 72216,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer initdb"
+  },
+  {
+   "topic_id": 72264,
+   "before": null,
+   "node": "pg_dump and pg_restore",
+   "rationale": "pg_restore overwrites input"
+  },
+  {
+   "topic_id": 72333,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM repository package"
+  },
+  {
+   "topic_id": 72389,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "repo metadata signature"
+  },
+  {
+   "topic_id": 72440,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "RPM package selection"
+  },
+  {
+   "topic_id": 72479,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows update service failure"
+  },
+  {
+   "topic_id": 72514,
+   "before": null,
+   "node": "EXPLAIN",
+   "rationale": "auto_explain with Citus"
+  },
+  {
+   "topic_id": 72566,
+   "before": null,
+   "node": "COPY",
+   "rationale": "binary COPY stall"
+  },
+  {
+   "topic_id": 72637,
+   "before": null,
+   "node": "Subquery pull-up and decorrelation",
+   "rationale": "OR of EXISTS not pulled up"
+  },
+  {
+   "topic_id": 72696,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "yum repo metadata 404"
+  },
+  {
+   "topic_id": 72749,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "standby missing WAL"
+  },
+  {
+   "topic_id": 72799,
+   "before": null,
+   "node": "Planner",
+   "rationale": "bitmap recheck cost"
+  },
+  {
+   "topic_id": 72845,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "Windows installer"
+  },
+  {
+   "topic_id": 72885,
+   "before": null,
+   "node": "Planner",
+   "rationale": "index choice regression claim"
+  },
+  {
+   "topic_id": 72953,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "third-party DLL"
+  },
+  {
+   "topic_id": 73033,
+   "before": null,
+   "node": "Outer-join aware Vars",
+   "rationale": "full join qual placement"
+  },
+  {
+   "topic_id": 73113,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "descriptor null deref"
+  },
+  {
+   "topic_id": 73169,
+   "before": null,
+   "node": "Physical replication",
+   "rationale": "standby replay delay"
+  },
+  {
+   "topic_id": 73244,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "repo GPG signature"
+  },
+  {
+   "topic_id": 73299,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "xmin before relfrozenxid"
+  },
+  {
+   "topic_id": 73383,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "frozen xmin and clog truncation"
+  },
+  {
+   "topic_id": 73428,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "storage hardware corruption"
+  },
+  {
+   "topic_id": 73498,
+   "before": null,
+   "node": "Text, strings and regex",
+   "rationale": "substring UTF-8 error"
+  },
+  {
+   "topic_id": 77777,
+   "before": null,
+   "node": "libpq",
+   "rationale": "global state race in connect"
+  },
+  {
+   "topic_id": 139314,
+   "before": null,
+   "node": "Not PostgreSQL",
+   "rationale": "SLES RPM dependency"
+  },
+  {
+   "topic_id": 139483,
+   "before": null,
+   "node": "Executor",
+   "rationale": "area pass"
+  },
+  {
+   "topic_id": 139761,
+   "before": null,
+   "node": "Transactions and MVCC",
+   "rationale": "multixact replay deadlock"
+  },
+  {
+   "topic_id": 248602,
+   "before": null,
+   "node": "Arrays, ranges and composite types",
+   "rationale": "enum_in invalid type OID"
+  },
+  {
+   "topic_id": 248742,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "DROP ROLE and GRANT race"
+  },
+  {
+   "topic_id": 253198,
+   "before": null,
+   "node": "Date and time",
+   "rationale": "timestamp vs timestamptz comparison"
+  },
+  {
+   "topic_id": 253289,
+   "before": null,
+   "node": "Catalogs and caches",
+   "rationale": "catcache rehash size"
+  },
+  {
+   "topic_id": 253412,
+   "before": null,
+   "node": "psql",
+   "rationale": "\\dn pattern quoting"
+  },
+  {
+   "topic_id": 253658,
+   "before": null,
+   "node": "Planner",
+   "rationale": "qual pushdown into GROUP BY subquery"
+  },
+  {
+   "topic_id": 253775,
+   "before": null,
+   "node": "Heap and table access methods",
+   "rationale": "HOT update on catalog"
+  },
+  {
+   "topic_id": 253846,
+   "before": null,
+   "node": "Roles and privileges",
+   "rationale": "concurrent GRANT update"
+  },
+  {
+   "topic_id": 253970,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "ALTER TYPE attribute domain check"
+  },
+  {
+   "topic_id": 254164,
+   "before": null,
+   "node": "ECPG",
+   "rationale": "pthread_once ordering"
+  },
+  {
+   "topic_id": 254326,
+   "before": null,
+   "node": "VACUUM and autovacuum",
+   "rationale": "VACUUM option validation"
+  },
+  {
+   "topic_id": 254442,
+   "before": null,
+   "node": "XML",
+   "rationale": "xpath entity loop"
+  },
+  {
+   "topic_id": 254516,
+   "before": null,
+   "node": "Executor",
+   "rationale": "slot_getsomeattrs crash"
+  },
+  {
+   "topic_id": 254618,
+   "before": null,
+   "node": "XML",
+   "rationale": "XMLTABLE domain over xml"
+  },
+  {
+   "topic_id": 258494,
+   "before": null,
+   "node": "EXPLAIN",
+   "rationale": "auto_explain sampling"
+  },
+  {
+   "topic_id": 259234,
+   "before": null,
+   "node": "Views and rules",
+   "rationale": "view deparse function aliases"
+  },
+  {
+   "topic_id": 259577,
+   "before": null,
+   "node": "Statistics and estimates",
+   "rationale": "<> join selectivity"
+  },
+  {
+   "topic_id": 259790,
+   "before": null,
+   "node": "Constraints and triggers",
+   "rationale": "trigger tuple leak"
+  },
+  {
+   "topic_id": 259963,
+   "before": null,
+   "node": "GiST and SP-GiST indexes",
+   "rationale": "SP-GiST exclusion scankey"
+  },
+  {
+   "topic_id": 260138,
+   "before": null,
+   "node": "DDL and ALTER TABLE",
+   "rationale": "ALTER COLUMN TYPE concurrent drop"
+  }
+ ]
+}

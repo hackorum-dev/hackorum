@@ -563,6 +563,15 @@ RSpec.describe "Topic triage page", type: :request do
       expect(html.at_css(".triage-side").text).to include("Thread", "History", "LLM triage, run ##{run.id}")
     end
 
+    it "shows area and group for a child group" do
+      area = create(:feature_group, name: "Executor area", area: true)
+      FeatureGroupTopic.create!(topic:, feature_group: create(:feature_group, name: "Hash joins", parent: area), source: "llm")
+
+      frame_get topic_triage_path(topic)
+
+      expect(Nokogiri::HTML(response.body).at_css(".triage-classif").text).to include("Executor area \u203a Hash joins")
+    end
+
     it "dialog without facts" do
       frame_get topic_triage_path(topic)
 

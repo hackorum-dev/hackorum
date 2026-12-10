@@ -24,6 +24,12 @@ RSpec.describe FeatureGroups::Duplicates do
     expect(pair[:links]).to eq(0)
   end
 
+  it "leaves categories out" do
+    group("OAuth authentication")
+    create(:feature_group, name: "OAuth authentication support", category: true)
+    expect(described_class.pairs).to be_empty
+  end
+
   it "lists unrelated names with two topic links" do
     a = group("Zebra stripes")
     b = group("Quantum flux")
@@ -81,5 +87,16 @@ RSpec.describe FeatureGroups::Duplicates do
     pairs = described_class.pairs
     expect(pairs.map { |p| [ p[:a].id, p[:b].id ] }).to eq([ [ c.id, d.id ], [ a.id, b.id ] ])
     expect(described_class.pairs(limit: 1).size).to eq(1)
+  end
+
+  it "skips parent and child pairs" do
+    area = create(:feature_group, name: "Zebra stripes", area: true)
+    kid = create(:feature_group, name: "Quantum flux", parent: area)
+    a = member(area)
+    b = member(area)
+    k = member(kid)
+    link(a, k)
+    link(b, k)
+    expect(described_class.pairs).to be_empty
   end
 end

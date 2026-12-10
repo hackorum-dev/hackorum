@@ -58,14 +58,35 @@ RSpec.describe Bugs::Filter do
     expect(described_class.new(group: %w[a b]).to_h).to eq({})
   end
 
-  it "filters group by slug or none" do
-    grouped = seeded
+  it "filters group by area slug, child slug or none" do
+    on_area = seeded
+    on_child = seeded
+    loose = seeded
     ungrouped = seeded
-    group = create(:feature_group)
-    create(:feature_group_topic, feature_group: group, topic: grouped.topic)
+    area = create(:feature_group, area: true)
+    child = create(:feature_group, parent: area)
+    unparented = create(:feature_group)
+    create(:feature_group_topic, feature_group: area, topic: on_area.topic)
+    create(:feature_group_topic, feature_group: child, topic: on_child.topic)
+    create(:feature_group_topic, feature_group: unparented, topic: loose.topic)
     create(:feature_group_topic, feature_group: nil, topic: ungrouped.topic)
-    expect(described_class.new(group: group.slug).apply(states)).to contain_exactly(grouped)
-    expect(described_class.new(group: "none").apply(states)).to contain_exactly(ungrouped)
+    expect(described_class.new(group: area.slug).apply(states)).to contain_exactly(on_area, on_child)
+    expect(described_class.new(group: child.slug).apply(states)).to contain_exactly(on_child)
+    expect(described_class.new(group: unparented.slug).apply(states)).to contain_exactly(loose)
+    expect(described_class.new(group: "none").apply(states)).to contain_exactly(loose, ungrouped)
+  end
+
+  it "filters group by category slug over its areas and their children" do
+    on_area = seeded
+    on_child = seeded
+    elsewhere = seeded
+    cat = create(:feature_group, category: true)
+    area = create(:feature_group, area: true, parent: cat)
+    child = create(:feature_group, parent: area)
+    create(:feature_group_topic, feature_group: area, topic: on_area.topic)
+    create(:feature_group_topic, feature_group: child, topic: on_child.topic)
+    create(:feature_group_topic, feature_group: create(:feature_group, area: true), topic: elsewhere.topic)
+    expect(described_class.new(group: cat.slug).apply(states)).to contain_exactly(on_area, on_child)
   end
 
   it "filters review states and llm_differs" do

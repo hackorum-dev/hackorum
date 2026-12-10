@@ -73,6 +73,16 @@ RSpec.describe "Admin::FeatureGroups", type: :request do
     expect(FeatureGroup.exists?(group.id)).to be(true)
   end
 
+  it "refuses to delete a group with child groups" do
+    parent = create(:feature_group, name: "Parent area", area: true)
+    child = create(:feature_group, name: "Child", parent: parent)
+    child.merge_into!(other)
+    delete admin_feature_group_path(parent)
+    expect(response).to redirect_to(admin_feature_group_path(parent))
+    expect(flash[:alert]).to eq("Group still has child groups")
+    expect(FeatureGroup.exists?(parent.id)).to be(true)
+  end
+
   it "deletes an empty group" do
     delete admin_feature_group_path(group)
     expect(FeatureGroup.exists?(group.id)).to be(false)
@@ -336,6 +346,80 @@ RSpec.describe "Admin::FeatureGroups", type: :request do
       delete release_admin_feature_group_membership_path(topic.id)
       expect(BugEdit.where(topic_id: topic.id, kind: "group_release").sole).to have_attributes(
         user_id: admin.id, diff: { "feature_group_id" => [ group.id, nil ] })
+    end
+  end
+
+  describe "tree fields" do
+    let(:area) { create(:feature_group, name: "Replication", area: true) }
+
+    it "sets parent and area" do
+      patch admin_feature_group_path(group), params: { feature_group: { name: "SQL PGQ", parent_id: area.id } }
+      expect(group.reload.parent).to eq(area)
+      patch admin_feature_group_path(other), params: { feature_group: { name: "Other", area: "1" } }
+      expect(other.reload).to be_area
+    end
+
+    it "re-renders on an invalid parent" do
+      patch admin_feature_group_path(group), params: { feature_group: { name: "SQL PGQ", parent_id: other.id } }
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include("Parent must be a live area")
+    end
+
+    it "offers area and parent on edit" do
+      area
+      get edit_admin_feature_group_path(group)
+      expect(response.body).to include("feature_group[area]", "feature_group[parent_id]", "Replication")
+    end
+
+    it "offers categories as parents of an area and areas for a group" do
+      create(:feature_group, name: "Replication and backup", category: true)
+      area
+      get edit_admin_feature_group_path(area)
+      select = Nokogiri::HTML(response.body).at_css("select[name='feature_group[parent_id]']")
+      expect(select.css("option").map(&:text)).to eq([ "None", "Replication and backup" ])
+      get edit_admin_feature_group_path(group)
+      select = Nokogiri::HTML(response.body).at_css("select[name='feature_group[parent_id]']")
+      expect(select.css("option").map(&:text)).to eq([ "None", "Replication" ])
+      expect(response.body).to include("feature_group[category]")
+    end
+
+    it "sets an area's category and makes a category" do
+      cat = create(:feature_group, name: "Replication and backup", category: true)
+      patch admin_feature_group_path(area), params: { feature_group: { name: "Replication", parent_id: cat.id } }
+      expect(area.reload.parent).to eq(cat)
+      patch admin_feature_group_path(other), params: { feature_group: { name: "Other", category: "1" } }
+      expect(other.reload).to be_category
+    end
+
+    it "re-renders when making a group with threads a category" do
+      create(:feature_group_topic, feature_group: other, topic: topic)
+      patch admin_feature_group_path(other), params: { feature_group: { name: "Other", category: "1" } }
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include("Category cannot hold threads")
+      expect(other.reload).not_to be_category
+    end
+
+    it "refuses a category as a thread's group" do
+      cat = create(:feature_group, name: "Replication and backup", category: true)
+      patch admin_feature_group_membership_path(topic.id), params: { feature_group_id: cat.id }
+      expect(topic.reload.feature_group_topic).to be_nil
+      expect(flash[:alert]).to be_present
+    end
+
+    it "shows categories and an area's category in the Area column" do
+      cat = create(:feature_group, name: "Replication and backup", category: true)
+      area.update!(parent: cat)
+      get admin_feature_groups_path
+      expect(response.body).to match(/Replication and backup.*?>category</m)
+      expect(response.body).to match(/>Replication<.*?>area in Replication and backup</m)
+    end
+
+    it "shows an Area column" do
+      create(:feature_group, name: "Slot sync", parent: area)
+      get admin_feature_groups_path
+      expect(response.body).to include("<th>Area</th>")
+      expect(response.body).to match(/Slot sync.*?Replication/m)
+      expect(response.body).to match(/Replication.*?>area</m)
     end
   end
 end

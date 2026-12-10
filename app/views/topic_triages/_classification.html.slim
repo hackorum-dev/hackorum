@@ -18,7 +18,7 @@ section.triage-classif
     - if state
       div
         dt Feature group
-        dd = group&.name || "none"
+        dd = group&.display_name || "none"
     - if also.any?
       div.triage-also
         dt Also

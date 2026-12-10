@@ -22,6 +22,6 @@
       = bug_check_group filter, "Waiting, open bugs", "waiting", Bugs::Dashboard::WAITING_LABELS.map { |k, label| [ label, k ] }
       = bug_check_group filter, "Branch", "version", (@version_options | Array(values["version"])).map { |v| [ v, v ] }
       .filters-group
-        label.filters-group-label for="bug-filter-group" Feature group
-        = select_tag :group, options_for_select([ [ "All", "" ], [ "No group", "none" ] ] + @group_options.map { |g| [ g.name, g.slug ] }, values["group"]), id: "bug-filter-group", class: "bug-select", data: { action: "change->debounced-submit#submit" }
+        label.filters-group-label for="bug-filter-group" Area or group
+        = select_tag :group, options_for_select([ [ "All", "" ], [ "No area", "none" ] ] + @group_options, values["group"]), id: "bug-filter-group", class: "bug-select", data: { action: "change->debounced-submit#submit" }
       button.bug-apply type="submit" Apply

@@ -134,6 +134,24 @@ RSpec.describe Triage::Candidates do
     expect(got.first.why).to eq([ "same feature" ])
   end
 
+  it "skips same feature candidates when the thread is on an area" do
+    me = thread(title: "my own odd title")
+    area = create(:feature_group, area: true)
+    create(:feature_group_topic, feature_group: area, topic: me)
+    mate = triaged_thread(title: "first unrelated words")
+    create(:feature_group_topic, feature_group: area, topic: mate)
+    expect(described_class.new(me).call).to be_empty
+  end
+
+  it "scores same child group" do
+    me = thread(title: "my own odd title")
+    child = create(:feature_group, parent: create(:feature_group, area: true))
+    create(:feature_group_topic, feature_group: child, topic: me)
+    mate = triaged_thread(title: "first unrelated words")
+    create(:feature_group_topic, feature_group: child, topic: mate)
+    expect(described_class.new(me).call.map(&:topic)).to eq([ mate ])
+  end
+
   it "scores similar titles" do
     me = thread(title: "pg_rewind fails with no rewind required")
     other = triaged_thread(title: "pg_rewind fails with no rewind needed")

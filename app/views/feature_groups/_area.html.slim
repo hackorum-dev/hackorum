@@ -1,0 +1,6 @@
+section.feature-group-area
+  = content_tag heading, link_to(area.name, feature_group_path(area.slug))
+  = render "feature_groups/meta", stats: @stats[area.id]
+  ul.feature-group-list.feature-group-nested
+    - @children.fetch(area.id, []).each do |g|
+      = render "feature_groups/row", group: g, stats: @stats[g.id]

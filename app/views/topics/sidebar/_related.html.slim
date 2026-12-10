@@ -7,6 +7,6 @@ section.sidebar-block
     .sidebar-related-line
       span.sidebar-muted Feature:
       = " "
-      = link_to related.feature_group.name, feature_group_path(related.feature_group.slug)
+      = link_to related.feature_group.display_name, feature_group_path(related.feature_group.slug)
   - related.entries.first(Topics::RelatedThreads::INLINE).each do |e|
     = render "topics/related_line", e: e

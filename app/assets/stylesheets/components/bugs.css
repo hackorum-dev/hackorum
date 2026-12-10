@@ -257,6 +257,8 @@
 
 .bug-more summary { cursor: pointer; color: var(--color-text-link); font-size: var(--font-size-sm); margin-top: var(--spacing-2); }
 .bug-more .bug-bars { margin-top: var(--spacing-2); }
+.bug-categories .bug-more { margin-left: var(--spacing-4); }
+.bug-categories .bug-more summary { margin-top: 0; }
 
 .bug-tabs { display: flex; flex-wrap: wrap; gap: var(--spacing-1); margin-bottom: var(--spacing-3); }
 

@@ -1,0 +1,4 @@
+span.feature-group-meta
+  = pluralize(stats[:count], "thread")
+  - if stats[:latest]
+    = " · last activity #{time_ago_in_words(stats[:latest])} ago"

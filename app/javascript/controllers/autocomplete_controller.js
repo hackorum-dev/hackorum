@@ -160,7 +160,7 @@ export default class extends Controller {
   }
 
   optionText(item) {
-    if (item.title === undefined) return item.name ?? ""
+    if (item.title === undefined) return item.label ?? item.name ?? ""
     const verdict = item.verdict ? ` - ${String(item.verdict).replaceAll("_", " ")}` : ""
     return `#${item.id} ${item.title}${verdict}`
   }

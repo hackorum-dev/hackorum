@@ -122,6 +122,8 @@ module Bugs
 
     def set_group(state, group, reverted: nil)
       group = group&.surviving
+      raise Invalid, "A category can not hold threads, pick an area or a group" if group&.category?
+
       membership = FeatureGroupTopic.find_or_initialize_by(topic_id: topic.id)
       old_id = membership.feature_group_id
       membership.update!(feature_group: group, source: "human")

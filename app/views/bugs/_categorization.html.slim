@@ -64,17 +64,38 @@
     - named = groups.select(&:first)
     - grouped = named.sum(&:last)
     - gmax = named.map(&:last).max.to_i
-    h2 Feature groups
+    - categories = @categories.select(&:first)
+    - by_category = named.group_by { |g, _| g.parent_id }
+    h2 Areas
     p.bug-desc
-      = "#{number_with_delimiter(grouped)} grouped, "
-      = link_to "#{number_with_delimiter(ungrouped)} without a group", bugs_path(filter.with("group" => "none"))
-    - if named.any?
+      = "#{number_with_delimiter(grouped)} in an area, "
+      = link_to "#{number_with_delimiter(ungrouped)} without an area", bugs_path(filter.with("group" => "none"))
+    - if categories.any?
+      - cmax = categories.map(&:last).max.to_i
+      - loose = by_category.fetch(nil, [])
+      .bug-bars.is-wide.bug-categories
+        - categories.each do |c, n|
+          = bug_hbar c.name, n, cmax, filter, { "group" => c.slug }
+          - areas = by_category.fetch(c.id, [])
+          - if areas.any?
+            details.bug-more
+              summary = pluralize(areas.size, "area")
+              .bug-bars.is-wide
+                - areas.each do |g, an|
+                  = bug_hbar g.name, an, gmax, filter, { "group" => g.slug }
+      - if loose.any?
+        details.bug-more
+          summary = "#{pluralize(loose.size, 'area')} without a category"
+          .bug-bars.is-wide
+            - loose.each do |g, n|
+              = bug_hbar g.name, n, gmax, filter, { "group" => g.slug }
+    - elsif named.any?
       .bug-bars.is-wide
         - named.first(5).each do |g, n|
           = bug_hbar g.name, n, gmax, filter, { "group" => g.slug }
       - if named.size > 5
         details.bug-more
-          summary = "all #{named.size} groups"
+          summary = "all #{named.size} areas"
           .bug-bars.is-wide
             - named.drop(5).each do |g, n|
               = bug_hbar g.name, n, gmax, filter, { "group" => g.slug }

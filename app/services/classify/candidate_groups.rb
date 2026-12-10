@@ -8,11 +8,12 @@ module Classify
       @topic = topic
     end
 
+    # every live area, then up to CANDIDATE_CAP other groups
     def call
       ids = (linked_ids + own_ids).uniq
       by_id = FeatureGroup.where(id: ids).index_by(&:id)
       groups = ids.filter_map { |id| by_id[id]&.surviving } + similar + active
-      groups.select { |g| g.merged_into_id.nil? }.uniq.first(CANDIDATE_CAP)
+      FeatureGroup.areas.to_a + groups.select { |g| g.merged_into_id.nil? && !g.area? }.uniq.first(CANDIDATE_CAP)
     end
 
     private
@@ -31,7 +32,7 @@ module Classify
     end
 
     def similar
-      FeatureGroup.live
+      FeatureGroup.live.where(area: false, category: false)
                   .where("similarity(feature_groups.name, ?) >= ?", @topic.title, MIN_SIMILARITY)
                   .order(Arel.sql(FeatureGroup.sanitize_sql_array([ "similarity(feature_groups.name, ?) DESC", @topic.title ])),
                          :id)
@@ -44,7 +45,7 @@ module Classify
       closest = FeatureGroup.sanitize_sql_array(
         [ "min(abs(extract(epoch FROM topics.last_message_at - ?::timestamptz)))", at ]
       )
-      FeatureGroup.live.joins(feature_group_topics: :topic)
+      FeatureGroup.live.where(area: false, category: false).joins(feature_group_topics: :topic)
                   .where(topics: { last_message_at: (at - ACTIVE_WINDOW)..(at + ACTIVE_WINDOW) })
                   .group("feature_groups.id")
                   .order(Arel.sql(closest), "feature_groups.id")

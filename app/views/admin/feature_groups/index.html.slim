@@ -17,6 +17,7 @@
           tr
             th Name
             th Slug
+            th Area
             th Source
             th Threads
         tbody
@@ -25,6 +26,13 @@
               td = link_to g.name, admin_feature_group_path(g)
               td
                 code = g.slug
+              td
+                - if g.category?
+                  | category
+                - elsif g.area?
+                  = g.parent ? "area in #{g.parent.name}" : "area"
+                - else
+                  = g.parent&.name
               td = g.source
               td = @member_counts[g.id].to_i
   - else

@@ -20,7 +20,7 @@ module Classify
         group = resolve_group(data["group"], create: !human)
         Classify::BotNote.new(topic).write!(tags_for(data))
         old_id, new_id = apply_membership(topic, group)
-        join_linked(topic, group, data["join_linked"]) if group && !human
+        join_linked(topic, group, data["join_linked"]) if group && !group.area? && !human
         @run.finish!(status: "done", result: data, kind: data["kind"], size: data["size"], enhancement: Classify::SIZED_KINDS.include?(data["kind"]) ? data["enhancement"] : nil,
                      not_a_bug: data["not_a_bug"], feature_group_id: group&.id)
         FeatureGroups::Versions.refresh_isolated!([ old_id, new_id ].compact)
@@ -49,6 +49,8 @@ module Classify
 
       group = data["group"]
       raise Error, "group id and new_name together" if group["id"] && group["new_name"].present?
+      raise Error, "new_parent_id without new_name" if group["new_parent_id"] && group["new_name"].blank?
+      raise Error, "new group needs an area parent" if group["new_name"].present? && new_parent(group).nil?
     end
 
     def tags_for(data)
@@ -60,14 +62,21 @@ module Classify
 
     # create: false (human membership) ignores new names, so no orphan groups
     def resolve_group(spec, create:)
-      if spec["id"]
+      group = if spec["id"]
         found = FeatureGroup.find_by(id: spec["id"]) or raise Error, "unknown group id #{spec['id']}"
         found.surviving
       elsif spec["new_name"].present? && create
         FeatureGroup.find_by_normalized_name(spec["new_name"]) ||
           FeatureGroup.create!(name: spec["new_name"].strip, summary: spec["new_summary"], source: "llm",
-                               created_by_run_id: @run.id)
+                               parent: new_parent(spec), created_by_run_id: @run.id)
       end
+      raise Error, "group #{group.id} is a category, not a node" if group&.category?
+
+      group
+    end
+
+    def new_parent(spec)
+      spec["new_parent_id"] && FeatureGroup.areas.find_by(id: spec["new_parent_id"])
     end
 
     def join_linked(topic, group, ids)

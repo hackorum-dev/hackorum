@@ -22,4 +22,17 @@
       = f.label :summary
       = f.text_area :summary, rows: 4, class: "form-input"
 
+    - unless @group.category?
+      .form-group
+        = f.label :parent_id, @group.area? ? "Category" : "Area"
+        = f.collection_select :parent_id, @parents, :id, :name, { include_blank: "None" }, class: "form-input"
+
+    .form-group
+      = f.check_box :area
+      = f.label :area, "This group is an area"
+
+    .form-group
+      = f.check_box :category
+      = f.label :category, "This group is a category (holds areas, never threads)"
+
     = f.submit "Save", class: "button-primary"

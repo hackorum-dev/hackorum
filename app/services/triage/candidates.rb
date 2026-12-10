@@ -83,7 +83,7 @@ module Triage
     end
 
     def feature_group
-      groups = FeatureGroupTopic.where(topic_id: @topic.id).where.not(feature_group_id: nil).select(:feature_group_id)
+      groups = FeatureGroupTopic.where(topic_id: @topic.id).joins(:feature_group).where(feature_groups: { area: false }).select(:feature_group_id)
       FeatureGroupTopic.where(feature_group_id: groups, topic_id: eligible.select(:id)).distinct.pluck(:topic_id)
                        .map { |id| [ "same feature", id, 1 ] }
     end

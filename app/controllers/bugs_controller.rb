@@ -12,7 +12,7 @@ class BugsController < ApplicationController
     @clusters = @dashboard.clusters
     everything = Bugs::Dashboard.new(@visibility.states)
     @version_options = everything.versions(all: true).map(&:first)
-    @group_options = everything.groups.filter_map(&:first)
+    @group_options = group_options(everything)
     load_tab
   end
 
@@ -50,11 +50,20 @@ class BugsController < ApplicationController
     q = params[:q].to_s.strip
     return render(json: [ { id: nil, name: "No group" } ]) if q.blank?
 
-    rows = FeatureGroup.live.where("name ILIKE ?", like(q)).order(:name, :id).limit(SEARCH_LIMIT).pluck(:id, :name, :slug)
-    render json: rows.map { |id, name, slug| { id:, name:, slug: } }
+    rows = FeatureGroup.live.where(category: false).includes(:parent).where("name ILIKE ?", like(q)).order(:name, :id).limit(SEARCH_LIMIT)
+    render json: rows.map { |g| { id: g.id, name: g.name, slug: g.slug, label: g.display_name } }
   end
 
   private
+
+  def group_options(dashboard)
+    categories = dashboard.categories.filter_map(&:first)
+    areas = dashboard.groups.filter_map(&:first)
+    children = FeatureGroup.live.includes(:parent).where(area: false).where.not(parent_id: nil)
+      .where(id: FeatureGroupTopic.where(topic_id: @visibility.states.select(:topic_id)).select(:feature_group_id))
+    categories.map { |c| [ "#{c.name} (category)", c.slug ] } + areas.map { |a| [ a.display_name, a.slug ] } +
+      children.map { |g| [ g.display_name, g.slug ] }.sort
+  end
 
   def like(q)
     "%#{ActiveRecord::Base.sanitize_sql_like(q)}%"
@@ -71,6 +80,7 @@ class BugsController < ApplicationController
     when "statistics"
       @timeline = Bugs::Timeline.new(@visibility)
       @groups = @dashboard.groups
+      @categories = @dashboard.categories
     when "threads"
       @states = Bugs::Closure.join(@scope).includes(:topic)
         .select("bug_states.*", "(#{Bugs::Closure.state_sql}) AS closure_state",

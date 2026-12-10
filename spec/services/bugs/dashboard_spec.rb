@@ -112,13 +112,44 @@ RSpec.describe Bugs::Dashboard do
     expect(board.checked.except(:llm_differs).values.sum).to eq(board.total)
   end
 
-  it "counts groups with nil for ungrouped" do
+  it "counts areas with nil for threads without an area" do
     a = seeded
     b = seeded
+    loose = seeded
     seeded
-    group = create(:feature_group)
-    [ a, b ].each { |s| create(:feature_group_topic, feature_group: group, topic: s.topic) }
-    expect(board.groups).to eq([ [ group, 2 ], [ nil, 1 ] ])
+    area = create(:feature_group, area: true)
+    child = create(:feature_group, parent: area)
+    unparented = create(:feature_group)
+    create(:feature_group_topic, feature_group: area, topic: a.topic)
+    create(:feature_group_topic, feature_group: child, topic: b.topic)
+    create(:feature_group_topic, feature_group: unparented, topic: loose.topic)
+    expect(board.groups).to contain_exactly([ area, 2 ], [ nil, 2 ])
+  end
+
+  it "resolves merged groups before rolling up" do
+    a = seeded
+    area = create(:feature_group, area: true)
+    old = create(:feature_group, parent: area)
+    live = create(:feature_group, parent: area)
+    old.update_columns(merged_into_id: live.id)
+    create(:feature_group_topic, feature_group: old, topic: a.topic)
+    expect(board.groups).to eq([ [ area, 1 ] ])
+  end
+
+  it "rolls areas up into categories" do
+    a = seeded
+    b = seeded
+    c = seeded
+    seeded
+    cat = create(:feature_group, category: true)
+    area = create(:feature_group, area: true, parent: cat)
+    child = create(:feature_group, parent: area)
+    loose_area = create(:feature_group, area: true)
+    create(:feature_group_topic, feature_group: area, topic: a.topic)
+    create(:feature_group_topic, feature_group: child, topic: b.topic)
+    create(:feature_group_topic, feature_group: loose_area, topic: c.topic)
+    expect(board.categories).to eq([ [ cat, 2 ], [ nil, 2 ] ])
+    expect(board.groups).to contain_exactly([ area, 2 ], [ loose_area, 1 ], [ nil, 1 ])
   end
 
   it "computes the not_a_bug numbers" do

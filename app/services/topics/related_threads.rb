@@ -53,7 +53,7 @@ module Topics
     def sibling_ids
       @sibling_ids ||= begin
         group = feature_group
-        group ? FeatureGroupTopic.where(feature_group_id: group.id).where.not(topic_id: @topic.id)
+        group && !group.area? ? FeatureGroupTopic.where(feature_group_id: group.id).where.not(topic_id: @topic.id)
                                  .joins(:topic).merge(Topic.active).pluck(:topic_id) : []
       end
     end

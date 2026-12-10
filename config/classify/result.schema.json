@@ -11,11 +11,12 @@
     "group": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "new_name", "new_summary"],
+      "required": ["id", "new_name", "new_summary", "new_parent_id"],
       "properties": {
         "id": { "type": ["integer", "null"] },
         "new_name": { "type": ["string", "null"] },
-        "new_summary": { "type": ["string", "null"] }
+        "new_summary": { "type": ["string", "null"] },
+        "new_parent_id": { "type": ["integer", "null"] }
       }
     },
     "join_linked": { "type": "array", "items": { "type": "integer" } },

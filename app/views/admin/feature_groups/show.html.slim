@@ -10,6 +10,18 @@
     p
       | Merged into 
       = link_to @group.surviving.name, admin_feature_group_path(@group.surviving)
+  - if @group.category?
+    p Category
+  - elsif @group.area?
+    p
+      | Area
+      - if @group.parent
+        |  in category 
+        = link_to @group.parent.name, admin_feature_group_path(@group.parent)
+  - elsif @group.parent
+    p
+      | Area: 
+      = link_to @group.parent.name, admin_feature_group_path(@group.parent)
   - if @group.summary.present?
     p = @group.summary
 
