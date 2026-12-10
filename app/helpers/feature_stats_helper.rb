@@ -17,6 +17,32 @@ module FeatureStatsHelper
     node.area? || node.category? ? feature_dash_path(node: node) : feature_group_path(node.slug)
   end
 
+  BUBBLE_METRIC_LABELS = {
+    messages: "Feature messages", threads: "Threads", people: "People", committers: "Committers",
+    commits: "Commits", started: "Started this cycle"
+  }.freeze
+
+  def feature_bubbles_payload(bubbles)
+    {
+      metrics: FeatureStats::Dashboard::BUBBLE_METRICS.map { |k| { key: k, label: BUBBLE_METRIC_LABELS.fetch(k) } },
+      nodes: bubbles.map { |b| feature_bubble_hash(b) }
+    }
+  end
+
+  def feature_bubble_hash(bubble)
+    node = bubble.node
+    url = case bubble.kind
+    when "thread" then topic_path(bubble.topic_id)
+    when "category", "area" then feature_dash_path(node: node)
+    when "group", "direct" then feature_group_path(node.slug)
+    end
+    {
+      id: bubble.key, name: bubble.name, kind: bubble.kind, url: url,
+      page_url: (feature_group_path(node.slug) if bubble.kind == "area"),
+      metrics: bubble.metrics, children: bubble.children.map { |c| feature_bubble_hash(c) }
+    }
+  end
+
   def feature_bug_line(slug, open:, high:, medium:, closed:)
     safe_join([
       "Bugs: ",

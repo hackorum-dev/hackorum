@@ -2,10 +2,7 @@ class FeatureDashboardController < ApplicationController
   TABS = (FeatureStats::Dashboard::TABS + %w[changes]).freeze
 
   def index
-    @cycles = FeatureStats::Cycles.all
-    @cycle = FeatureStats::Cycles.find(params[:cycle]) || @cycles.first
-    @node = FeatureGroup.live.find_by(slug: params[:node]) if params[:node].present?
-    return render_not_found if params[:node].present? && @node.nil?
+    return render_not_found unless load_scope
 
     @tab = params[:tab].presence_in(TABS) || "all"
     @size = params[:size].presence_in(FeatureStats::Dashboard::SIZES)
@@ -18,7 +15,20 @@ class FeatureDashboardController < ApplicationController
     @tab == "changes" ? load_changes : load_threads
   end
 
+  def bubbles
+    return render_not_found unless load_scope
+
+    @bubbles = FeatureStats::Dashboard.new(cycle: @cycle, node: @node, user: current_user).bubbles
+  end
+
   private
+
+  def load_scope
+    @cycles = FeatureStats::Cycles.all
+    @cycle = FeatureStats::Cycles.find(params[:cycle]) || @cycles.first
+    @node = FeatureGroup.live.find_by(slug: params[:node]) if params[:node].present?
+    params[:node].blank? || @node.present?
+  end
 
   def load_threads
     @threads = @dashboard.threads(tab: @tab, page: params[:page], size: @size)

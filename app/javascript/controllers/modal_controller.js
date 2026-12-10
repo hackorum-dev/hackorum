@@ -5,10 +5,17 @@ export default class extends Controller {
   static values = { src: String, autoOpen: Boolean }
 
   connect() {
+    // a cached snapshot with an open dialog comes back stuck and non-modal
+    this.beforeCache = () => this.close()
+    document.addEventListener("turbo:before-cache", this.beforeCache)
     if (this.autoOpenValue && !this.dialogTarget.open) {
       this.open()
       this.dropTriageParam()
     }
+  }
+
+  disconnect() {
+    document.removeEventListener("turbo:before-cache", this.beforeCache)
   }
 
   dropTriageParam() {

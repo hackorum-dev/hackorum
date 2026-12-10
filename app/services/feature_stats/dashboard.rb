@@ -4,6 +4,9 @@ module FeatureStats
                       :open_high, :open_medium, :closed_bugs, :people_count, :top_people, :top_children,
                       :more_children, :direct, :sizes)
 
+    Bubble = Data.define(:key, :name, :kind, :node, :topic_id, :metrics, :children)
+
+    BUBBLE_METRICS = %i[messages threads people committers commits started].freeze
     TABS = %w[all committer_involved no_committer started committed].freeze
     SIZES = %w[major moderate minor].freeze
     PER_PAGE = 25
@@ -80,6 +83,28 @@ module FeatureStats
       end
     end
 
+    def bubbles
+      @bubbles ||= begin
+        rows_by = thread_rows.group_by { |r| box_key(r) }
+        ids = thread_rows.flat_map { |r| [ r[:gid], r[:aid] ] }.compact.uniq
+        groups = FeatureGroup.where(id: ids).index_by(&:id)
+        titles = Topic.where(id: thread_rows.map { |r| r[:topic_id] }).pluck(:id, :title).to_h
+        boxes.filter_map do |box|
+          node = box.node
+          rows = rows_by[node ? node.id : NONE]
+          next if rows.blank?
+
+          kind = if node.nil? then "none"
+          elsif box.direct && (node.category? || node.area?) then "direct"
+          else node_kind(node)
+          end
+          Bubble.new(key: node ? "fg-#{node.id}" : "none", name: node&.name || "No area yet", kind: kind, node: node,
+                     topic_id: nil, metrics: bubble_metrics(rows),
+                     children: bubble_children(node, box.direct, rows, groups, titles))
+        end
+      end
+    end
+
     def monthly
       @monthly ||= begin
         months = month_list
@@ -118,6 +143,54 @@ module FeatureStats
     end
 
     private
+
+    def node_kind(node)
+      return "category" if node.category?
+
+      node.area? ? "area" : "group"
+    end
+
+    def bubble_children(node, direct, rows, groups, titles)
+      return [] unless node
+
+      list = if node.category? && !direct
+        rows.group_by { |r| r[:aid] }.filter_map { |id, rs| group_bubble(groups[id], rs) }
+      elsif node.area? && !direct
+        rows.group_by { |r| r[:gid] }.filter_map do |id, rs|
+          next group_bubble(groups[id], rs) unless id == node.id
+
+          Bubble.new(key: "direct-#{node.id}", name: "Placed directly", kind: "direct", node: node, topic_id: nil,
+                     metrics: bubble_metrics(rs), children: [])
+        end
+      else
+        rows.map do |r|
+          Bubble.new(key: "topic-#{r[:topic_id]}", name: titles[r[:topic_id]].to_s, kind: "thread", node: nil,
+                     topic_id: r[:topic_id], metrics: bubble_metrics([ r ]), children: [])
+        end
+      end
+      list.sort_by { |b| [ -b.metrics[:messages], b.name ] }
+    end
+
+    def group_bubble(group, rows)
+      return unless group
+
+      Bubble.new(key: "fg-#{group.id}", name: group.name, kind: node_kind(group), node: group, topic_id: nil,
+                 metrics: bubble_metrics(rows), children: [])
+    end
+
+    def bubble_metrics(rows)
+      people = rows.flat_map { |r| people_by_topic[r[:topic_id]] || [] }
+      {
+        messages: rows.sum { |r| r[:messages] }, threads: rows.size,
+        people: people.map { |p| p[:person_id] }.uniq.size,
+        committers: people.select { |p| p[:committer] }.map { |p| p[:person_id] }.uniq.size,
+        commits: rows.sum { |r| r[:commits] }, started: rows.count { |r| r[:started] }
+      }
+    end
+
+    def people_by_topic
+      @people_by_topic ||= person_rows.group_by { |r| r[:topic_id] }
+    end
 
     def filtered(tab, size = nil)
       rows = size ? thread_rows.select { |r| r[:size] == size } : thread_rows

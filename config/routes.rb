@@ -1,6 +1,7 @@
 Rails.application.routes.draw do
   scope path: "dashboard" do
     get "features", to: "feature_dashboard#index", as: :feature_dashboard
+    get "features/bubbles", to: "feature_dashboard#bubbles", as: :feature_dashboard_bubbles
     resources :bugs, only: :index do
       get :changes, on: :collection
       get :random, on: :collection

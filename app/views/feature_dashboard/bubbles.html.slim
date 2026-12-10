@@ -1,0 +1,17 @@
+= turbo_frame_tag "feature-bubbles-modal", target: "_top"
+  - if @bubbles.empty?
+    p.triage-muted Nothing to show for this cycle.
+  - else
+    .fb-wrap data-controller="feature-bubbles" data-feature-bubbles-data-value=feature_bubbles_payload(@bubbles).to_json
+      .fb-controls
+        .fb-views role="group" aria-label="View"
+          - [ [ "circles", "Circles" ], [ "sunburst", "Sunburst" ], [ "treemap", "Treemap" ] ].each do |key, label|
+            button type="button" class=("is-on" if key == "circles") aria-pressed=(key == "circles").to_s data-feature-bubbles-target="view" data-view=key data-action="feature-bubbles#setView" = label
+        label.fb-metric
+          | Size by
+          select data-feature-bubbles-target="metric" data-action="feature-bubbles#setMetric"
+            - FeatureStats::Dashboard::BUBBLE_METRICS.each do |key|
+              option value=key = FeatureStatsHelper::BUBBLE_METRIC_LABELS.fetch(key)
+      .fb-chart data-feature-bubbles-target="chart"
+      p.fb-empty.triage-muted hidden=true data-feature-bubbles-target="empty"
+      p.fb-note Hover a circle for details and links. Counts cover feature and performance threads only.

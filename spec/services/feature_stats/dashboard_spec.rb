@@ -268,4 +268,50 @@ RSpec.describe FeatureStats::Dashboard do
       expect(d.tab_counts["all"]).to eq(2)
     end
   end
+
+  describe "#bubbles" do
+    it "root nests areas in categories with summed metrics" do
+      a = thread(group_1, messages: 4, commits: 1, started_in_cycle: true)
+      thread(area_a2, messages: 2)
+      thread(area_b1, messages: 1)
+      p1 = create(:person)
+      person_row(a, p1, 4, committer: true)
+      roots = dash.bubbles
+      expect(roots.map(&:name)).to eq([ "Cat A", "Cat B" ])
+      cat = roots.first
+      expect(cat.key).to eq("fg-#{cat_a.id}")
+      expect(cat.kind).to eq("category")
+      expect(cat.metrics).to eq(messages: 6, threads: 2, people: 1, committers: 1, commits: 1, started: 1)
+      expect(cat.children.map { |c| [ c.name, c.kind, c.metrics[:messages] ] }).to eq([ [ "Area A1", "area", 4 ], [ "Area A2", "area", 2 ] ])
+    end
+
+    it "no area yet has no children" do
+      thread(nil)
+      expect(dash.bubbles.map { |b| [ b.key, b.kind, b.children ] }).to eq([ [ "none", "none", [] ] ])
+    end
+
+    it "category zoom puts groups and a placed directly child in areas" do
+      thread(group_1)
+      thread(area_a1)
+      area = dash(node: cat_a).bubbles.find { |b| b.node == area_a1 }
+      expect(area.children.map { |c| [ c.key, c.kind ] }).to match_array([ [ "fg-#{group_1.id}", "group" ], [ "direct-#{area_a1.id}", "direct" ] ])
+    end
+
+    it "area zoom puts threads in groups" do
+      t = thread(group_1, messages: 7)
+      roots = dash(node: area_a1).bubbles
+      child = roots.find { |b| b.node == group_1 }.children.sole
+      expect([ child.key, child.kind, child.topic_id, child.name, child.metrics[:threads] ]).to eq([ "topic-#{t.id}", "thread", t.id, t.title, 1 ])
+    end
+
+    it "group zoom keeps the group kind" do
+      thread(group_1)
+      expect(dash(node: group_1).bubbles.map { |b| [ b.key, b.kind ] }).to eq([ [ "fg-#{group_1.id}", "group" ] ])
+    end
+
+    it "skips non feature kinds" do
+      thread(group_1, kind: "refactor")
+      expect(dash.bubbles).to be_empty
+    end
+  end
 end

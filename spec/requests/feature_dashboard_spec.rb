@@ -268,4 +268,41 @@ RSpec.describe "Feature dashboard", type: :request do
     other = page.css(".fd-box:not(.is-direct) .fd-sizeline a").first
     expect(other["href"]).to include("node=#{group.slug}")
   end
+
+  describe "bubbles" do
+    def bubbles_data
+      JSON.parse(page.at_css("[data-controller='feature-bubbles']")["data-feature-bubbles-data-value"])
+    end
+
+    it "dashboard has a bubbles button keeping cycle and node" do
+      thread("Slot sync failover", group)
+      get feature_dashboard_path(node: cat.slug)
+      link = page.at_css("a[href*='/dashboard/features/bubbles']")
+      expect(link.text).to include("Bubbles")
+      expect(link["href"]).to include("node=#{cat.slug}", "cycle=")
+    end
+
+    it "renders the tree in the modal frame" do
+      t = thread("<b>Slot</b> sync", group)
+      get feature_dashboard_bubbles_path(node: area.slug)
+      expect(response).to have_http_status(:ok)
+      expect(page.at_css("turbo-frame#feature-bubbles-modal")).to be_present
+      data = bubbles_data
+      expect(data["metrics"].map { |m| m["key"] }).to eq(%w[messages threads people committers commits started])
+      node = data["nodes"].sole
+      expect(node).to include("name" => "Slot sync", "kind" => "group", "url" => feature_group_path(group.slug))
+      expect(node["children"].sole).to include("name" => "<b>Slot</b> sync", "url" => topic_path(t))
+    end
+
+    it "says so when there is nothing" do
+      get feature_dashboard_bubbles_path
+      expect(page.text).to include("Nothing to show for this cycle.")
+      expect(page.at_css("[data-controller='feature-bubbles']")).to be_nil
+    end
+
+    it "unknown node is 404" do
+      get feature_dashboard_bubbles_path(node: "nope")
+      expect(response).to have_http_status(:not_found)
+    end
+  end
 end

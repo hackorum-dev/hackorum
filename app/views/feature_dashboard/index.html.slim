@@ -5,14 +5,16 @@
     div
       h1 = @node ? "Features dashboard: #{@node.name}" : "Features dashboard"
       p.bug-sub What is being built in PostgreSQL right now, where, and by whom
-    = form_with url: feature_dashboard_path, method: :get, class: "fd-cycle", local: true do
-      = hidden_field_tag :node, @node.slug, id: nil if @node
-      label for="fd-cycle-select" Cycle
-      select#fd-cycle-select name="cycle" onchange="this.form.requestSubmit()"
-        - @cycles.each do |c|
-          option value=c.key selected=(c == @cycle) = feature_cycle_label(c)
-      noscript
-        button type="submit" Go
+    .fd-topbar-tools
+      = render "shared/modal_link", label: "Bubbles", src: feature_dashboard_bubbles_path(cycle: @cycle.key, node: @node&.slug), frame_id: "feature-bubbles-modal", title: "Feature bubbles", subtitle: feature_cycle_label(@cycle), size: "xl", link_class: "fd-bubbles-link", link_title: "A playful view of where feature work happens"
+      = form_with url: feature_dashboard_path, method: :get, class: "fd-cycle", local: true do
+        = hidden_field_tag :node, @node.slug, id: nil if @node
+        label for="fd-cycle-select" Cycle
+        select#fd-cycle-select name="cycle" onchange="this.form.requestSubmit()"
+          - @cycles.each do |c|
+            option value=c.key selected=(c == @cycle) = feature_cycle_label(c)
+        noscript
+          button type="submit" Go
 
   - if @node&.area?
     .fd-viewbar = render "feature_groups/view_toggle", group: @node, current: :overview
