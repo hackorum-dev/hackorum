@@ -177,6 +177,9 @@ Rails.application.routes.draw do
       delete "drafts/:id", to: "drafts#destroy", constraints: { id: /\d+/ }
       post "drafts/:id/attachments", to: "draft_attachments#create", constraints: { id: /\d+/ }
       delete "drafts/:id/attachments/:attachment_id", to: "draft_attachments#destroy", constraints: { id: /\d+/, attachment_id: /\d+/ }
+      get "agentic_reviews", to: "agentic_reviews#show"
+      put "agentic_reviews", to: "agentic_reviews#update"
+      delete "agentic_reviews", to: "agentic_reviews#destroy"
 
       # keep last
       match "(*unmatched)(.:format)", to: "errors#not_found", via: :all
@@ -218,6 +221,13 @@ Rails.application.routes.draw do
       post :generate
     end
     resources :api_tokens, only: [ :index, :create, :destroy ]
+    resources :agentic_reviewers, only: [ :index, :new, :create, :edit, :update ] do
+      member do
+        post :disable
+        post :enable
+      end
+      resources :tokens, only: [ :create, :destroy ], controller: "agentic_reviewer_tokens"
+    end
     resources :saved_search_preferences, only: [ :create ] do
       post :set_default, on: :collection
     end
@@ -237,6 +247,19 @@ Rails.application.routes.draw do
   end
   get "t/:slug", to: "topics#show", as: :short_topic, format: false,
                  constraints: { slug: /[A-Za-z][A-Za-z0-9._-]*/ }
+  resources :agentic_reviews, only: [], controller: "agentic_review_moderations" do
+    member do
+      post :hide
+      post :unhide
+    end
+  end
+  resources :agentic_reviewers, only: [], controller: "agentic_review_moderations" do
+    member do
+      post :disable
+      post :enable
+    end
+  end
+
   resources :topics, only: [ :index, :show ] do
     collection do
       get :search
@@ -257,6 +280,7 @@ Rails.application.routes.draw do
       get :related_details
       get :commitfest_details
       get :patchsets_details
+      get :agentic_reviews
       get :story
       get :timeline
       get :participants

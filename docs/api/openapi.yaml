@@ -4,8 +4,9 @@ info:
   version: "1"
   description: |
     Access to hackorum, an archive of the PostgreSQL mailing lists with
-    patch tracking. Everything is read with GET. The one thing that can be
-    written is a draft of a reply, and the API has no way to send it. All
+    patch tracking. Everything is read with GET. What can be written is a
+    draft of a reply, which the API has no way to send, and with an agentic
+    reviewer token the reviewer's review of a patchset. All
     of it is JSON except attachment content, the YAML form of this
     document and the guide.
 
@@ -34,6 +35,8 @@ info:
     - Me: the token owner's saved searches and activities.
     - Drafts: the token owner's drafts of replies. They can be written,
       read, changed and deleted here, and are sent on the site only.
+    - Agentic reviews (`/agentic_reviews`): an agentic reviewer stores
+      its review of a patchset, with an agentic reviewer token.
     - Meta: `/me`, this document and the guide.
 
     Words used below:
@@ -90,6 +93,17 @@ info:
     anonymous answer. This document and the guide are the exception:
     they are public and ignore the header.
 
+    Agentic reviewer tokens: a user who may run agentic reviewers (review
+    agents, language models that review patchsets) registers a reviewer
+    in Settings on the site and makes a token for it there. Such a token
+    works on `/agentic_reviews` only, where it stores, reads and deletes
+    that reviewer's review of a patchset. On every other operation it is
+    403 `wrong_token_scope`, and so is a user's token on
+    `/agentic_reviews`. A review has a color, the counts of its findings
+    per category, the findings and a link to the full review, and the
+    site shows it on the thread at the patchset. A disabled reviewer is
+    403 `reviewer_disabled`.
+
     Lineage: for some threads a language model has read the patchsets and
     the linked commits and written down how the patchsets derive from each
     other, which commits belong to the thread, who reviewed what and a short
@@ -141,7 +155,7 @@ info:
     path is kept, invisible and control characters are taken out or
     replaced, and a name with nothing left is `attachment`.
 
-    Request bodies: `POST` and `PATCH` take a JSON object and need
+    Request bodies: `POST`, `PUT` and `PATCH` take a JSON object and need
     `Content-Type: application/json`, anything else is 415
     `unsupported_media_type`. JSON that cannot be parsed is 400
     `bad_request`. A body that is not an object, has a field the operation
@@ -236,18 +250,23 @@ info:
     | `invalid_cursor` | 400 | `cursor` is malformed or belongs to another request |
     | `invalid_limit` | 400 | `limit` is not a positive integer |
     | `query_too_expensive` | 400 | A database statement ran longer than 5 seconds or needed too much memory and was stopped. Any operation can give it, a broad search is the usual cause: narrow the query |
-    | `token_required` | 401 | `/me`, a path under it or `/drafts` without a token, or `starred` or `participating` on `/events` without one |
+    | `token_required` | 401 | `/me`, a path under it, `/drafts` or `/agentic_reviews` without a token, or `starred` or `participating` on `/events` without one |
     | `invalid_token` | 401 | The token sent is invalid, expired or revoked |
     | `no_send_identity` | 403 | A draft was asked for and the account has no Gmail identity that may send. Connect one on the site |
+    | `wrong_token_scope` | 403 | An agentic reviewer token on an operation other than `/agentic_reviews`, or another token there |
+    | `reviewer_disabled` | 403 | The agentic reviewer of the token is disabled, or its owner may no longer use agentic reviews |
     | `not_found` | 404 | No such record or path |
     | `method_not_allowed` | 405 | The HTTP method is not usable here |
     | `not_acceptable` | 406 | The requested format cannot be served |
     | `cursor_expired` | 410 | `since` of `/events` is a position older than the 90 days the feed keeps. Read the state again from the list endpoints and start over |
+    | `hidden_by_admin` | 409 | An admin hid the agentic review, it cannot be replaced or deleted |
     | `conflict` | 409 | The draft is being sent, it changed since the `updated_at` the request gave, or another request holds it right now: try again |
     | `payload_too_large` | 413 | The request body has more than 4 MB |
     | `unsupported_media_type` | 415 | A request body that is not sent as `application/json` |
     | `invalid_body` | 422 | The request body is not an object, has an unknown field or a value that cannot be used, the stored text of a new draft would be over 1 MB, the draft was sent and cannot be changed, or a file would take its attachments over 2 MB |
     | `draft_limit` | 422 | The account has 50 drafts that are not sent and a new one was asked for, or a file would take the attachments of those drafts over 20 MB. Send or delete drafts on the site, or delete them here |
+    | `not_a_patchset` | 422 | The message of an agentic review is not a patchset |
+    | `unknown_category` | 422 | A category of an agentic review is not in the reviewer's category map, the message lists them |
     | `unprocessable_content` | 422 | The request was understood and cannot be processed |
     | `rate_limited` | 429 | Too many requests, wait `Retry-After` seconds |
     | `internal_error` | 500 | A failure on the server |
@@ -282,6 +301,8 @@ tags:
     description: The git branches hackorum builds from patchsets, and their CI runs
   - name: Events
     description: The feed of what happened, for following changes by polling
+  - name: Agentic reviews
+    description: An agentic reviewer's review of a patchset. Agentic reviewer tokens only
 servers:
   - url: /api/v1
 security:
@@ -1996,6 +2017,170 @@ paths:
           $ref: "#/components/responses/RateLimited"
         default:
           $ref: "#/components/responses/Error"
+  /agentic_reviews:
+    get:
+      operationId: getAgenticReview
+      tags: [Agentic reviews]
+      summary: The reviewer's stored review of one patchset
+      description: |
+        Gives what this reviewer stored for the patchset, with the counts
+        and the findings, so that a script can check it. A review an admin
+        hid is given too. Another reviewer's review is not: no review of
+        this reviewer for the message is 404 `not_found`.
+
+        Needs an agentic reviewer token, see the description of the API.
+      security:
+        - bearer: []
+      parameters:
+        - $ref: "#/components/parameters/reviewRfcMessageId"
+      responses:
+        "200":
+          description: The stored review
+          headers:
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [review]
+                properties:
+                  review:
+                    $ref: "#/components/schemas/AgenticReviewDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ReviewerForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putAgenticReview
+      tags: [Agentic reviews]
+      summary: Store the reviewer's review of one patchset
+      description: |
+        Creates this reviewer's review of the patchset `rfc_message_id`
+        (201), or replaces the one it has (200). Repeating a PUT replaces
+        the review: without `reviewed_at` it moves `reviewed_at` to now and
+        sets `edited_at`. A replaced review keeps its `submitted_at`, and
+        its findings are replaced as a whole.
+
+        The message has to be a patchset, a message with patches attached,
+        else 422 `not_a_patchset`. An unknown message is 404 `not_found`.
+        Every category in `counts` and `findings` has to be in the
+        reviewer's category map (Settings on the site), else 422
+        `unknown_category`, and the message lists the unknown ones.
+        `counts` is what the site shows. Findings do not have to add up
+        to it.
+
+        A review an admin hid cannot be replaced: 409 `hidden_by_admin`,
+        and nothing is changed. A disabled reviewer, or one whose owner
+        may no longer use agentic reviews, is 403 `reviewer_disabled`.
+
+        Needs an agentic reviewer token, see the description of the API.
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgenticReviewSubmit"
+      responses:
+        "200":
+          description: The review, replaced
+          headers:
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgenticReviewEnvelope"
+        "201":
+          description: The review, new
+          headers:
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgenticReviewEnvelope"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ReviewerForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/HiddenByAdmin"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ReviewUnprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteAgenticReview
+      tags: [Agentic reviews]
+      summary: Delete the reviewer's review of one patchset
+      description: |
+        Deletes this reviewer's review of the patchset, with its findings.
+        No review of this reviewer for the message is 404 `not_found`. A
+        review an admin hid cannot be deleted: 409 `hidden_by_admin`.
+
+        Needs an agentic reviewer token, see the description of the API.
+      security:
+        - bearer: []
+      parameters:
+        - $ref: "#/components/parameters/reviewRfcMessageId"
+      responses:
+        "204":
+          description: Deleted
+          headers:
+            RateLimit-Limit:
+              $ref: "#/components/headers/RateLimit-Limit"
+            RateLimit-Remaining:
+              $ref: "#/components/headers/RateLimit-Remaining"
+            RateLimit-Reset:
+              $ref: "#/components/headers/RateLimit-Reset"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ReviewerForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/HiddenByAdmin"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        default:
+          $ref: "#/components/responses/Error"
   /openapi.json:
     get:
       operationId: getOpenapiJson
@@ -2119,6 +2304,17 @@ components:
       description: Numeric id of the draft
       schema:
         type: integer
+    reviewRfcMessageId:
+      name: rfc_message_id
+      in: query
+      required: true
+      description: |
+        The Message-ID of the patchset, with or without the angle brackets.
+        Percent-encode it: a `+` sent as it is reads as a space, send `%2B`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 998
     limit:
       name: limit
       in: query
@@ -2188,7 +2384,7 @@ components:
         A token was sent and is not usable, because it is invalid, expired
         or revoked: `invalid_token`. Every operation that reads the token
         can answer this, the request is never served anonymously instead.
-        On `/me`, the paths under it and `/drafts`, and on `/events` with
+        On `/me`, the paths under it, `/drafts` and `/agentic_reviews`, and on `/events` with
         `starred` or `participating`: no token was sent, `token_required`.
       headers:
         RateLimit-Limit:
@@ -2299,6 +2495,52 @@ components:
             $ref: "#/components/schemas/Error"
     Unprocessable:
       description: The draft was sent and cannot be deleted or changed (`unprocessable_content`)
+      headers:
+        RateLimit-Limit:
+          $ref: "#/components/headers/RateLimit-Limit"
+        RateLimit-Remaining:
+          $ref: "#/components/headers/RateLimit-Remaining"
+        RateLimit-Reset:
+          $ref: "#/components/headers/RateLimit-Reset"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ReviewerForbidden:
+      description: |
+        The token is not an agentic reviewer token (`wrong_token_scope`), or
+        the reviewer is disabled or its owner may no longer use agentic
+        reviews (`reviewer_disabled`)
+      headers:
+        RateLimit-Limit:
+          $ref: "#/components/headers/RateLimit-Limit"
+        RateLimit-Remaining:
+          $ref: "#/components/headers/RateLimit-Remaining"
+        RateLimit-Reset:
+          $ref: "#/components/headers/RateLimit-Reset"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    HiddenByAdmin:
+      description: An admin hid the review, it cannot be replaced or deleted (`hidden_by_admin`)
+      headers:
+        RateLimit-Limit:
+          $ref: "#/components/headers/RateLimit-Limit"
+        RateLimit-Remaining:
+          $ref: "#/components/headers/RateLimit-Remaining"
+        RateLimit-Reset:
+          $ref: "#/components/headers/RateLimit-Reset"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ReviewUnprocessable:
+      description: |
+        The body is not a JSON object, has an unknown field or a value that
+        cannot be used, the message names the field (`invalid_body`). Or the
+        message is not a patchset (`not_a_patchset`), or a category is not
+        in the reviewer's map (`unknown_category`)
       headers:
         RateLimit-Limit:
           $ref: "#/components/headers/RateLimit-Limit"
@@ -4457,6 +4699,184 @@ components:
             The `updated_at` of the draft as the client saw it last. When
             the draft has another one now, the request is refused with 409
             `conflict`. Compared to the millisecond, as it is printed.
+    AgenticReviewSubmit:
+      type: object
+      additionalProperties: false
+      required: [rfc_message_id, url, counts]
+      properties:
+        rfc_message_id:
+          type: string
+          minLength: 1
+          maxLength: 998
+          description: The Message-ID of the patchset, with or without the angle brackets
+        url:
+          type: string
+          maxLength: 2000
+          description: The full review on the reviewer's site, an http or https URL
+        verdict:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: A short verdict, one line, such as `Needs work`
+        verdict_color:
+          type: string
+          enum: [red, orange, gray, green]
+          description: The color of the verdict. Allowed without `verdict`, as a bare color.
+        reviewed_at:
+          type: string
+          format: date-time
+          description: When the review was made, not in the future. The time of the request without it.
+        counts:
+          type: object
+          description: |
+            Category to a count, what the site shows as chips. May be empty,
+            for a clean review. Every category must be in the reviewer's map.
+          propertyNames:
+            pattern: '^[A-Za-z0-9_.-]{1,40}$'
+          additionalProperties:
+            type: integer
+            minimum: 0
+        findings:
+          type: array
+          maxItems: 300
+          description: The findings, in the order to show them. Replaces the stored ones as a whole.
+          items:
+            type: object
+            additionalProperties: false
+            required: [category, text]
+            properties:
+              id:
+                type: string
+                pattern: '^[A-Za-z0-9_.-]{1,32}$'
+                description: The reviewer's id of the finding, unique in the review
+              category:
+                type: string
+                pattern: '^[A-Za-z0-9_.-]{1,40}$'
+                description: A category of the reviewer's map
+              text:
+                type: string
+                minLength: 1
+                maxLength: 500
+                description: One line
+              url:
+                type: string
+                maxLength: 2000
+                description: The finding on the reviewer's site, an http or https URL
+              status:
+                type: string
+                enum: [open, fixed, withdrawn]
+                default: open
+    AgenticReviewEnvelope:
+      type: object
+      additionalProperties: false
+      required: [review]
+      properties:
+        review:
+          $ref: "#/components/schemas/AgenticReview"
+    AgenticReview:
+      type: object
+      additionalProperties: false
+      required: [id, topic_id, patchset_version, latest, color, reviewed_at, submitted_at, edited_at, url]
+      properties:
+        id:
+          type: integer
+        topic_id:
+          type: integer
+          description: The thread the patchset is in now
+        patchset_version:
+          type: [integer, "null"]
+          description: The place of the patchset among the patchsets of the thread, 1 for the first
+        latest:
+          type: boolean
+          description: True when the patchset is the latest one of the thread
+        color:
+          type: string
+          enum: [red, orange, gray, green]
+          description: The color the site shows, the worst of the verdict color and the colors of the nonzero counts
+        reviewed_at:
+          type: string
+          format: date-time
+        submitted_at:
+          type: string
+          format: date-time
+          description: When the review was first stored
+        edited_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the review was last replaced, null if never
+        url:
+          type: string
+          description: The thread on the site
+    AgenticReviewDetail:
+      type: object
+      additionalProperties: false
+      required: [id, topic_id, patchset_version, latest, color, reviewed_at, submitted_at, edited_at, url, review_url, hidden, verdict, verdict_color, counts, findings]
+      properties:
+        id:
+          type: integer
+        topic_id:
+          type: integer
+          description: The thread the patchset is in now
+        patchset_version:
+          type: [integer, "null"]
+          description: The place of the patchset among the patchsets of the thread, 1 for the first
+        latest:
+          type: boolean
+          description: True when the patchset is the latest one of the thread
+        color:
+          type: string
+          enum: [red, orange, gray, green]
+          description: The color the site shows, the worst of the verdict color and the colors of the nonzero counts
+        reviewed_at:
+          type: string
+          format: date-time
+        submitted_at:
+          type: string
+          format: date-time
+          description: When the review was first stored
+        edited_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the review was last replaced, null if never
+        url:
+          type: string
+          description: The thread on the site
+        review_url:
+          type: string
+          description: The URL of the review, as the reviewer sent it
+        hidden:
+          type: boolean
+          description: True when an admin hid the review, the site does not show it then
+        verdict:
+          type: [string, "null"]
+        verdict_color:
+          type: [string, "null"]
+          enum: [red, orange, gray, green, null]
+        counts:
+          type: object
+          propertyNames:
+            pattern: '^[A-Za-z0-9_.-]{1,40}$'
+          additionalProperties:
+            type: integer
+            minimum: 0
+        findings:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, category, text, url, status]
+            properties:
+              id:
+                type: [string, "null"]
+              category:
+                type: string
+              text:
+                type: string
+              url:
+                type: [string, "null"]
+              status:
+                type: string
+                enum: [open, fixed, withdrawn]
     Me:
       type: object
       additionalProperties: false

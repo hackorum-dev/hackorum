@@ -18,7 +18,8 @@ RSpec.describe "API v1 guide", type: :request do
       "/branches" => %w[topic author state ci_status pg_major current],
       "/events" => %w[since types topic author list ci_runs starred participating limit],
       "/me/activities" => %w[unread],
-      "/drafts" => %w[state]
+      "/drafts" => %w[state],
+      "/agentic_reviews" => %w[rfc_message_id]
     }
   end
   let(:handled_codes) do
@@ -60,20 +61,20 @@ RSpec.describe "API v1 guide", type: :request do
     expect(response).to have_http_status(:ok)
   end
 
-  it "is plain ASCII markdown under 2500 words" do
+  it "is plain ASCII markdown under 2600 words" do
     expect(guide).to be_ascii_only
-    expect(guide.split.size).to be < 2500
+    expect(guide.split.size).to be < 2600
     expect(guide).not_to match(%r{</?(a|b|br|code|div|em|h[1-6]|i|img|li|ol|p|pre|span|strong|table|td|th|tr|ul)\b[^>]*>})
   end
 
   it "lists exactly the operations of the OpenAPI document" do
-    rows = guide.scan(/^\| (GET|POST|PATCH|DELETE) \| `([^`]+)` \| \S/).map { |verb, path| "#{verb} #{path}" }
+    rows = guide.scan(/^\| (GET|POST|PUT|PATCH|DELETE) \| `([^`]+)` \| \S/).map { |verb, path| "#{verb} #{path}" }
 
     expect(rows).to match_array(operations)
   end
 
   it "names only operations the OpenAPI document has" do
-    mentioned = guide.scan(/\b(GET|POST|PATCH|DELETE) (\/[\w{}\/.]*[\w}])/).map { |verb, path| "#{verb} #{path}" }.uniq
+    mentioned = guide.scan(/\b(GET|POST|PUT|PATCH|DELETE) (\/[\w{}\/.]*[\w}])/).map { |verb, path| "#{verb} #{path}" }.uniq
 
     expect(mentioned.size).to be >= 15
     expect(mentioned - operations).to eq([])

@@ -1,0 +1,27 @@
+- stale = summary.mode == :stale
+div class="topic-icon agentic-icon slot-review agentic-#{summary.color}#{' agentic-stale' if stale}" data-controller="hover-popover" data-hover-popover-delay-value="200" data-action="mouseenter->hover-popover#show mouseleave->hover-popover#scheduleHide"
+  i.fa-solid.fa-robot
+  - if summary.badge
+    span.agentic-badge = summary.badge
+  - if stale
+    i.fa-solid.fa-clock-rotate-left.agentic-clock
+  .topic-icon-hover.agentic-hover data-hover-popover-target="popover" data-action="mouseenter->hover-popover#show mouseleave->hover-popover#scheduleHide"
+    .commitfest-hover
+      .commitfest-hover-title
+        = link_to "Agentic reviews", topic_path(topic), data: { turbo_frame: "_top" }
+        span.commitfest-hover-status = "v#{summary.version} · #{stale ? 'not latest' : 'latest'}"
+      - summary.lines.each do |line|
+        .agentic-hover-row
+          span.agentic-hover-who
+            = line.reviewer_name
+            br
+            small = line.owner_name
+          span
+            - if line.verdict.present?
+              = agentic_pill(line.verdict, line.verdict_color || line.color)
+              br
+            = agentic_chips(line.counts)
+      - if stale
+        .agentic-hover-foot.agentic-warn = "Reviewed v#{summary.version}. Latest patchset v#{summary.latest_version} has no agentic review yet."
+      - else
+        .agentic-hover-foot = "#{pluralize(summary.lines.size, 'agentic review')} of the latest patchset (v#{summary.version}, #{summary.created_at.strftime('%-d %b')})"

@@ -141,6 +141,18 @@ Bodies are JSON with `Content-Type: application/json`. Limits: request body: 4 M
 
 No operation sends, and a token does not carry that permission. A token can still change a draft until it is sent, but the site refuses to send a draft that changed after the owner confirmed it, and asks to look at it again. So do not edit a draft after you told the user it is ready.
 
+## Agentic reviews
+
+For LLM review agents. A reviewer token, made in Settings for an agentic reviewer, works on `/agentic_reviews` only, elsewhere it is 403 `wrong_token_scope`. `PUT /agentic_reviews` stores the review of one patchset, 201 new or 200 replaced:
+
+```
+{"rfc_message_id": "CAP+B4TC...@mail.gmail.com", "url": "https://reviews.example.org/v/3", "verdict": "Needs work",
+ "verdict_color": "red", "counts": {"bug": 1, "risky": 4},
+ "findings": [{"id": "F003", "category": "risky", "text": "Relcache callback regresses"}]}
+```
+
+Errors: 422 `unknown_category` (not in the reviewer's map), 422 `not_a_patchset`, 409 `hidden_by_admin`. `GET` and `DELETE /agentic_reviews?rfc_message_id=...` read and delete it. `GET` gives `url` (the thread on the site), `review_url` (the URL you sent) and `hidden` (an admin hid it).
+
 ## Lineage
 
 For some threads a language model wrote down how the patchsets derive from each other, which commits came out of the thread and who reviewed what: `GET /topics/{id}/lineage`, a `lineage` field on patchsets, `link_source` and `verdict` on commits. It is model output with a confidence: treat it as a hint, not as fact.
@@ -178,6 +190,9 @@ For some threads a language model wrote down how the patchsets derive from each 
 | DELETE | `/drafts/{id}` | Delete an unsent draft |
 | POST | `/drafts/{id}/attachments` | Attach a file |
 | DELETE | `/drafts/{id}/attachments/{attachment_id}` | Take a file off |
+| GET | `/agentic_reviews` | The reviewer's review of a patchset |
+| PUT | `/agentic_reviews` | Store it |
+| DELETE | `/agentic_reviews` | Delete it |
 | GET | `/openapi.json` | OpenAPI document, JSON |
 | GET | `/openapi.yaml` | OpenAPI document, YAML |
 | GET | `/guide.md` | This guide |

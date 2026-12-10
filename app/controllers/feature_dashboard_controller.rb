@@ -35,6 +35,7 @@ class FeatureDashboardController < ApplicationController
   def load_threads
     @threads = @dashboard.threads(tab: @tab, page: params[:page], size: @size)
     topic_ids = @threads.map(&:topic_id)
+    @agentic_summaries = AgenticReviews::TopicSummaries.load(topic_ids)
     @states = ClassificationState.where(topic_id: topic_ids).index_by(&:topic_id)
     @groups = FeatureGroupTopic.where(topic_id: topic_ids).includes(feature_group: :parent)
                                .index_by(&:topic_id).transform_values(&:feature_group)

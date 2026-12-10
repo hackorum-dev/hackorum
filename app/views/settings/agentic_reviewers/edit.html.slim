@@ -1,0 +1,6 @@
+- content_for :title, "Settings - Edit agentic reviewer"
+
+.settings-page
+  h1 Edit agentic reviewer
+
+  = render "form", url: settings_agentic_reviewer_path(@reviewer), method: :patch

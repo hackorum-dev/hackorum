@@ -87,7 +87,7 @@
 }
 
 .topics-table {
-  --topic-icon-slots: [commit] 28px [patch] 28px [ci] 28px;
+  --topic-icon-slots: [commit] 28px [patch] 28px [ci] 28px [review] 28px;
 
   /* layout switches on available table width, not viewport: the sidebar eats a lot of it */
   container-type: inline-size;
@@ -150,11 +150,11 @@
 }
 
 .topics-table.has-personal-icons {
-  --topic-icon-slots: [reading] 28px [star] 28px [note] 28px [commit] 28px [patch] 28px [ci] 28px;
+  --topic-icon-slots: [reading] 28px [star] 28px [note] 28px [commit] 28px [patch] 28px [ci] 28px [review] 28px;
 }
 
 .topics-table.has-personal-icons.has-team-icons {
-  --topic-icon-slots: [reading] 28px [star] 28px [note] 28px [team] 28px [commit] 28px [patch] 28px [ci] 28px;
+  --topic-icon-slots: [reading] 28px [star] 28px [note] 28px [team] 28px [commit] 28px [patch] 28px [ci] 28px [review] 28px;
 }
 
 .topic-icon {
@@ -1168,6 +1168,10 @@ a.topic-icon {
 
   .slot-ci {
     grid-column: ci;
+  }
+
+  .slot-review {
+    grid-column: review;
   }
 }
 

@@ -385,7 +385,7 @@
 .modal-body .patchsets-ci { margin: 0 0 var(--spacing-2); font-size: var(--font-size-sm); }
 .modal-body .patchsets-list,
 .modal-body .attachments-list { display: grid; column-gap: var(--spacing-4); margin: 0; }
-.modal-body .patchsets-list { grid-template-columns: auto auto minmax(0, 1fr) auto auto; }
+.modal-body .patchsets-list { grid-template-columns: auto auto minmax(0, 1fr) auto auto auto; }
 .modal-body .attachments-list { grid-template-columns: auto auto minmax(0, 1fr); }
 .modal-body .patchset-entry,
 .modal-body .attachment-entry {

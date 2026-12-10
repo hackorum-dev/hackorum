@@ -91,6 +91,7 @@ class BugsController < ApplicationController
         .order(Arel.sql("bug_states.edited_at DESC NULLS LAST, bug_states.topic_id DESC"))
         .page(params[:page]).per(50)
       @state_groups = state_groups(@states)
+      @agentic_summaries = AgenticReviews::TopicSummaries.load(@states.map(&:topic_id))
     when "changes"
       @edits = @visibility.edits.includes(:user, :topic).order(id: :desc).limit(50)
     when "clusters"

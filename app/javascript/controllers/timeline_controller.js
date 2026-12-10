@@ -1,7 +1,7 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
-  static targets = ["chapter", "chapterButton", "bar", "row", "commit", "day", "person", "peopleItem", "filterButton", "title", "subtitle", "prevButton", "nextButton", "empty", "noPeople", "wholeButton"]
+  static targets = ["chapter", "chapterButton", "bar", "row", "commit", "review", "day", "person", "peopleItem", "filterButton", "title", "subtitle", "prevButton", "nextButton", "empty", "noPeople", "wholeButton"]
   static values = { chapter: Number, whole: Boolean, filter: { type: String, default: "all" } }
 
   connect() {
@@ -79,8 +79,9 @@ export default class extends Controller {
       row.hidden = (personNarrowed && !people.has(row.dataset.person)) || !this.matches(row)
     })
     this.commitTargets.forEach((c) => { c.hidden = narrowed })
+    this.reviewTargets.forEach((r) => { r.hidden = personNarrowed || !["all", "review"].includes(this.filterValue) })
     this.dayTargets.forEach((day) => {
-      const shown = day.querySelector("[data-timeline-target='row']:not([hidden]), [data-timeline-target='commit']:not([hidden])")
+      const shown = day.querySelector("[data-timeline-target='row']:not([hidden]), [data-timeline-target='commit']:not([hidden]), [data-timeline-target='review']:not([hidden])")
       day.hidden = !shown
       if (narrowed && shown && day.tagName === "DETAILS") day.open = true
     })
@@ -122,6 +123,7 @@ export default class extends Controller {
   matches(row) {
     switch (this.filterValue) {
       case "patch": return row.dataset.patch === "1"
+      case "review": return row.dataset.reviewed === "1"
       case "unread": return row.dataset.unread === "1"
       case "noted": return row.dataset.noted === "1"
       default: return true

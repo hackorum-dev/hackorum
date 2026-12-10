@@ -22,6 +22,13 @@
                   - if tail
                     = " #{tail}"
               span.patchset-llm title="LLM analysis: how sure it is about this step" = llm_confidence_label(l[:confidence])
+        span.agentic-ps-cell
+          - if (reviews = agentic.by_message[msg.id])
+            - reviews.each do |r|
+              - label = agentic_review_label(r)
+              = agentic_mini(agentic_standalone_color(r), label, title: "#{r.agentic_reviewer.name}: #{label}")
+          - else
+            span.agentic-none no agentic review
         span.patchset-actions
           - if (branch = patchset_branches[msg.id])
             = ci_branch_link(branch, text: "", class_name: "patchset-branch")

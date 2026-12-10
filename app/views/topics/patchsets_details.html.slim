@@ -9,7 +9,7 @@
       - if run_it
         button type="button" role="tab" data-tabs-target="tab" data-action="tabs#select" data-index="2" *tab_attrs.call(2) Run it
     .modal-tab-panel data-tabs-target="panel" class=("is-active" if active == 0)
-      = render "topics/patchset_list", topic: @topic, patchset_messages: @patchset_messages, message_numbers: @message_numbers, lineage_by_message: @lineage_by_message, patchset_branches: @patchset_branches, has_patch_branches: @has_patch_branches
+      = render "topics/patchset_list", topic: @topic, patchset_messages: @patchset_messages, message_numbers: @message_numbers, lineage_by_message: @lineage_by_message, patchset_branches: @patchset_branches, has_patch_branches: @has_patch_branches, agentic: @agentic
     .modal-tab-panel data-tabs-target="panel" class=("is-active" if active == 1)
       = render "topics/attachment_list", attachment_messages: @attachment_messages, message_numbers: @message_numbers
     - if run_it

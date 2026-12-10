@@ -9,6 +9,19 @@ module Settings
 
     private
 
+    def require_agentic_reviews_feature
+      return if current_user.has_feature?(:agentic_reviews)
+      redirect_to settings_root_path, alert: "Not authorized."
+    end
+
+    def agentic_reviewer_scope
+      current_user.admin? ? AgenticReviewer.all : current_user.agentic_reviewers
+    end
+
+    def own_agentic_reviewer_scope
+      current_user.agentic_reviewers
+    end
+
     def active_settings_section
       :account
     end

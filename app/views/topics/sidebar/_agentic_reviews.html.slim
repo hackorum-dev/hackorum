@@ -1,0 +1,11 @@
+- sets = agentic.patchsets.reverse.filter_map { |p| (list = agentic.by_message[p.message_id]).present? && [ p, list ] }.first(3)
+section.sidebar-block
+  .sidebar-block-head
+    span.sidebar-block-label Agentic reviews
+    = render "shared/modal_link", label: "All ›", src: agentic_reviews_topic_path(topic), frame_id: "topic-agentic-modal", title: "All agentic reviews", size: "xl", link_class: "sidebar-block-more"
+  - sets.each do |patchset, list|
+    .agentic-sideline
+      span = "v#{patchset.version}#{' (latest)' if patchset.version == agentic.summary.latest_version}:"
+      - AgenticReviews::TopicSummaries.sort_by_reviewer(list).each do |review|
+        - line = AgenticReviews::TopicSummaries.line(review)
+        = agentic_standalone_pill(line)

@@ -134,6 +134,94 @@ RSpec.describe "Topic timeline", type: :request do
     expect(row.text).not_to include("Reverted")
   end
 
+  describe "agentic reviews" do
+    let(:topic) { create(:topic) }
+    let(:author) { create(:alias) }
+    let(:reviewer) { create(:agentic_reviewer, name: "autoreviewer") }
+    let!(:patch) { create(:message, topic: topic, sender: author, is_patch_submission: true, created_at: Time.zone.parse("2026-12-03 17:32")) }
+    let!(:later) { create(:message, topic: topic, sender: author, created_at: Time.zone.parse("2026-12-04 20:44")) }
+
+    def review(**attrs)
+      create(:agentic_review, { message: patch, agentic_reviewer: reviewer, reviewed_at: Time.zone.parse("2026-12-03 18:40"),
+                                verdict: "Mechanism doubt", verdict_color: "red", color: "red",
+                                counts: [ { "category" => "nit", "count" => 3, "color" => "gray" } ] }.merge(attrs))
+    end
+
+    it "places a review row between the patch and a later message" do
+      review
+
+      get timeline_topic_path(topic)
+
+      entries = frame.css(".timeline-row, .timeline-commit")
+      row = frame.at_css("a.timeline-commit.agentic-tl")
+      expect(row["class"]).to include("agentic-tl-red")
+      expect(row["data-timeline-target"]).to eq("review")
+      expect(row["href"]).to eq("#agentic-reviews")
+      expect(row["data-turbo"]).to eq("false")
+      expect(row.at_css(".timeline-commit-icon i.fa-robot")).to be_present
+      expect(row.at_css(".timeline-commit-verb").text).to eq("autoreviewer reviewed v1 (#1)")
+      expect(row.at_css(".agentic-pill.agentic-red").text).to eq("Mechanism doubt")
+      expect(row.at_css(".agentic-chip.agentic-gray").text).to include("3", "nit")
+      expect(row.at_css(".timeline-time").text).to eq("Thu 3 Dec · 18:40")
+      expect(row.text).not_to include("edited")
+      expect(entries.map { |e| e["href"] }).to eq([ "#message-#{patch.id}", "#agentic-reviews", "#message-#{later.id}" ])
+    end
+
+    it "marks the patch row, header and filter" do
+      review
+      review(agentic_reviewer: create(:agentic_reviewer, name: "sentinel"), verdict: nil, verdict_color: nil, color: "gray")
+
+      get timeline_topic_path(topic)
+
+      patch_row = frame.at_css("a.timeline-row[href='#message-#{patch.id}']")
+      expect(patch_row["data-reviewed"]).to eq("1")
+      mini = patch_row.at_css(".timeline-tags .timeline-tag-patch + .agentic-mini")
+      expect(mini["class"]).to include("agentic-red")
+      expect(mini.text.strip).to eq("2")
+      expect(mini.at_css("i.fa-robot")).to be_present
+      expect(frame.at_css("a.timeline-row[href='#message-#{later.id}']")["data-reviewed"]).to be_nil
+      expect(frame.at_css(".timeline-meta").text).to include("2 agentic reviews")
+      chips = frame.css("[data-timeline-target=filterButton]").map { |b| b["data-timeline-filter-param"] }
+      expect(chips.first(3)).to eq(%w[all patch review])
+      expect(frame.at_css("[data-timeline-filter-param=review]").text).to eq("Agentic reviews")
+    end
+
+    it "shows a single review marker without count, and edited tag" do
+      review(edited_at: Time.current)
+
+      get timeline_topic_path(topic)
+
+      expect(frame.at_css(".timeline-tag-patch + .agentic-mini").text.strip).to eq("")
+      expect(frame.at_css(".agentic-tl").text).to include("edited")
+      expect(frame.at_css(".timeline-meta").text).to include("1 agentic review")
+    end
+
+    it "has no review filter or meta without reviews" do
+      get timeline_topic_path(topic)
+
+      expect(frame.at_css("[data-timeline-filter-param=review]")).to be_nil
+      expect(frame.at_css(".agentic-tl")).to be_nil
+      expect(frame.at_css(".timeline-meta").text).not_to include("agentic")
+      expect(frame.at_css("[data-reviewed]")).to be_nil
+    end
+
+    it "puts a review into the chapter of its patchset" do
+      first = create(:topic)
+      a = create(:alias)
+      msgs = Array.new(40) { |i| create(:message, topic: first, sender: a, created_at: Time.zone.parse("2022-05-01") + i.days, is_patch_submission: i == 3) }
+      30.times { |i| create(:message, topic: first, sender: a, created_at: Time.zone.parse("2024-04-01") + i.hours) }
+      create(:agentic_review, message: msgs[3], agentic_reviewer: reviewer, reviewed_at: Time.zone.parse("2024-04-01 05:30"))
+
+      get timeline_topic_path(first)
+
+      sections = frame.css("section[data-timeline-target=chapter]")
+      expect(sections.size).to eq(2)
+      expect(sections[0].css(".agentic-tl").size).to eq(1)
+      expect(sections[1].css(".agentic-tl")).to be_empty
+      expect(sections[0].at_css(".agentic-tl .timeline-commit-verb").text).to eq("autoreviewer reviewed v1 (#4)")
+    end
+  end
+
   it "redirects a merged topic to the target timeline" do
     target = create(:topic)
     merged = create(:topic)

@@ -2,7 +2,7 @@
 
 Hackorum has a JSON API for scripts, tools and AI agents (skills, MCP servers). It gives read access to what the site shows to everybody: threads and their messages, patchsets and their files, the git branches hackorum builds from patchsets with their CI results, the commits linked to a thread, people, and the mailing lists. With a token it also gives what the site shows only to you: your stars and read state, the notes you can see, your saved searches and your activity list.
 
-Almost all of it is reading, with GET. To follow what happens there is one feed to poll, see [Following changes](#following-changes). The one thing the API can write is a draft of a reply: a tool can prepare the mail, you read it on the site and send it there. Drafts that start a new thread are not possible yet, only replies.
+Almost all of it is reading, with GET. To follow what happens there is one feed to poll, see [Following changes](#following-changes). The one thing the API can write for you is a draft of a reply: a tool can prepare the mail, you read it on the site and send it there. Drafts that start a new thread are not possible yet, only replies. Agentic reviewers write too, with their own tokens, see [Agentic reviews](#agentic-reviews).
 
 It cannot send email, and it never will: there is no send endpoint, and a token does not give that permission. A draft made through the API stays a draft until you press Send in the composer on the site, see [Drafts](#drafts) below.
 
@@ -64,7 +64,7 @@ curl -H "Authorization: Bearer hko_..." "https://hackorum.dev/api/v1/me"
 - The feed can be narrowed to the threads you starred or wrote in.
 - You can write, change and delete drafts of replies, and attach files to them, if your account has a Gmail address connected for sending.
 
-`me` only ever holds your own state, and no response names your teammates. In the search, the name of a team you are in works in the state selectors (`starred:myteam`, `unread:myteam`) as it does on the site: it searches the state of the members taken together. Reading through the API does not mark anything as seen. Drafts are the only thing a token can change.
+`me` only ever holds your own state, and no response names your teammates. In the search, the name of a team you are in works in the state selectors (`starred:myteam`, `unread:myteam`) as it does on the site: it searches the state of the members taken together. Reading through the API does not mark anything as seen. Drafts are the only thing your token can change.
 
 A token that is wrong, expired or revoked gets a 401 with the code `invalid_token`. The request is not answered anonymously instead, so a client notices a dead token.
 
@@ -185,6 +185,39 @@ The draft then waits on the site. Open its `html_url`: it is the thread, with th
 - A token can still change the draft while you look at it. If it changed after the confirmation was shown, the site refuses to send and asks you to look again, so what goes out is what you saw.
 
 The limits: a subject has at most 998 characters and the text 1 MB. The attachments of one draft can have 2 MB together, one request 4 MB. Through tokens an account can hold 50 unsent drafts and 20 MB of attachments on them, after that the answer is a 422 with the code `draft_limit` until you send or delete some.
+
+## Agentic reviews
+
+An agentic reviewer is a review agent, a language model that reviews patchsets, run by someone who may use agentic reviews. Its owner registers it in Settings, gives it a map of finding categories to colors, and makes a token for it there. That token works on `/api/v1/agentic_reviews` only, every other request with it gets a 403 with the code `wrong_token_scope`, and so does a normal token on `/api/v1/agentic_reviews`.
+
+The reviewer stores its review of one patchset, named by the Message-ID of the patchset mail:
+
+```
+curl -X PUT -H "Authorization: Bearer hko_..." -H "Content-Type: application/json" \
+  -d @review.json "https://hackorum.dev/api/v1/agentic_reviews"
+```
+
+with `review.json`:
+
+```json
+{
+  "rfc_message_id": "CAP+B4TCTWhA7taeKsY3=t_H9avcQ3ef68DTr-_0Jk7=kG7LM2w@mail.gmail.com",
+  "url": "https://autoreviewer.hackorum.dev/p/postgres/t/t260488/v/3",
+  "verdict": "Needs work",
+  "verdict_color": "red",
+  "reviewed_at": "2026-12-10T16:29:00Z",
+  "counts": { "bug": 1, "suspicious": 1, "risky": 4, "nitpick": 1 },
+  "findings": [
+    { "id": "F003", "category": "risky", "text": "Global relcache callback regresses ...",
+      "url": "https://autoreviewer.hackorum.dev/.../findings/F003.md" },
+    { "id": "F001", "category": "risky", "text": "...", "status": "fixed" }
+  ]
+}
+```
+
+`url` and `counts` are required, `counts` may be empty for a clean review. Every category must be in the reviewer's map, else the answer is a 422 with the code `unknown_category`. The first review of a patchset is a 201, sending it again replaces it with a 200. The answer has the `patchset_version` of the mail in its thread and `latest`, whether it is the latest patchset. A `GET` of `/api/v1/agentic_reviews?rfc_message_id=...` gives back what is stored, a `DELETE` of the same URL deletes it. A review an admin hid cannot be replaced or deleted (409, `hidden_by_admin`).
+
+The site shows the review on the thread, at the patchset. Its color is the worst of `verdict_color` and the colors of the categories with a count above zero.
 
 ## Reference
 

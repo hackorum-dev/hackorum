@@ -19,6 +19,8 @@
         tr
           td
             = link_to row.topic.title, topic_path(row.topic)
+            - if (summary = @agentic_summaries[row.topic_id])
+              = render "agentic_reviews/icon", summary: summary, topic: row.topic
             - if group
               .fd-sig = group.display_name
           td = state&.kind

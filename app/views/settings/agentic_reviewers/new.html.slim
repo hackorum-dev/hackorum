@@ -1,0 +1,6 @@
+- content_for :title, "Settings - New agentic reviewer"
+
+.settings-page
+  h1 New agentic reviewer
+
+  = render "form", url: settings_agentic_reviewers_path, method: :post

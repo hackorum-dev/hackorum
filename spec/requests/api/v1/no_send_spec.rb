@@ -29,7 +29,7 @@ RSpec.describe "API v1, the promise not to send", type: :request do
     end
   end
 
-  it "writes through five routes and no other: a new one has to be added to this list" do
+  it "writes through seven routes and no other: a new one has to be added to this list" do
     routes = Rails.application.routes.routes.select { |route| route.path.spec.to_s.match?(%r{\A/api/v1(/|\z|\()}) }
     catch_all, named = routes.partition { |route| route.defaults[:controller] == "api/v1/errors" }
     writes = named.flat_map do |route|
@@ -42,7 +42,9 @@ RSpec.describe "API v1, the promise not to send", type: :request do
       [ "PATCH", "/api/v1/drafts/:id" ],
       [ "DELETE", "/api/v1/drafts/:id" ],
       [ "POST", "/api/v1/drafts/:id/attachments" ],
-      [ "DELETE", "/api/v1/drafts/:id/attachments/:attachment_id" ]
+      [ "DELETE", "/api/v1/drafts/:id/attachments/:attachment_id" ],
+      [ "PUT", "/api/v1/agentic_reviews" ],
+      [ "DELETE", "/api/v1/agentic_reviews" ]
     ])
     expect(catch_all.map { |route| [ route.path.spec.to_s, route.defaults[:action] ] })
       .to eq([ [ "/api/v1(/*unmatched)(.:format)", "not_found" ] ])

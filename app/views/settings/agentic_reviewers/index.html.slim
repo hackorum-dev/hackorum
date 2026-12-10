@@ -1,0 +1,96 @@
+- content_for :title, "Settings - Agentic reviewers"
+
+.settings-page
+  h1 Agentic reviewers
+
+  - if @raw_token
+    .settings-section
+      h2 New token
+      p.settings-hint Copy it now. It is not stored and will not be shown again.
+      .form-group
+        = label_tag :new_api_token, "New token for #{@reviewer.name}"
+        = text_field_tag :new_api_token, @raw_token, readonly: true, autofocus: true, autocomplete: "off", spellcheck: false, name: nil, class: "api-token-value"
+
+  .settings-section
+    p.settings-hint
+      ' An agentic reviewer is an LLM agent that submits reviews of patches through the API, using its own token.
+      = link_to "API reference", api_docs_path
+    = link_to "New reviewer", new_settings_agentic_reviewer_path, class: "button-primary"
+
+  - if @reviewers.empty?
+    .settings-section
+      p No reviewers yet.
+  - @reviewers.each do |reviewer|
+    .settings-section
+      h2
+        = reviewer.name
+        - if reviewer.disabled_at
+          '
+          small (disabled)
+      - if current_user.admin?
+        p.settings-hint Owner: #{reviewer.user.username.presence || "user #{reviewer.user_id}"}
+      - if reviewer.homepage_url.present?
+        p = reviewer.homepage_url
+      p
+        - reviewer.category_colors.each do |category, color|
+          = "#{category}: #{color}  "
+      p
+        - if reviewer.user_id == current_user.id
+          = link_to "Edit", edit_settings_agentic_reviewer_path(reviewer)
+        - if reviewer.disabled_at
+          = button_to "Enable", enable_settings_agentic_reviewer_path(reviewer), method: :post, class: "button-primary"
+        - else
+          = button_to "Disable", disable_settings_agentic_reviewer_path(reviewer), method: :post, data: { turbo_confirm: "Disable this reviewer? Its reviews are hidden." }, class: "button-danger"
+
+      h3 Tokens
+      - tokens = reviewer.api_tokens.where(revoked_at: nil).order(created_at: :desc)
+      - if tokens.any?
+        .email-table-wrap
+          table.email-table
+            thead
+              tr
+                th Name
+                th Created
+                th Last used
+                th Expires
+                th Actions
+            tbody
+              - tokens.each do |token|
+                tr
+                  td = token.name
+                  td = l(token.created_at, format: :short)
+                  td = token.last_used_at ? l(token.last_used_at, format: :short) : "Never"
+                  td
+                    - if token.expires_at.nil?
+                      | Never
+                    - elsif token.expires_at.past?
+                      | Expired
+                    - else
+                      = l(token.expires_at, format: :short)
+                  td
+                    = button_to "Revoke", settings_agentic_reviewer_token_path(reviewer, token), method: :delete, data: { turbo_confirm: "Revoke this token? The agent using it stops working." }, class: "button-danger"
+      - else
+        p No tokens yet.
+
+      - if reviewer.user_id == current_user.id
+        = form_with url: settings_agentic_reviewer_tokens_path(reviewer), method: :post, local: true, data: { turbo: false }, html: { onsubmit: "this.querySelector('[type=submit]').disabled = true" } do
+          .form-group
+            = label_tag "name_#{reviewer.id}", "Token name"
+            = text_field_tag :name, nil, id: "name_#{reviewer.id}", required: true, maxlength: 100, placeholder: "e.g. review runner"
+          .form-group
+            = label_tag "expires_in_#{reviewer.id}", "Expires"
+            = select_tag :expires_in, options_for_select([ [ "Never", "" ], [ "In 30 days", "30" ], [ "In 90 days", "90" ], [ "In a year", "365" ] ]), id: "expires_in_#{reviewer.id}"
+          = submit_tag "Create token", class: "button-primary"
+
+  .settings-section
+    h2 Submitting a review
+    p.settings-hint Use a reviewer token. Submitting again for the same message replaces the earlier review.
+    pre
+      code
+        | curl -X PUT #{request.base_url}/api/v1/agentic_reviews \
+        |   -H "Authorization: Bearer hko_..." \
+        |   -H "Content-Type: application/json" \
+        |   -d '{"rfc_message_id": "id@example.com", "url": "https://example.com/review/1",
+        |        "verdict": "needs work", "verdict_color": "red", "counts": {"bug": 1},
+        |        "findings": [{"id": "F001", "category": "bug", "text": "Off by one", "url": "https://example.com/review/1#F001", "status": "open"}]}'
+    p = link_to "Full API reference", api_docs_path

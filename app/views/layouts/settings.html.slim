@@ -31,6 +31,10 @@
       = link_to settings_api_tokens_path, class: settings_nav_link_class(:api_tokens) do
         i.fas.fa-key
         span API tokens
+      - if current_user&.has_feature?(:agentic_reviews)
+        = link_to settings_agentic_reviewers_path, class: settings_nav_link_class(:agentic_reviewers) do
+          i.fas.fa-robot
+          span Agentic reviewers
       .settings-nav-divider
       = link_to help_path('privacy'), class: "settings-nav-link" do
         i.fas.fa-user-shield

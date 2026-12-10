@@ -34,6 +34,19 @@ RSpec.describe "Feature dashboard", type: :request do
     expect(page.at_css("[data-release-chart-kind-value='stack']")).to be_present
   end
 
+  it "shows the agentic review icon on reviewed rows only" do
+    reviewed = thread("Reviewed thing", group)
+    thread("Plain thing", group)
+    msg = create(:message, topic: reviewed, is_patch_submission: true)
+    create(:agentic_review, message: msg)
+    get feature_dashboard_path
+    rows = page.css(".fd-threads tbody tr")
+    with = rows.find { |r| r.text.include?("Reviewed thing") }
+    without = rows.find { |r| r.text.include?("Plain thing") }
+    expect(with.at_css("td:first-child .agentic-icon")).to be_present
+    expect(without.at_css(".agentic-icon")).to be_nil
+  end
+
   it "shows box messages and feature share over all kinds" do
     thread("Slot sync failover", group, messages: 5)
     other = create(:topic)

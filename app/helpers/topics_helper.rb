@@ -317,11 +317,12 @@ module TopicsHelper
     classes.join(" ")
   end
 
-  # [[label, [[kind, item]]]], kind :message or :commit, in time order
-  def timeline_days(messages, commits, by_week:)
+  # [[label, [[kind, item]]]], kind :message, :commit or :agentic_review, in time order
+  def timeline_days(messages, commits, by_week:, reviews: [])
     entries = messages.map { |m| [ :message, m, m.created_at ] } +
-              commits.filter_map { |c| [ :commit, c, c[:committed_at] ] if c[:committed_at] }
-    entries.sort_by! { |_, _, at| at }
+              commits.filter_map { |c| [ :commit, c, c[:committed_at] ] if c[:committed_at] } +
+              reviews.map { |r| [ :agentic_review, r, r.reviewed_at ] }
+    entries = entries.each_with_index.sort_by { |(_, _, at), i| [ at, i ] }.map(&:first)
     entries.chunk_while { |a, b| timeline_day_key(a[2], by_week) == timeline_day_key(b[2], by_week) }.map do |chunk|
       at = chunk.first[2]
       label = by_week ? "Week of #{at.to_date.beginning_of_week.strftime('%-d %b %Y')}" : at.strftime("%a %-d %b %Y")

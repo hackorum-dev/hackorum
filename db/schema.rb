@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_11_100400) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_11_100500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -52,6 +52,53 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_11_100400) do
     t.index ["target_user_id"], name: "index_admin_email_changes_on_target_user_id"
   end
 
+  create_table "agentic_review_findings", force: :cascade do |t|
+    t.bigint "agentic_review_id", null: false
+    t.integer "position", null: false
+    t.string "fid"
+    t.string "category", null: false
+    t.string "color", null: false
+    t.string "text", null: false
+    t.string "url"
+    t.string "status", default: "open", null: false
+    t.index ["agentic_review_id", "position"], name: "idx_on_agentic_review_id_position_398128a456"
+  end
+
+  create_table "agentic_reviewers", force: :cascade do |t|
+    t.bigint "user_id", null: false
+    t.string "name", null: false
+    t.string "homepage_url"
+    t.jsonb "category_colors", default: {}, null: false
+    t.datetime "disabled_at"
+    t.bigint "disabled_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index "lower((name)::text)", name: "index_agentic_reviewers_on_lower_name", unique: true
+    t.index ["disabled_by_id"], name: "index_agentic_reviewers_on_disabled_by_id"
+    t.index ["user_id"], name: "index_agentic_reviewers_on_user_id"
+  end
+
+  create_table "agentic_reviews", force: :cascade do |t|
+    t.bigint "agentic_reviewer_id", null: false
+    t.bigint "message_id", null: false
+    t.string "url", null: false
+    t.string "verdict"
+    t.string "verdict_color"
+    t.jsonb "counts", default: [], null: false
+    t.string "color", null: false
+    t.datetime "reviewed_at", null: false
+    t.datetime "submitted_at", null: false
+    t.datetime "edited_at"
+    t.datetime "hidden_at"
+    t.bigint "hidden_by_id"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["agentic_reviewer_id", "message_id"], name: "index_agentic_reviews_on_agentic_reviewer_id_and_message_id", unique: true
+    t.index ["agentic_reviewer_id"], name: "index_agentic_reviews_on_agentic_reviewer_id"
+    t.index ["hidden_by_id"], name: "index_agentic_reviews_on_hidden_by_id"
+    t.index ["message_id"], name: "index_agentic_reviews_on_message_id"
+  end
+
   create_table "aliases", force: :cascade do |t|
     t.bigint "user_id"
     t.string "name", null: false
@@ -78,6 +125,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_11_100400) do
     t.datetime "revoked_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.bigint "agentic_reviewer_id"
+    t.index ["agentic_reviewer_id"], name: "index_api_tokens_on_agentic_reviewer_id"
     t.index ["token_digest"], name: "index_api_tokens_on_token_digest", unique: true
     t.index ["user_id"], name: "index_api_tokens_on_user_id"
   end
@@ -1581,8 +1630,15 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_11_100400) do
   add_foreign_key "activities", "users"
   add_foreign_key "admin_email_changes", "users", column: "performed_by_id"
   add_foreign_key "admin_email_changes", "users", column: "target_user_id"
+  add_foreign_key "agentic_review_findings", "agentic_reviews", on_delete: :cascade
+  add_foreign_key "agentic_reviewers", "users"
+  add_foreign_key "agentic_reviewers", "users", column: "disabled_by_id"
+  add_foreign_key "agentic_reviews", "agentic_reviewers"
+  add_foreign_key "agentic_reviews", "messages"
+  add_foreign_key "agentic_reviews", "users", column: "hidden_by_id"
   add_foreign_key "aliases", "people"
   add_foreign_key "aliases", "users"
+  add_foreign_key "api_tokens", "agentic_reviewers"
   add_foreign_key "api_tokens", "users"
   add_foreign_key "attachments", "messages"
   add_foreign_key "bug_states", "topics"

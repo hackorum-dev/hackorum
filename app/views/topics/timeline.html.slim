@@ -2,6 +2,8 @@
 - by_week = chapters.empty?
 - patch_count = @messages.count(&:is_patch_submission)
 - people = @participants
+- agentic_reviews = @agentic.reviews
+- agentic_by_message = @agentic.by_message
 - sections = chapters.any? ? chapters.map { |c| [ c.index, c.label, c.messages, c.commits ] } : [ [ 0, nil, @messages, @commit_summary.groups.select { |g| @messages.any? && g[:committed_at] } ] ]
 = turbo_frame_tag "topic-timeline-modal", target: "_top"
   .timeline data-controller="timeline" data-timeline-chapter-value=(@selected_chapter || 0)
@@ -16,6 +18,10 @@
         span
           strong = patch_count
           = " #{'patchset'.pluralize(patch_count)}"
+        - if agentic_reviews.any?
+          span
+            strong = agentic_reviews.size
+            = " #{'agentic review'.pluralize(agentic_reviews.size)}"
         - if @commit_summary.any?
           span
             strong = @commit_summary.count
@@ -65,6 +71,7 @@
           span.timeline-filter-label Show
           .timeline-filter-chips
             - filters = [ [ "all", "All" ], [ "patch", "Patchsets" ] ]
+            - filters << [ "review", "Agentic reviews" ] if agentic_reviews.any?
             - filters += [ [ "unread", "Unread" ], [ "noted", "My notes" ] ] if user_signed_in?
             - filters.each do |key, label|
               button.timeline-chip type="button" data-timeline-target="filterButton" data-action="timeline#setFilter" data-timeline-filter-param=key class=("is-active" if key == "all") = label
@@ -101,7 +108,9 @@
             - if label
               h3.timeline-section-title = label
             - previous_id = nil
-            - timeline_days(messages, commits, by_week: by_week).each do |day_label, entries|
+            - section_ids = messages.to_set(&:id)
+            - section_reviews = agentic_reviews.select { |r| section_ids.include?(r.message_id) }
+            - timeline_days(messages, commits, by_week: by_week, reviews: section_reviews).each do |day_label, entries|
               - message_count = entries.count { |kind, _| kind == :message }
               - names = entries.filter_map { |kind, item| item.sender_display_alias.name if kind == :message }.uniq
               - busy = !by_week && message_count > 8
@@ -125,19 +134,35 @@
                         span.timeline-commit-verb Committed
                         span.timeline-commit-subject = item[:subject]
                       span.timeline-time = by_week ? item[:committed_at].strftime("%a %-d %b · %H:%M") : item[:committed_at].strftime("%H:%M")
+                  - elsif kind == :agentic_review
+                    - r = item
+                    a.timeline-commit.agentic-tl class="agentic-tl-#{r.color}" href="#agentic-reviews" data-turbo="false" data-timeline-target="review"
+                      span.timeline-num
+                      span.timeline-commit-icon
+                        i.fa-solid.fa-robot aria-hidden="true"
+                      span.timeline-commit-text
+                        span.timeline-commit-verb = "#{r.agentic_reviewer.name} reviewed v#{@agentic.version_of(r.message_id)} (##{@message_numbers[r.message_id]})"
+                        = agentic_side_pills(r)
+                        = agentic_chips(r.counts)
+                        - if r.edited_at
+                          span.agentic-since edited
+                      span.timeline-time title=r.reviewed_at.strftime("%a %-d %b %Y %H:%M") = by_week ? r.reviewed_at.strftime("%a %-d %b · %H:%M") : r.reviewed_at.strftime("%H:%M")
                   - else
                     - m = item
                     - who = m.sender_display_alias
                     - far = m.reply_to_id && m.reply_to_id != previous_id && @message_numbers[m.reply_to_id]
                     - previous_id = m.id
                     - unread = user_signed_in? && !@read_message_ids&.dig(m.id)
-                    a.timeline-row href="#message-#{m.id}" data-turbo="false" data-timeline-target="row" data-person=m.sender_person_id data-patch=(m.is_patch_submission ? "1" : nil) data-unread=(unread ? "1" : nil) data-noted=(@my_noted_message_ids.include?(m.id) ? "1" : nil) class=("is-unread" if unread)
+                    - m_reviews = agentic_by_message[m.id]
+                    a.timeline-row href="#message-#{m.id}" data-turbo="false" data-timeline-target="row" data-person=m.sender_person_id data-patch=(m.is_patch_submission ? "1" : nil) data-reviewed=(m_reviews ? "1" : nil) data-unread=(unread ? "1" : nil) data-noted=(@my_noted_message_ids.include?(m.id) ? "1" : nil) class=("is-unread" if unread)
                       span.timeline-num = "##{@message_numbers[m.id]}"
                       = image_tag who.gravatar_url(size: 40), class: "timeline-avatar", alt: "", loading: "lazy"
                       span.timeline-name = who.name
                       span.timeline-tags
                         - if m.is_patch_submission
                           span.timeline-tag.timeline-tag-patch patch
+                          - if m_reviews
+                            = agentic_mini(AgenticReviews::Colors.worst(m_reviews.map(&:color)), (m_reviews.size if m_reviews.size > 1), title: pluralize(m_reviews.size, "agentic review"))
                         - if far
                           span.timeline-tag.timeline-tag-reply = "↳ ##{far}"
                         - if @noted_message_ids.include?(m.id)

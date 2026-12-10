@@ -5,6 +5,8 @@
     = render "topics/sidebar/short_link", topic: @topic
     - if @latest_patch
       = render "topics/sidebar/patch_card", topic: @topic, ci_status: @ci_status, latest_patch: @latest_patch, message_numbers: @message_numbers, patch_stats: @latest_patchset_stats, patchset_count: @patchset_count, attachment_message_count: @attachment_message_count, lineage: @lineage
+    - if @agentic.summary
+      = render "topics/sidebar/agentic_reviews", topic: @topic, agentic: @agentic
     - if ci_thread_visible?(@ci_status)
       = render "topics/sidebar/ci", status: @ci_status, topic: @topic
     - if @commitfest_summary.any?
@@ -59,6 +61,9 @@
         = link_to new_admin_topic_merge_path(@topic), class: "button button-secondary button-small" do
           i.fas.fa-compress-arrows-alt
           |  Merge Topic
+
+- if @agentic.summary
+  = render "agentic_reviews/card", topic: @topic, agentic: @agentic
 
 - if user_signed_in? || @notes_by_message&.[](:thread).present?
   - thread_notes = @notes_by_message&.[](:thread) || []

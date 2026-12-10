@@ -20,6 +20,7 @@ class User < ApplicationRecord
   has_many :outgoing_drafts, dependent: :destroy
   has_many :user_features, dependent: :destroy
   has_many :api_tokens, dependent: :destroy
+  has_many :agentic_reviewers, dependent: :destroy
   has_one :mailbox, dependent: :destroy
 
   enum :mention_restriction, { anyone: "anyone", teammates_only: "teammates_only" }, default: :anyone

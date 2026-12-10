@@ -15,6 +15,8 @@ module Api
       class_attribute :allowed_query_params, instance_writer: false, default: {}.freeze
       class_attribute :caller_bound_actions, instance_writer: false, default: [].freeze
       class_attribute :request_bodies, instance_writer: false, default: {}.freeze
+      # agentic reviewer tokens are refused unless a controller opts in
+      class_attribute :reviewer_tokens, instance_writer: false, default: false
 
       # a body is read as it was sent
       wrap_parameters format: []
@@ -127,6 +129,8 @@ module Api
           return render_error(:invalid_token, "Invalid, expired or revoked token")
         end
         @current_token = result.token
+        return render_error(:wrong_token_scope, "An agentic reviewer token only works on /agentic_reviews") if current_token&.reviewer_token? && !reviewer_tokens
+
         current_token&.touch_last_used!
       end
 

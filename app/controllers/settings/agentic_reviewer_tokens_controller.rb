@@ -1,0 +1,56 @@
+# frozen_string_literal: true
+
+module Settings
+  class AgenticReviewerTokensController < Settings::BaseController
+    before_action :require_agentic_reviews_feature
+    before_action :load_reviewer, only: :destroy
+    before_action :load_own_reviewer, only: :create
+
+    def create
+      unless valid_expiry?
+        return redirect_to settings_agentic_reviewers_path, alert: "Unknown expiry."
+      end
+
+      @reviewer.with_lock do
+        if @reviewer.api_tokens.active.count < ApiToken::MAX_PER_USER
+          @token, @raw_token = ApiToken.issue!(user: @reviewer.user, name: params[:name].to_s.strip,
+                                               expires_at: expires_at, agentic_reviewer: @reviewer)
+        end
+      end
+      return redirect_to settings_agentic_reviewers_path, alert: "Too many tokens. Revoke one first." unless @token
+
+      @reviewers = agentic_reviewer_scope.includes(:user).order(:name)
+      response.headers["Cache-Control"] = "no-store"
+      render "settings/agentic_reviewers/index"
+    rescue ActiveRecord::RecordInvalid => e
+      redirect_to settings_agentic_reviewers_path, alert: e.record.errors.full_messages.to_sentence
+    end
+
+    def destroy
+      @reviewer.api_tokens.where(revoked_at: nil).find(params[:id]).revoke!
+      redirect_to settings_agentic_reviewers_path, notice: "Token revoked."
+    end
+
+    private
+
+    def load_own_reviewer
+      @reviewer = own_agentic_reviewer_scope.find(params[:agentic_reviewer_id])
+    end
+
+    def load_reviewer
+      @reviewer = agentic_reviewer_scope.find(params[:agentic_reviewer_id])
+    end
+
+    def valid_expiry?
+      params[:expires_in].blank? || ApiTokensController::EXPIRY_DAYS.key?(params[:expires_in].to_s)
+    end
+
+    def expires_at
+      ApiTokensController::EXPIRY_DAYS[params[:expires_in].to_s]&.days&.from_now
+    end
+
+    def active_settings_section
+      :agentic_reviewers
+    end
+  end
+end

@@ -14,7 +14,7 @@ module Settings
       end
 
       current_user.with_lock do
-        if current_user.api_tokens.active.count < ApiToken::MAX_PER_USER
+        if current_user.api_tokens.user_tokens.active.count < ApiToken::MAX_PER_USER
           @token, @raw_token = ApiToken.issue!(user: current_user, name: params[:name].to_s.strip, expires_at: expires_at)
         end
       end
@@ -29,7 +29,7 @@ module Settings
     end
 
     def destroy
-      current_user.api_tokens.where(revoked_at: nil).find(params[:id]).revoke!
+      current_user.api_tokens.user_tokens.where(revoked_at: nil).find(params[:id]).revoke!
       redirect_to settings_api_tokens_path, notice: "Token revoked."
     end
 
@@ -45,7 +45,7 @@ module Settings
     end
 
     def load_tokens
-      @tokens = current_user.api_tokens.where(revoked_at: nil).order(created_at: :desc)
+      @tokens = current_user.api_tokens.user_tokens.where(revoked_at: nil).order(created_at: :desc)
     end
 
     def active_settings_section

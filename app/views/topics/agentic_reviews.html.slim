@@ -1,0 +1,115 @@
+- patchset_count = @thread_reviews.patchsets.size
+- versions = (1..patchset_count).to_a
+- admin = current_admin?
+= turbo_frame_tag "topic-agentic-modal", target: "_top"
+  .agentic-legend
+    span.agentic-sq.agentic-sq-red
+    | red
+    span.agentic-sq.agentic-sq-orange
+    | orange
+    span.agentic-sq.agentic-sq-gray
+    | gray
+    span.agentic-sq.agentic-sq-green
+    | clean
+    span.agentic-sq.agentic-sq-fixed
+    | fixed
+    span.agentic-sq.agentic-sq-withdrawn
+    | withdrawn
+    span.agentic-sq.agentic-sq-gap
+    | still open, patchset not reviewed
+    span.agentic-sq.agentic-sq-empty
+    | nothing - click a square to open that review / finding
+  - if @history.empty?
+    p.agentic-none No agentic reviews yet.
+  - @history.each do |h|
+    - reviewer = h.reviewer
+    - by_version = h.reviews_by_version
+    - open_rows, closed_rows = h.rows.partition { |r| r.status == :open }
+    .agentic-tl
+      .agentic-tl-title
+        i.fa-solid.fa-robot
+        = " #{reviewer.name} "
+        small
+          = "run by #{reviewer.owner_name} · #{by_version.size} of #{patchset_count} patchsets reviewed"
+          - if h.rows.empty?
+            = " · sends no finding IDs"
+        - if admin
+          = button_to "Disable reviewer", disable_agentic_reviewer_path(reviewer), method: :post, class: "agentic-admin-btn", form: { class: "agentic-admin-form" }, data: { turbo: false }
+      .agentic-sscroll
+        .agentic-srow.agentic-srow-head
+          .agentic-slabel
+          .agentic-strip
+            - versions.each do |v|
+              span.agentic-sq.agentic-sq-head class=("agentic-sq-latest" if v == patchset_count) title="v#{v}" = v
+          .agentic-sstatus
+        .agentic-srow.agentic-srow-verdict
+          .agentic-slabel
+            b Verdict
+          .agentic-strip
+            - versions.each do |v|
+              - r = by_version[v]
+              - if r
+                - label = r.verdict.presence || "reviewed"
+                = link_to "", r.url, class: "agentic-sq agentic-sq-#{r.color}", title: "v#{v}: #{label}", target: "_blank", rel: "noopener nofollow"
+              - else
+                span.agentic-sq.agentic-sq-empty title="v#{v}: not reviewed"
+          .agentic-sstatus
+            - if admin
+              .agentic-admin-hide
+                - by_version.each do |v, r|
+                  = button_to "hide v#{v}", hide_agentic_review_path(r), method: :post, class: "agentic-admin-btn", form: { class: "agentic-admin-form" }, data: { turbo: false }
+        - [ [ "Open", open_rows, :open ], [ "Fixed / withdrawn", closed_rows, :closed ] ].each do |title, rows, kind|
+          - next if rows.empty?
+          - rows_html = capture do
+            - rows.each do |row|
+              .agentic-srow
+                .agentic-slabel
+                  span.agentic-fid = row.fid
+                  = agentic_pill(row.category, row.color)
+                  span.agentic-stext title=row.text = row.text
+                .agentic-strip
+                  - versions.each do |v|
+                    - cell = row.cells[v]
+                    - if cell.is_a?(Array)
+                      - finding = by_version[v]&.findings&.find { |f| f.fid == row.fid }
+                      - klass = "agentic-sq agentic-sq-#{cell[1]}"
+                      - if finding&.url.present?
+                        = link_to "", finding.url, class: klass, title: "v#{v}: #{row.category}", target: "_blank", rel: "noopener nofollow"
+                      - else
+                        span class=klass title="v#{v}: #{row.category}"
+                    - elsif cell == :fixed
+                      span.agentic-sq.agentic-sq-fixed title="v#{v}: fixed"
+                    - elsif cell == :withdrawn
+                      span.agentic-sq.agentic-sq-withdrawn title="v#{v}: withdrawn"
+                    - elsif cell == :gap
+                      span.agentic-sq.agentic-sq-gap title="not reviewed"
+                    - else
+                      span.agentic-sq.agentic-sq-empty
+                .agentic-sstatus
+                  span.agentic-since
+                    - if row.status == :open
+                      = "open since v#{row.status_version}"
+                    - else
+                      = "#{row.status} v#{row.status_version}"
+          - if kind == :open
+            .agentic-open
+              .agentic-sgroup = "Open · #{rows.size}"
+              = rows_html
+          - else
+            details.agentic-closed
+              summary.agentic-sgroup = "Fixed / withdrawn · #{rows.size}"
+              = rows_html
+  - if admin && (@hidden_reviews.any? || @disabled_reviewers.any?)
+    .agentic-hidden-list
+      - if @hidden_reviews.any?
+        .agentic-sgroup = "Hidden reviews · #{@hidden_reviews.size}"
+        - @hidden_reviews.each do |r|
+          .agentic-hidden-row
+            span = "#{r.agentic_reviewer.name} · v#{@thread_reviews.version_of(r.message_id) || '?'} · #{r.verdict.presence || 'reviewed'}"
+            = button_to "unhide", unhide_agentic_review_path(r), method: :post, class: "agentic-admin-btn", form: { class: "agentic-admin-form" }, data: { turbo: false }
+      - if @disabled_reviewers.any?
+        .agentic-sgroup = "Disabled reviewers · #{@disabled_reviewers.size}"
+        - @disabled_reviewers.each do |rv|
+          .agentic-hidden-row
+            span = rv.name
+            = button_to "enable", enable_agentic_reviewer_path(rv), method: :post, class: "agentic-admin-btn", form: { class: "agentic-admin-form" }, data: { turbo: false }

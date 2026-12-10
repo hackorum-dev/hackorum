@@ -1,12 +1,12 @@
 class TopicsController < ApplicationController
   include DraftSidebarLoader
 
-  before_action :set_topic, only: [ :show, :message_batch, :commits_details, :related_details, :commitfest_details, :patchsets_details, :story, :timeline, :participants, :participant, :aware, :read_all, :unread_all, :star, :unstar, :ignore, :unignore, :latest_patchset, :summary, :messages ]
+  before_action :set_topic, only: [ :show, :message_batch, :commits_details, :related_details, :commitfest_details, :patchsets_details, :agentic_reviews, :story, :timeline, :participants, :participant, :aware, :read_all, :unread_all, :star, :unstar, :ignore, :unignore, :latest_patchset, :summary, :messages ]
   before_action :require_authentication, only: [ :aware, :read_all, :unread_all, :star, :unstar, :ignore, :unignore, :row_states ]
 
   TOPIC_LIST_PRELOADS = [ :creator, { creator_person: :default_alias }, { last_sender_person: :default_alias } ].freeze
   ROW_STATES_LIMIT = 50
-  MERGED_REDIRECT_ACTIONS = %w[message_batch commits_details related_details commitfest_details patchsets_details story timeline participants participant].freeze
+  MERGED_REDIRECT_ACTIONS = %w[message_batch commits_details related_details commitfest_details patchsets_details agentic_reviews story timeline participants participant].freeze
 
   def index
     if user_signed_in? && request.path == root_path
@@ -23,6 +23,7 @@ class TopicsController < ApplicationController
     preload_commitfest_summaries
     preload_commit_summaries
     preload_ci_statuses
+    preload_agentic_summaries
     preload_topic_mailing_lists
     @new_topics_count = 0
 
@@ -77,6 +78,7 @@ class TopicsController < ApplicationController
     preload_commitfest_summaries
     preload_commit_summaries
     preload_ci_statuses
+    preload_agentic_summaries
     preload_topic_mailing_lists
     @personalization = TopicListPersonalization.new(user: current_user, topics: @topics)
 
@@ -107,6 +109,7 @@ class TopicsController < ApplicationController
     build_thread_outline(@messages)
     @commitfest_summary = Topics::CommitfestSummary.new(@topic)
     load_commit_summary
+    @agentic = AgenticReviews::ThreadReviews.new(@topic)
     @related = Topics::RelatedThreads.new(@topic)
     @triage_run = Triage::Visibility.new(@topic, current_user).page_run
     @triage_param = params[:triage].presence if params[:triage].is_a?(String)
@@ -233,6 +236,7 @@ class TopicsController < ApplicationController
       @selected_chapter = first_unread ? @chapters.index_of(first_unread.id) : @chapters.chapters.size - 1
     end
     @selected_person = params[:person].presence&.to_i
+    @agentic = AgenticReviews::ThreadReviews.new(@topic)
     render layout: false
   end
 
@@ -275,7 +279,20 @@ class TopicsController < ApplicationController
     @lineage_by_message = Lineage::ThreadPresenter.new(@topic, ordinals: @message_numbers).lineage_by_message_id
     @ci_status = PatchCi::TopicStatus.new(topic: @topic)
     @run_tab = params[:tab] == "run"
+    @agentic = AgenticReviews::ThreadReviews.new(@topic)
 
+    render layout: false
+  end
+
+  def agentic_reviews
+    @thread_reviews = AgenticReviews::ThreadReviews.new(@topic)
+    @history = @thread_reviews.history
+    if current_admin?
+      scope = AgenticReview.joins(:message).where(messages: { topic_id: @topic.id, is_patch_submission: true })
+      @hidden_reviews = scope.where.not(hidden_at: nil).includes(:agentic_reviewer).order(:reviewed_at, :id).to_a
+      @disabled_reviewers = AgenticReviewer.where.not(disabled_at: nil)
+                                           .where(id: scope.select(:agentic_reviewer_id)).order(:name).to_a
+    end
     render layout: false
   end
 
@@ -509,6 +526,7 @@ class TopicsController < ApplicationController
     preload_commitfest_summaries
     preload_commit_summaries
     preload_ci_statuses
+    preload_agentic_summaries
     preload_topic_mailing_lists
     if user_signed_in?
       @personalization = TopicListPersonalization.new(user: current_user, topics: @topics)
@@ -1025,6 +1043,10 @@ class TopicsController < ApplicationController
     @ci_repo_state = PatchCiRepoState.current
     @ci_statuses = PatchCi::CurrentPatchsets.new(repo_state: @ci_repo_state)
                                             .load(@topics.map(&:id))
+  end
+
+  def preload_agentic_summaries
+    @agentic_summaries = AgenticReviews::TopicSummaries.load(@topics.map(&:id))
   end
 
   def load_commit_summary

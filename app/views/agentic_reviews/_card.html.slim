@@ -1,0 +1,53 @@
+- summary = agentic.summary
+- stale = summary.mode == :stale
+- border = stale ? "gray" : summary.color
+- number = @message_numbers[summary.message_id]
+section#agentic-reviews class="agentic-card agentic-#{border}"
+  .agentic-card-head
+    i.fa-solid.fa-robot class="agentic-icon-#{summary.color}"
+    span.agentic-card-title = stale ? "Agentic reviews of an older patchset (v#{summary.version})" : "Agentic reviews of the latest patchset"
+    span.agentic-card-sub
+      = "v#{summary.version}"
+      = " · "
+      = link_to "##{number}", "#message-#{summary.message_id}"
+      = " · #{summary.created_at.strftime('%-d %b %Y')} · #{pluralize(summary.lines.size, 'reviewer')}"
+    span.agentic-spacer
+    = agentic_pill("worst: #{agentic_worst_label(summary)}", summary.color)
+  - if stale
+    .agentic-card-warn = "Latest patchset v#{summary.latest_version} has no agentic review yet"
+  - agentic.card.each do |entry|
+    - review = entry.review
+    .agentic-rev
+      .agentic-rev-head
+        span.agentic-rev-name
+          i.fa-solid.fa-robot
+          = " #{review.agentic_reviewer.name} "
+          small = "run by #{review.agentic_reviewer.owner_name}"
+        - if review.verdict.present?
+          = agentic_pill(review.verdict, review.verdict_color || review.color)
+        = agentic_chips(review.counts)
+        - if entry.newly_fixed.positive?
+          span.agentic-fixed
+            i.fa-solid.fa-check
+            = " #{entry.newly_fixed} fixed in this version"
+        span.agentic-spacer
+        = link_to review.url, target: "_blank", rel: "noopener", class: "agentic-rev-link" do
+          | Full review 
+          i.fa-solid.fa-arrow-up-right-from-square
+      - if entry.findings.any?
+        ul.agentic-findings
+          - entry.findings.each do |f|
+            li
+              span.agentic-fid = f.fid
+              span.agentic-sev = agentic_pill(f.category, f.color)
+              span.agentic-ftext = f.text
+              - if f.fid
+                - if f.first_seen == summary.version
+                  span.agentic-since.agentic-new new
+                - elsif f.since
+                  span.agentic-since = "since v#{f.since}"
+              - if f.url.present?
+                = link_to "link", f.url, target: "_blank", rel: "noopener"
+  .agentic-card-foot
+    = render "shared/modal_link", label: "All agentic reviews, history ›", src: agentic_reviews_topic_path(topic), frame_id: "topic-agentic-modal", title: "All agentic reviews", size: "xl"
+    span Agentic reviews are LLM output, read the full review before acting on it.

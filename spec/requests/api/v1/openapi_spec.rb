@@ -107,6 +107,8 @@ RSpec.describe "API v1 OpenAPI document", type: :request do
       types = { string: "string", id: "integer", timestamp: "string" }
 
       with_body = operations.keys.select do |template, verb|
+        next false if [ template, verb ] == [ "/agentic_reviews", "put" ]
+
         controller, action = actions.fetch([ template, verb ])
         declared = controller.request_bodies[action]
         schema = contract.request_body_schema(template, verb)
@@ -130,6 +132,24 @@ RSpec.describe "API v1 OpenAPI document", type: :request do
       actions.values.group_by(&:first).each do |controller, pairs|
         expect(controller.request_bodies.keys - pairs.map(&:last)).to eq([]), controller.name
       end
+    end
+
+    it "documents the review body as AgenticReviews::Submit reads it" do
+      schema = contract.request_body_schema("/agentic_reviews", "put")
+      finding = schema.dig("properties", "findings", "items")
+      submit = AgenticReviews::Submit
+
+      expect(Api::V1::AgenticReviewsController.request_bodies).to eq({})
+      expect(schema["properties"].keys).to match_array(submit::TOP_KEYS)
+      expect(schema["required"]).to match_array(%w[rfc_message_id url counts])
+      expect(finding["properties"].keys).to match_array(submit::FINDING_KEYS)
+      expect(finding["additionalProperties"]).to be(false)
+      expect(finding.dig("properties", "status", "enum")).to match_array(AgenticReviewFinding::STATUSES)
+      expect(finding.dig("properties", "text", "maxLength")).to eq(submit::MAX_TEXT)
+      expect(schema.dig("properties", "verdict", "maxLength")).to eq(submit::MAX_VERDICT)
+      expect(schema.dig("properties", "verdict_color", "enum")).to match_array(AgenticReviews::Colors::ALL)
+      expect(schema.dig("properties", "findings", "maxItems")).to eq(submit::MAX_FINDINGS)
+      expect(schema.dig("properties", "url", "maxLength")).to eq(submit::MAX_URL)
     end
 
     it "bounds the parameters as the code does" do

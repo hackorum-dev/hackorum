@@ -156,5 +156,31 @@ RSpec.describe "Topic detail modals", type: :request do
       expect(response.body).to include("v1-0001-thing.patch")
       expect(doc.css(".patchset-entry").size).to eq(1)
     end
+
+    it "shows an agentic review column" do
+      topic = create(:topic)
+      v1 = create(:message, topic: topic, is_patch_submission: true, created_at: 2.days.ago)
+      create(:message, topic: topic, is_patch_submission: true, created_at: 1.day.ago)
+      reviewer = create(:agentic_reviewer, name: "autoreviewer")
+      create(:agentic_review, message: v1, agentic_reviewer: reviewer, verdict: "Needs work", verdict_color: "red", color: "red")
+      other = create(:agentic_reviewer, name: "sentinel")
+      create(:agentic_review, message: v1, agentic_reviewer: other, color: "orange",
+                              counts: [ { "category" => "likely_bug", "count" => 1, "color" => "orange" } ])
+
+      get patchsets_details_topic_path(topic)
+
+      doc = Nokogiri::HTML(response.body)
+      rows = doc.css(".patchset-entry")
+      expect(rows.size).to eq(2)
+      latest, first = rows
+      expect(latest.at_css(".agentic-ps-cell .agentic-none").text).to eq("no agentic review")
+      minis = first.css(".agentic-ps-cell .agentic-mini")
+      expect(minis.map { |m| m.text.strip }).to eq([ "Needs work", "likely_bug" ])
+      expect(minis.first["class"]).to include("agentic-red")
+      expect(minis.first["title"]).to eq("autoreviewer: Needs work")
+      expect(minis.first.at_css("i.fa-robot")).to be_present
+      expect(minis.last["class"]).to include("agentic-orange")
+      expect(first.children.map { |c| c["class"] }.compact.last(2)).to eq([ "agentic-ps-cell", "patchset-actions" ])
+    end
   end
 end

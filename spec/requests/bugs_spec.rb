@@ -31,6 +31,19 @@ RSpec.describe "Bugs dashboard", type: :request do
     expect(thread_titles).to eq([ "Not a bug" ])
   end
 
+  it "shows the agentic review icon on reviewed rows only" do
+    reviewed = bug("Reviewed crash")
+    bug("Plain crash")
+    msg = create(:message, topic: reviewed.topic, is_patch_submission: true)
+    create(:agentic_review, message: msg)
+    get "/dashboard/bugs"
+    rows = page.css(".bug-list tbody tr")
+    with = rows.find { |r| r.text.include?("Reviewed crash") }
+    without = rows.find { |r| r.text.include?("Plain crash") }
+    expect(with.at_css("td:first-child .agentic-icon")).to be_present
+    expect(without.at_css(".agentic-icon")).to be_nil
+  end
+
   it "renders the dashboard anonymously" do
     bug("Crash in hash join")
     get "/dashboard/bugs"

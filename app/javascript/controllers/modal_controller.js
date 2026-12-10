@@ -51,6 +51,6 @@ export default class extends Controller {
   }
 
   jump(event) {
-    if (event.target.closest("a[href*='#message-']")) this.close()
+    if (event.target.closest("a[href*='#message-'], a[href='#agentic-reviews']")) this.close()
   }
 }

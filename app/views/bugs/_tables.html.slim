@@ -23,7 +23,10 @@ nav.bug-tabs
           tbody
             - @states.each do |s|
               tr
-                td = link_to s.topic.title, bug_triage_path(s.topic)
+                td
+                  = link_to s.topic.title, bug_triage_path(s.topic)
+                  - if (summary = @agentic_summaries[s.topic_id])
+                    = render "agentic_reviews/icon", summary: summary, topic: s.topic
                 td = BugsHelper::BUG_VERDICT_LABELS[s.verdict]
                 td
                   - if s.impact

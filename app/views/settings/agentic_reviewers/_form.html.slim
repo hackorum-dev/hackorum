@@ -1,0 +1,24 @@
+- if @reviewer.errors.any?
+  .settings-section
+    ul
+      - @reviewer.errors.full_messages.each do |message|
+        li = message
+
+.settings-section
+  = form_with model: @reviewer, scope: :agentic_reviewer, url: url, method: method, local: true, data: { turbo: false } do |f|
+    .form-group
+      = f.label :name, "Name"
+      = f.text_field :name, required: true, maxlength: 40
+    .form-group
+      = f.label :homepage_url, "Homepage URL"
+      = f.url_field :homepage_url, maxlength: 2000, placeholder: "https://example.com/my-reviewer"
+    h2 Categories
+    p.settings-hint Finding categories this reviewer uses, with a color each. Removing a category that stored reviews use is refused. Blank rows are ignored.
+    - rows = @rows.to_a + Array.new(3) { { category: "", color: "gray" } }
+    - rows.each do |row|
+      .form-group
+        = text_field_tag "category_colors[][category]", row[:category], maxlength: 40, placeholder: "category", id: nil, "aria-label": "Category"
+        = select_tag "category_colors[][color]", options_for_select(AgenticReviews::Colors::CATEGORY, row[:color]), id: nil, "aria-label": "Color"
+    = f.submit "Save", class: "button-primary"
+    '
+    = link_to "Cancel", settings_agentic_reviewers_path
