@@ -49,13 +49,14 @@ namespace :triage do
     puts count
   end
 
-  desc "Apply impact ratings from a JSON file to the current triage runs (LABEL names the pass)"
+  desc "Apply impact ratings scored outside triage runs (all of db/data/triage_rescore, or one file); idempotent"
   task :rescore, [ :file ] => :environment do |_, args|
-    abort "usage: bin/rails triage:rescore[file] LABEL=name" if args[:file].blank? || ENV["LABEL"].blank?
-
-    entries = JSON.parse(File.read(args[:file]))
-    counts = Triage::Rescore.apply!(entries, label: ENV["LABEL"])
-    counts.sort.each { |outcome, n| puts "#{outcome}: #{n}" }
+    files = args[:file].present? ? [ args[:file] ] : Dir[Rails.root.join("db/data/triage_rescore/*.json")].sort
+    files.each do |file|
+      label = File.basename(file, ".json")
+      counts = Triage::Rescore.apply!(JSON.parse(File.read(file)), label:)
+      puts "#{label}: #{counts.sort.map { |outcome, n| "#{outcome} #{n}" }.join(', ')}"
+    end
   end
 
   desc "Delete the same-bug link of two topics and keep it deleted (ADMIN=username)"
