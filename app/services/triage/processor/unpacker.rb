@@ -78,13 +78,8 @@ module Triage
       end
 
       def read_plain(path)
-        return nil unless File.lstat(path).file?
-
-        File.open(path, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |f|
-          data = f.read(SCHEMA_BYTES + 1).to_s
-          data.bytesize > SCHEMA_BYTES ? nil : data
-        end
-      rescue SystemCallError
+        HostFile.read(path, cap: SCHEMA_BYTES)
+      rescue HostFile::Error
         nil
       end
     end

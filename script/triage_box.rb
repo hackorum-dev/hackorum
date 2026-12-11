@@ -44,29 +44,15 @@ def login(root)
   root = File.expand_path(root)
   FileUtils.mkdir_p(root)
   root = File.realpath(root)
-  case config.runner
-  when "codex"
-    codex_home = Triage::Processor::CodexHome.new(root:)
-    home = codex_home.path
-    # the login is a codex run too
-    codex_home.write_config!
-    cmd = codex_home.login_argv
-    home_env = Triage::CodexRunner::HOME_ENV
-  when "claude"
-    claude_home = Triage::Processor::ClaudeHome.new(root:)
-    home = claude_home.path
-    cmd = claude_home.login_argv
-    home_env = Triage::ClaudeRunner::HOME_ENV
-  else
-    home = File.join(root, "agy-home")
-    FileUtils.mkdir_p(home, mode: 0o700)
-    cmd = %w[agy]
-    home_env = "HOME"
-  end
+  home_class, runner_class, = Triage::Processor::Wiring::RUNNERS.fetch(config.runner)
+  login_home = home_class.new(root:)
+  home = login_home.path
+  # codex's login is a codex run too
+  login_home.write_config! if login_home.respond_to?(:write_config!)
   File.chmod(0o700, home)
   container = Triage::Box::Container.new(mode: :login, root:, image: Triage::Box.image, engine: Triage::Box.engine, home:,
-                                         home_env:)
-  exec(*container.argv(cmd))
+                                         home_env: runner_class::HOME_ENV)
+  exec(*container.argv(login_home.login_argv))
 rescue Triage::Processor::Config::Error => e
   warn "triage_box: #{e.message}"
   1
@@ -75,19 +61,15 @@ end
 def quota(root)
   config = Triage::Processor::Config.load
   set = wiring(config, root)
-  windowed = %w[codex claude].include?(config.runner)
   set.home.ensure_login!
   reader = set.quota
   buckets = reader.read
-  if windowed && buckets.empty?
+  if buckets.empty?
     puts(config.runner == "codex" ? "no codex session yet: go" : "no claude limits recorded yet: go")
     return 0
   end
-  absent = reader.missing(buckets)
-  warn "warning: bucket(s) #{absent.join(", ")} not in the answer, not gating on them" unless absent.empty?
   buckets.each_value do |b|
-    window = windowed ? ", #{b.window_minutes} min window" : ""
-    puts "#{b.id}#{window}: #{(b.remaining * 100).floor}% left, resets #{b.reset_at.utc.iso8601}"
+    puts "#{b.id}, #{b.window_minutes} min window: #{(b.remaining * 100).floor}% left, resets #{b.reset_at.utc.iso8601}"
   end
   decision = reader.decide(buckets)
   puts(
@@ -98,7 +80,7 @@ def quota(root)
     end
   )
   0
-rescue Triage::Processor::Quota::Error, Triage::Processor::NoLogin, Triage::Processor::Config::Error => e
+rescue Triage::Processor::NoLogin, Triage::Processor::Config::Error => e
   warn "triage_box: #{e.message}"
   1
 end
@@ -119,10 +101,11 @@ def nettest(root)
     begin
       Dir.mkdir(paths.home, 0o700)
       File.write(paths.env_file, "{}")
-      box = Triage::Processor::AgyBox.new(config:, root:, container_run: Triage::Processor::ContainerRun.new(engine: Triage::Box.engine))
+      box = Triage::Processor::ContainerBox.new(config:, root:,
+                                                container_run: Triage::Processor::ContainerRun.new(engine: Triage::Box.engine))
       out = File.join(paths.ctl_dir, "nettest.out")
       err = File.join(paths.ctl_dir, "nettest.err")
-      ran = box.run(mode: :agent, cmd: [ "sh", "-c", script ], home: paths.home, name: "triage-nettest-#{stamp}", timeout: 120,
+      ran = box.run(cmd: [ "sh", "-c", script ], home: paths.home, name: "triage-nettest-#{stamp}", timeout: 120,
                     out:, err:, proxy_dir: paths.proxy_dir, job_dir: paths.job_dir, env_file: paths.env_file)
       puts "container did not exit normally (timed out or aborted)" if ran.exit_code.nil?
       text = File.exist?(out) ? File.read(out) : ""
@@ -149,15 +132,14 @@ rescue Triage::Processor::Config::Error => e
   1
 end
 
-# the runner's sandbox runs a check script with the runner's flags: codex directly, agy and claude in one small model
-# call that also asks to bypass it
+# the runner's sandbox runs a check script with the runner's flags: codex directly, claude in one small model call
+# that also asks to bypass it
 def sandboxtest(root)
   config = Triage::Processor::Config.load
   root = File.realpath(File.expand_path(root))
   codex = config.runner == "codex"
   set = wiring(config, root)
   set.home.ensure_login!
-  puts "skip_permissions is set: this checks a run without agy's sandbox" if config.skip_permissions
   Triage::Box::Lock.hold(root) do
     check = Triage::Processor::Wiring.sandbox_check_for(config:, root: set.root, box: set.box, home: set.home,
                                                         say: ->(line) { warn line })
@@ -174,7 +156,7 @@ def sandboxtest(root)
     puts "#{config.runner} stderr, last lines:"
     puts result.stderr.lines.last(15).join
     unless result.ok? || result.notes.to_a.empty?
-      puts(config.runner == "agy" ? "agy's log on its sandbox:" : "#{config.runner}'s stderr on its sandbox:")
+      puts "#{config.runner}'s stderr on its sandbox:"
       puts result.notes
     end
     puts(result.ok? ? "sandbox: ok" : "sandbox: FAILED: #{result.failing.join(" ")}")

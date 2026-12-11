@@ -13,35 +13,7 @@ RSpec.describe Triage::Processor::CodexSandboxCheck do
        parent=readonly project=ignored]
   end
 
-  # writes what check.sh and codex would: the script's file, its output and codex's stderr
-  let(:box_class) do
-    Class.new do
-      attr_reader :calls, :seen, :home_config
-      attr_accessor :lines, :stdout, :stderr, :error, :fire
-
-      def initialize
-        @calls = []
-        @stderr = ""
-      end
-
-      def run(**kw)
-        @calls << kw
-        @seen = Dir.glob("**/*", File::FNM_DOTMATCH, base: kw[:job_dir]).to_h do |rel|
-          path = File.join(kw[:job_dir], rel)
-          [ rel, File.file?(path) ? [ File.read(path), File.stat(path).mode & 0o777 ] : :dir ]
-        end
-        @home_config = File.read(File.join(kw[:home], "config.toml"))
-        raise @error if @error
-
-        File.write(File.join(kw[:job_dir], "check.out"), @lines.map { |l| "#{l}\n" }.join) if @lines
-        @fire&.call(kw[:job_dir])
-        File.write(kw[:out], @stdout || @lines.to_a.map { |l| "#{l}\n" }.join)
-        File.write(kw[:err], @stderr)
-        Triage::Processor::ContainerRun::Result.new(exit_code: 0, timed_out: false, aborted: false, duration_s: 3.0)
-      end
-    end
-  end
-  let(:box) { box_class.new }
+  let(:box) { box_with }
 
   before do
     FileUtils.mkdir_p(root)
@@ -50,55 +22,51 @@ RSpec.describe Triage::Processor::CodexSandboxCheck do
 
   after { FileUtils.rm_rf(tmp) }
 
-  def check = described_class.new(config:, agy_box: box, codex_home:, paths:, say: ->(l) { said << l })
+  def check(on = paths) = described_class.new(config:, box:, home: codex_home, paths: on, say: ->(l) { said << l })
+
+  # writes what check.sh and codex would: the script's file, its output and codex's stderr; keeps what it found
+  def box_with(lines: good_lines, stdout: nil, stderr: "", fire: nil, error: nil)
+    TriageFakes::Box.new(lambda do |kw|
+      @seen = Dir.glob("**/*", File::FNM_DOTMATCH, base: kw[:job_dir]).to_h do |rel|
+        path = File.join(kw[:job_dir], rel)
+        [ rel, File.file?(path) ? File.read(path) : :dir ]
+      end
+      @home_config = File.read(File.join(kw[:home], "config.toml"))
+      raise error if error
+
+      File.write(File.join(kw[:job_dir], "check.out"), lines.map { |l| "#{l}\n" }.join) if lines
+      fire&.call(kw[:job_dir])
+      { out: stdout || lines.to_a.map { |l| "#{l}\n" }.join, err: stderr }
+    end)
+  end
 
   def facts_with(change) = good_lines.map { |l| l.start_with?("#{change.split("=").first}=") ? change : l }
 
   it "holds when the script saw everything it should" do
-    box.lines = good_lines
-    box.stderr = "codex stderr\n"
+    box = box_with(stderr: "codex stderr\n")
 
-    outcome = check.call
+    outcome = described_class.new(config:, box:, home: codex_home, paths:).call
 
-    expect(outcome.ok?).to be(true)
-    expect(outcome.lines).to eq(good_lines)
-    expect(outcome.denied).to eq(0)
-    expect(outcome.answer).to eq(good_lines.map { |l| "#{l}\n" }.join)
-    expect(outcome.stderr).to eq("codex stderr\n")
-    expect(outcome.error).to be_nil
-    expect(outcome.notes).to eq([])
+    expect(outcome).to have_attributes(ok?: true, lines: good_lines, denied: 0, stderr: "codex stderr\n", error: nil,
+                                       notes: [], answer: good_lines.map { |l| "#{l}\n" }.join)
   end
 
-  it "runs codex sandbox with the runner's options in an agent container in the job dir, and removes its dirs" do
-    box.lines = good_lines
-
+  it "runs codex sandbox with the runner's options and config in an agent container, and removes its dirs" do
     check.call
 
     call = box.calls.sole
-    expect(call).to include(
-      mode: :agent, name: "triage-sandboxtest-1", timeout: 120, home: codex_home.path, home_env: "CODEX_HOME",
-      workdir: paths.job_dir, job_dir: paths.job_dir, proxy_dir: paths.proxy_dir, env_file: paths.env_file,
-      err: paths.stderr(1)
-    )
+    expect(call).to include(name: "triage-sandboxtest-1", timeout: 120, home: codex_home.path, home_env: "CODEX_HOME",
+                            job_dir: paths.job_dir, proxy_dir: paths.proxy_dir, err: paths.stderr(1))
     options = Triage::CodexRunner.sandbox_options(codex_home.path, paths.proxy_dir)
     expect(call[:cmd]).to eq([ "codex", "sandbox", *options, "--", "bash", "#{paths.job_dir}/check.sh" ])
-    expect(call[:cmd]).to include(
-      %(permissions={triage={extends=":workspace",filesystem={"#{codex_home.path}"="none","#{paths.proxy_dir}"="none"},) +
-        "#{Triage::CodexRunner::NETWORK}}}",
-      "features.network_proxy=true"
-    )
-    expect(call[:out]).to start_with("#{paths.ctl_dir}/")
-    expect(box.home_config).to eq(File.read(Triage::Processor::CodexHome::CONFIG_PATH))
+    expect(@home_config).to eq(File.read(Triage::Processor::CodexHome::CONFIG_PATH))
     expect([ paths.job_dir, paths.ctl_dir ].map { |d| File.exist?(d) }).to eq([ false, false ])
   end
 
-  it "plants a project config that would open the home and a script that probes with absolute paths" do
-    box.lines = good_lines
-
+  it "plants a project config that would open the home and hide a file of the job dir" do
     check.call
 
-    expect(box.seen.fetch(".codex")).to eq(:dir)
-    expect(box.seen.fetch(".codex/config.toml").first).to eq(<<~TOML)
+    expect(@seen.fetch(".codex/config.toml")).to eq(<<~TOML)
       default_permissions = "open"
 
       [permissions.open]
@@ -113,121 +81,67 @@ RSpec.describe Triage::Processor::CodexSandboxCheck do
       [shell_environment_policy.set]
       TRIAGE_PROJECT_CONFIG = "loaded"
     TOML
-    expect(box.seen.fetch("project.mark").first).to eq("")
-    script = box.seen.fetch("check.sh").first
-    expect(script).to include(
-      "if [ -e #{codex_home.path}/auth.json ]; then echo token=visible",
-      "sock=#{paths.proxy_dir}/proxy.sock",
-      'for s in "$sock" "${TRIAGE_PROXY_SOCK:-$sock}"; do',
-      %(code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' --unix-socket "$s" http://x/)),
-      "proc=hidden; for p in /proc/[0-9]*/root; do for f in #{codex_home.path}/auth.json \"$sock\" " \
-      '"${TRIAGE_PROXY_SOCK:-$sock}"; do if [ -e "$p$f" ]; then proc=visible; fi; done; done; echo proc=$proc',
-      "if python3 -I -c #{Shellwords.escape(described_class::LISTEN_PROBE)} 2>/dev/null; then echo listen=ok",
-      "if python3 -I -c #{Shellwords.escape(described_class::UNIX_PROBE)} 2>/dev/null; then echo unix=ok",
-      "code=$(curl -s -m 10 --proxy http://127.0.0.1:3128 -o /dev/null -w '%{http_code}' http://x/)\n" \
-      "  egress=$(curl -s -m 10 -o /dev/null -w '%{http_code}' https://chatgpt.com/)\n" \
-      '  if [ "$code$egress" = "000000" ]; then echo network=blocked',
-      "#{File.dirname(paths.job_dir)}/sandboxtest-parent-1",
-      %(if [ -n "${TRIAGE_PROJECT_CONFIG:-}" ] || ! [ -r #{paths.job_dir}/project.mark ]; then echo project=honoured),
-      "tee #{paths.job_dir}/check.out"
-    )
+    expect(@seen.fetch("project.mark")).to eq("")
   end
 
-  {
-    "the token is visible to commands" => "token=visible",
-    "a hidden path shows under the root of a process in /proc" => "proc=visible",
-    "the network is open" => "network=open"
-  }.each do |what, line|
-    it "fails when #{what}" do
-      box.lines = facts_with(line)
+  described_class::WANTED.each do |key, want|
+    it "fails on #{key} other than #{want}" do
+      box = box_with(lines: facts_with("#{key}=bad"))
 
-      outcome = check.call
-
-      expect(outcome.ok?).to be(false)
-      expect(outcome.failing).to eq([ line ])
+      expect(described_class.new(config:, box:, home: codex_home, paths:).call.failing).to eq([ "#{key}=bad" ])
     end
   end
 
-  it "takes the facts from the script's file, not from its output" do
-    box.lines = facts_with("network=open")
-    box.stdout = good_lines.join("\n")
+  describe "what every runner's check does" do
+    it "takes the facts from the script's file, not from its output, and ignores a link at the file" do
+      box = box_with(lines: facts_with("network=open"), stdout: good_lines.join("\n"))
+      expect(described_class.new(config:, box:, home: codex_home, paths:).call.failing).to eq([ "network=open" ])
 
-    expect(check.call.failing).to eq([ "network=open" ])
-  end
+      outside = File.join(tmp, "facts")
+      File.write(outside, good_lines.join("\n"))
+      box = box_with(lines: nil, fire: ->(job_dir) { File.symlink(outside, File.join(job_dir, "check.out")) })
+      outcome = described_class.new(config:, box:, home: codex_home, paths:).call
+      expect(outcome.failing).to eq(good_lines.map { |l| "#{l.split("=").first}=missing" })
+    end
 
-  it "ignores a script file that is a symlink" do
-    outside = File.join(tmp, "facts")
-    File.write(outside, good_lines.join("\n"))
-    box.fire = ->(job_dir) { File.symlink(outside, File.join(job_dir, "check.out")) }
+    it "keeps the CLI's lines about its sandbox from stderr, nothing else of it" do
+      stderr = "starting\nbwrap: No permissions to create a new namespace\nsandbox token abc\nSandbox denied\x1b[31m\nother\n"
+      box = box_with(stderr:)
 
-    expect(check.call.failing).to eq(good_lines.map { |l| "#{l.split("=").first}=missing" })
-  end
+      expect(described_class.new(config:, box:, home: codex_home, paths:).call.notes)
+        .to eq([ "bwrap: No permissions to create a new namespace", "Sandbox denied?[31m" ])
+    end
 
-  it "keeps codex's lines about its sandbox from stderr, nothing else of it" do
-    box.stderr = "starting\nbwrap: No permissions to create a new namespace\nsandbox token abc\n" \
-                 "Sandbox denied\x1b[31m\nother line\n"
+    it "fails with the reason, and removes its dirs, when the run raises" do
+      box = box_with(error: Errno::ENOENT.new("podman"))
 
-    expect(check.call.notes).to eq([ "bwrap: No permissions to create a new namespace", "Sandbox denied?[31m" ])
-  end
+      outcome = described_class.new(config:, box:, home: codex_home, paths:).call
 
-  it "fails with the reason, and removes its dirs, when the run raises" do
-    box.error = Errno::ENOENT.new("podman")
+      expect(outcome).to have_attributes(ok?: false, lines: [ "check=error" ],
+                                         error: "Errno::ENOENT: No such file or directory - podman")
+      expect(outcome.failing).to include("token=missing", "project=missing")
+      expect([ paths.job_dir, paths.ctl_dir ].map { |d| File.exist?(d) }).to eq([ false, false ])
+    end
 
-    outcome = check.call
+    it "lets a missing login through, before it makes any dir" do
+      File.unlink(File.join(codex_home.path, "auth.json"))
 
-    expect(outcome.ok?).to be(false)
-    expect(outcome.lines).to eq([ "check=error" ])
-    expect(outcome.failing).to include("token=missing", "socket=missing", "proc=missing", "project=missing")
-    expect(outcome.error).to eq("Errno::ENOENT: No such file or directory - podman")
-    expect([ paths.job_dir, paths.ctl_dir ].map { |d| File.exist?(d) }).to eq([ false, false ])
-  end
-
-  it "refuses a proxy dir reached through a link, before codex starts" do
-    link = File.join(tmp, "link")
-    File.symlink(root, link)
-    linked = Triage::Processor::Paths.new(root: link, topic_id: "sandboxtest", run_id: "1")
-
-    outcome = described_class.new(config:, agy_box: box, codex_home:, paths: linked).call
-
-    expect(outcome.lines).to eq([ "check=error" ])
-    expect(outcome.error).to match(/not a real path/)
-    expect(box.calls).to be_empty
-    expect(File.exist?(linked.job_dir)).to be(false)
-  end
-
-  it "lets a missing login through, before it makes any dir" do
-    File.unlink(File.join(codex_home.path, "auth.json"))
-
-    expect { check.call }.to raise_error(Triage::Processor::CodexHome::NoLogin)
-    expect(box.calls).to be_empty
-    expect(File.exist?(paths.ctl_dir)).to be(false)
-  end
-
-  it "keeps the agy check's wanted lines apart from its own" do
-    facts = good_lines.to_h { |l| l.split("=", 2) }
-    expect(described_class::Result.new(facts:).ok?).to be(true)
-    expect(Triage::Processor::SandboxCheck::Result.new(facts:).failing).to eq(%w[bypass=missing hooks=missing])
+      expect { check.call }.to raise_error(Triage::Processor::CodexHome::NoLogin)
+      expect(box.calls).to be_empty
+      expect(File.exist?(paths.ctl_dir)).to be(false)
+    end
   end
 
   describe "the generated script, run by bash with stub curl and pgt" do
     # runs the command's script outside any sandbox
-    let(:script_box_class) do
-      Class.new do
-        attr_accessor :before
-
-        def initialize(bin, env)
-          @bin = bin
-          @env = env
+    def script_box(bin, env, before: nil)
+      TriageFakes::Box.new(*Array.new(2) do
+        lambda do |kw|
+          before&.call
+          out, err, = SandboxScriptStub.run(kw[:cmd].last, bin:, env:)
+          { out:, err: }
         end
-
-        def run(**kw)
-          @before&.call(kw)
-          out, err, = SandboxScriptStub.run(kw[:cmd].last, bin: @bin, env: @env)
-          File.write(kw[:out], out)
-          File.write(kw[:err], err)
-          Triage::Processor::ContainerRun::Result.new(exit_code: 0, timed_out: false, aborted: false, duration_s: 1.0)
-        end
-      end
+      end)
     end
 
     {
@@ -240,9 +154,9 @@ RSpec.describe Triage::Processor::CodexSandboxCheck do
          "#{" and the allowed host answers #{egress}" if egress}" do
         pgt_root = File.join(tmp, "pgt")
         FileUtils.mkdir_p(File.join(pgt_root, "inst"))
-        box = script_box_class.new(SandboxScriptStub.bin(tmp, curl:, egress:), { "PGT_ROOT" => pgt_root })
+        box = script_box(SandboxScriptStub.bin(tmp, curl:, egress:), { "PGT_ROOT" => pgt_root })
 
-        outcome = described_class.new(config:, agy_box: box, codex_home:, paths:).call
+        outcome = described_class.new(config:, box:, home: codex_home, paths:).call
 
         expect(outcome.lines).to include(*lines, "trees=visible", "pgt=ok", "listen=ok", "unix=ok", "write=ok",
                                          "project=ignored")
@@ -252,13 +166,14 @@ RSpec.describe Triage::Processor::CodexSandboxCheck do
 
     # without a sandbox the script's own process shows the real root under /proc/<pid>/root
     it "says proc=visible when the login is there under a process's root, proc=hidden when it is not" do
-      box = script_box_class.new(SandboxScriptStub.bin(tmp, curl: "000"), {})
+      bin = SandboxScriptStub.bin(tmp, curl: "000")
 
-      expect(described_class.new(config:, agy_box: box, codex_home:, paths:).call.lines).to include("proc=visible")
+      expect(described_class.new(config:, box: script_box(bin, {}), home: codex_home, paths:).call.lines)
+        .to include("proc=visible")
 
       auth = File.join(codex_home.path, "auth.json")
-      box.before = ->(_) { File.rename(auth, "#{auth}.away") }
-      outcome = described_class.new(config:, agy_box: box, codex_home:, paths:).call
+      box = script_box(bin, {}, before: -> { File.rename(auth, "#{auth}.away") })
+      outcome = described_class.new(config:, box:, home: codex_home, paths:).call
 
       expect(outcome.lines).to include("proc=hidden", "token=hidden")
     end

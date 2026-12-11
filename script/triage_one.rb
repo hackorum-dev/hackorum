@@ -12,7 +12,7 @@ parser = OptionParser.new do |o|
   o.on("--topic ID", "thread to run (required)") { |v| options[:topic] = v }
   o.on("--server URL", "hackorum base url (default $LINEAGE_SERVER)") { |v| options[:server] = v }
   o.on("--token TOKEN", "api token (default $LINEAGE_API_TOKEN)") { |v| options[:token] = v }
-  o.on("--runner NAME", "codex, claude or agy (default from config)") { |v| options[:runner] = v }
+  o.on("--runner NAME", "codex or claude (default from config)") { |v| options[:runner] = v }
   o.on("--effort LEVEL", "low medium high") { |v| options[:effort] = v }
   o.on("--model NAME", "model of the runner") { |v| options[:model] = v }
   o.on("--timeout SEC", Integer, "agent time for the job") { |v| options[:timeout] = v }
@@ -65,6 +65,5 @@ wiring = Triage::Processor::Wiring.build(
   end
 end
 
-say.call("skip_permissions is set: the agent's commands run without agy's sandbox") if config.skip_permissions
 code = Triage::Processor::LocalRun.new(wiring:, topic_id: options[:topic].to_i).call
 exit(signalled ? 130 : code)

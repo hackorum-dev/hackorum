@@ -2,7 +2,8 @@ require "fileutils"
 
 module Triage
   module Processor
-    class AgyBox
+    # the agent's and the verifier's containers, each run behind its own proxy
+    class ContainerBox
       attr_reader :engine, :root
 
       def initialize(config:, root:, container_run:, engine: Triage::Box.engine, image: Triage::Box.image, proxy_class: Proxy)
@@ -14,11 +15,8 @@ module Triage
         @proxy_class = proxy_class
       end
 
-      def run(mode:, cmd:, home:, name:, timeout:, out:, err:, proxy_dir:, job_dir: nil, env_file: nil, home_env: "HOME",
-              workdir: nil)
-        raise ArgumentError, "mode must be :agent or :quota" unless %i[agent quota].include?(mode)
-
-        container = build(mode:, job_dir:, home:, proxy_dir:, env_file:, name:, home_env:, workdir:)
+      def run(cmd:, home:, name:, timeout:, out:, err:, proxy_dir:, job_dir:, env_file:, home_env: "HOME")
+        container = build(mode: :agent, job_dir:, home:, proxy_dir:, env_file:, name:, home_env:)
         FileUtils.mkdir_p(proxy_dir)
         proxy = @proxy_class.new(
           socket_path: File.join(proxy_dir, "proxy.sock"), allow: @config.allow, log_path: File.join(proxy_dir, "proxy.log")
@@ -42,10 +40,10 @@ module Triage
 
       private
 
-      def build(mode:, name:, job_dir: nil, home: nil, proxy_dir: nil, env_file: nil, home_env: "HOME", workdir: nil)
+      def build(mode:, name:, job_dir:, env_file:, home: nil, proxy_dir: nil, home_env: "HOME")
         Triage::Box::Container.new(
           mode:, root: @root, image: @image, engine: @engine, job_dir:, home:, proxy_dir:, env_file:, name:, home_env:,
-          workdir:, extra_args: mode == :agent ? @config.agent_container_args : []
+          extra_args: mode == :agent ? @config.agent_container_args : []
         )
       end
     end

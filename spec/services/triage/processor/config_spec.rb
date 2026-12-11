@@ -12,65 +12,37 @@ RSpec.describe Triage::Processor::Config do
 
   def with_section(name, changes) = base.merge(name => base[name].merge(changes))
 
-  def agy(overrides = {}) = described_class.load(described_class::DEFAULT_PATH, { runner: "agy" }.merge(overrides))
+  def claude(overrides = {}) = described_class.load(described_class::DEFAULT_PATH, { runner: "claude" }.merge(overrides))
 
-  it "ships codex as the runner with permissions and the sandbox preflight on" do
+  it "ships codex as the runner with the sandbox preflight on" do
     c = described_class.load
     expect(c.runner).to eq("codex")
     expect(c.allow_hosts).to eq(%w[chatgpt.com auth.openai.com])
-    expect(c.skip_permissions).to be(false)
     expect(c.sandbox_preflight).to be(true)
     expect(c.keep_jobs).to be(false)
-    expect(c).not_to respond_to(:agent_api)
   end
 
   it "reads the active section only for the runner's settings" do
-    file = write(with_section("codex", "effort" => "low", "min_5h" => 0.5).merge("agy" => base["agy"].merge("effort" => "medium")))
+    file = write(with_section("codex", "effort" => "low", "min_5h" => 0.5).merge("claude" => base["claude"].merge("effort" => "medium")))
     codex = described_class.load(file)
     expect([ codex.effort, codex.min_5h ]).to eq([ "low", 0.5 ])
-    agy = described_class.load(file, runner: "agy")
-    expect([ agy.effort, agy.min_5h, agy.model ]).to eq([ "medium", 0.15, "claude-opus-5-5-medium" ])
-    expect(codex.turn_timeout_s).to eq(agy.turn_timeout_s)
+    other = described_class.load(file, runner: "claude")
+    expect([ other.effort, other.min_5h, other.model ]).to eq([ "medium", 0.15, "claude-opus-5-5" ])
+    expect(codex.turn_timeout_s).to eq(other.turn_timeout_s)
   end
 
-  it "answers agy's own settings whatever the runner, and skip_permissions false for codex" do
-    c = described_class.load(write(with_section("agy", "skip_permissions" => true)))
-    expect(c.runner).to eq("codex")
-    expect([ c.model_prefix, c.quota_5h, c.quota_weekly ]).to eq(%w[claude-opus-5-5 3p-5h 3p-weekly])
-    expect(c.skip_permissions).to be(false)
-    expect(c.merge(runner: "agy").skip_permissions).to be(true)
-  end
-
-  it "ignores nil overrides and applies others" do
+  it "ignores nil overrides and applies the others to the runner they choose" do
     c = described_class.load(described_class::DEFAULT_PATH, runner: nil, effort: nil, model: nil, on_limit: nil)
-    expect(c.runner).to eq("codex")
-    expect(c.effort).to eq("high")
-    c = agy(effort: "medium", turn_timeout_s: 60, on_limit: "stop")
-    expect(c.model).to eq("claude-opus-5-5-medium")
-    expect(c.turn_timeout_s).to eq(60)
-    expect(c.on_limit).to eq("stop")
-  end
-
-  it "applies effort and model to the runner the overrides choose" do
-    c = described_class.load(described_class::DEFAULT_PATH, runner: "agy", effort: "low")
-    expect(c.runner).to eq("agy")
-    expect(c.agy["effort"]).to eq("low")
-    expect(c.codex["effort"]).to eq("high")
+    expect([ c.runner, c.effort ]).to eq(%w[codex high])
+    c = claude(effort: "low", turn_timeout_s: 60, on_limit: "stop")
+    expect([ c.claude["effort"], c.codex["effort"], c.turn_timeout_s, c.on_limit ]).to eq([ "low", "high", 60, "stop" ])
     c = described_class.load(described_class::DEFAULT_PATH, effort: "medium", model: "gpt-x")
-    expect([ c.model, c.effort ]).to eq(%w[gpt-x medium])
-    expect(c.agy["effort"]).to eq("high")
-    expect(c.agy).not_to have_key("model")
+    expect([ c.model, c.effort, c.claude["model"] ]).to eq(%w[gpt-x medium claude-opus-5-5])
   end
 
   it "switches the runner from the file" do
-    c = described_class.load(write(base.merge("runner" => "agy")))
-    expect([ c.runner, c.model ]).to eq(%w[agy claude-opus-5-5-high])
-    expect(described_class.load(write(base.merge("runner" => "agy")), runner: "codex").model).to eq("gpt-6.2-sol")
-  end
-
-  it "takes an explicit model" do
-    expect(agy(model: "claude-x").model).to eq("claude-x")
-    expect(described_class.load(write(with_section("agy", "model" => "claude-y")), runner: "agy").model).to eq("claude-y")
+    expect(described_class.load(write(base.merge("runner" => "claude"))).model).to eq("claude-opus-5-5")
+    expect(described_class.load(write(base.merge("runner" => "claude")), runner: "codex").model).to eq("gpt-6.2-sol")
   end
 
   it "rejects an unknown runner" do
@@ -80,31 +52,17 @@ RSpec.describe Triage::Processor::Config do
       .to raise_error(described_class::Error, /runner/)
     expect { described_class.load(write(base.merge("runner" => "nosuch"))) }.to raise_error(described_class::Error, /runner/)
     expect { described_class.load.merge(runner: "x") }.to raise_error(described_class::Error, /runner/)
+    expect { described_class.load(described_class::DEFAULT_PATH, runner: "agy") }.to raise_error(described_class::Error, /runner/)
   end
 
   describe "the claude runner" do
-    def claude(overrides = {}) = described_class.load(described_class::DEFAULT_PATH, { runner: "claude" }.merge(overrides))
-
     it "answers from its section" do
       c = claude
       expect(c.runner).to eq("claude")
       expect(c.allow_hosts).to eq(%w[api.anthropic.com platform.claude.com])
-      expect(c.skip_permissions).to be(false)
       expect(c.pattern(:refused)).to match("API Error: Claude Code is unable to respond to this request, which appears to violate our Usage Policy")
       expect(c.pattern(:sandbox)).to match("sandbox required but unavailable: socat not installed")
       expect(c.pattern(:capacity)).not_to match("529")
-    end
-
-    it "is picked by TRIAGE_RUNNER and keeps codex the default" do
-      with_env("TRIAGE_RUNNER" => "claude") { expect(described_class.load.runner).to eq("claude") }
-      expect(described_class.load.runner).to eq("codex")
-    end
-
-    it "takes model overrides into its own section only" do
-      c = claude(model: "claude-opus-4-8")
-      expect(c.model).to eq("claude-opus-4-8")
-      expect(c.claude["model"]).to eq("claude-opus-4-8")
-      expect(c.codex["model"]).to eq("gpt-6.2-sol")
     end
 
     it "requires the section and rejects unknown settings" do
@@ -115,11 +73,9 @@ RSpec.describe Triage::Processor::Config do
   end
 
   describe "the codex cyber access program" do
-    it "is unset by default and nil for agy" do
+    it "is unset by default and nil for claude" do
       expect(described_class.load.access_program).to be_nil
-      with_env("TRIAGE_CODEX_ACCESS_PROGRAM" => "daybreak_blue") do
-        expect(described_class.load(described_class::DEFAULT_PATH, runner: "agy").access_program).to be_nil
-      end
+      with_env("TRIAGE_CODEX_ACCESS_PROGRAM" => "daybreak_blue") { expect(claude.access_program).to be_nil }
     end
 
     it "comes from the codex section or from TRIAGE_CODEX_ACCESS_PROGRAM, which wins" do
@@ -148,23 +104,17 @@ RSpec.describe Triage::Processor::Config do
 
   describe "TRIAGE_RUNNER" do
     it "picks the runner like an override, and the overrides go to its section" do
-      with_env("TRIAGE_RUNNER" => "agy") do
-        c = described_class.load
-        expect(c.runner).to eq("agy")
-        expect(c.model).to eq("claude-opus-5-5-high")
-        expect(described_class.load(described_class::DEFAULT_PATH, effort: "low").model).to eq("claude-opus-5-5-low")
-        expect(described_class.load(write(base.merge("runner" => "codex"))).runner).to eq("agy")
-      end
-      with_env("TRIAGE_RUNNER" => "codex") do
-        expect(described_class.load(write(base.merge("runner" => "agy"))).runner).to eq("codex")
+      with_env("TRIAGE_RUNNER" => "claude") do
+        expect(described_class.load(write(base.merge("runner" => "codex"))).runner).to eq("claude")
+        expect(described_class.load(described_class::DEFAULT_PATH, effort: "low").claude["effort"]).to eq("low")
       end
     end
 
     it "loses to a runner override and is ignored when empty" do
-      with_env("TRIAGE_RUNNER" => "agy") do
+      with_env("TRIAGE_RUNNER" => "claude") do
         expect(described_class.load(described_class::DEFAULT_PATH, runner: "codex").runner).to eq("codex")
         expect(described_class.load(described_class::DEFAULT_PATH, "runner" => "codex").runner).to eq("codex")
-        expect(described_class.load(described_class::DEFAULT_PATH, runner: nil).runner).to eq("agy")
+        expect(described_class.load(described_class::DEFAULT_PATH, runner: nil).runner).to eq("claude")
       end
       with_env("TRIAGE_RUNNER" => "") { expect(described_class.load.runner).to eq("codex") }
     end
@@ -172,25 +122,22 @@ RSpec.describe Triage::Processor::Config do
     it "is checked like any runner value, unless an override wins" do
       with_env("TRIAGE_RUNNER" => "nosuch") do
         expect { described_class.load }.to raise_error(described_class::Error, 'TRIAGE_RUNNER: invalid value for runner: "nosuch"')
-        expect(described_class.load(described_class::DEFAULT_PATH, runner: "agy").runner).to eq("agy")
+        expect(described_class.load(described_class::DEFAULT_PATH, runner: "claude").runner).to eq("claude")
       end
     end
 
     it "does not reach merge" do
       c = with_env("TRIAGE_RUNNER" => nil) { described_class.load }
-      with_env("TRIAGE_RUNNER" => "agy") { expect(c.merge(effort: "low").runner).to eq("codex") }
+      with_env("TRIAGE_RUNNER" => "claude") { expect(c.merge(effort: "low").runner).to eq("codex") }
     end
   end
 
   describe "concurrency" do
     def load_with(overrides) = described_class.load(described_class::DEFAULT_PATH, overrides)
 
-    it "refuses 0" do
+    it "refuses 0 and allows every runner above 1" do
       expect { load_with(concurrency: 0) }.to raise_error(described_class::Error, /concurrency/)
-    end
-
-    it "allows every runner above 1" do
-      %w[codex claude agy].each { |runner| expect(load_with(runner: runner, concurrency: 4).concurrency).to eq(4) }
+      %w[codex claude].each { |runner| expect(load_with(runner: runner, concurrency: 4).concurrency).to eq(4) }
     end
   end
 
@@ -231,22 +178,22 @@ RSpec.describe Triage::Processor::Config do
     expect { described_class.load(write(base.merge("effort" => "high"))) }.to raise_error(described_class::Error, /unknown setting effort/)
     expect { described_class.load(write(with_section("codex", "skip_permissions" => true))) }
       .to raise_error(described_class::Error, /codex: unknown setting skip_permissions/)
-    expect { described_class.load(write(with_section("codex", "quota_5h" => "x"))) }.to raise_error(described_class::Error, /quota_5h/)
+    expect { described_class.load(write(base.merge("agy" => {}))) }.to raise_error(described_class::Error, /unknown setting agy/)
   end
 
   it "rejects a missing key, section or section key" do
     expect { described_class.load(write(base.except("on_limit"))) }.to raise_error(described_class::Error, /on_limit/)
-    %w[runner codex agy].each do |key|
+    %w[runner codex claude].each do |key|
       expect { described_class.load(write(base.except(key))) }.to raise_error(described_class::Error, /missing setting #{key}/)
     end
     expect { described_class.load(write(base.merge("codex" => base["codex"].except("model")))) }
       .to raise_error(described_class::Error, /codex: missing setting model/)
-    expect { described_class.load(write(base.merge("agy" => base["agy"].except("effort")))) }
-      .to raise_error(described_class::Error, /agy: missing setting effort/)
+    expect { described_class.load(write(base.merge("claude" => base["claude"].except("effort")))) }
+      .to raise_error(described_class::Error, /claude: missing setting effort/)
   end
 
   it "rejects a section that is not a map" do
-    expect { described_class.load(write(base.merge("agy" => [ "a" ]))) }.to raise_error(described_class::Error, /agy/)
+    expect { described_class.load(write(base.merge("claude" => [ "a" ]))) }.to raise_error(described_class::Error, /claude/)
     expect { described_class.load(write(base.merge("codex" => nil)), effort: "low") }.to raise_error(described_class::Error, /codex/)
   end
 
@@ -259,14 +206,9 @@ RSpec.describe Triage::Processor::Config do
       "effort" => "max", "min_5h" => 1.5, "min_weekly" => -0.1, "allow_hosts" => [ "a b" ], "patterns" => { "auth" => [] },
       "model" => ""
     }.each do |key, value|
-      %w[codex agy].each do |name|
+      %w[codex claude].each do |name|
         expect { described_class.load(write(with_section(name, key => value))) }
           .to raise_error(described_class::Error, /#{name}: invalid value for #{key}/)
-      end
-    end
-    { "skip_permissions" => [ "yes", nil ], "model_prefix" => [ "", 1 ], "quota_5h" => [ nil ] }.each do |key, values|
-      values.each do |value|
-        expect { described_class.load(write(with_section("agy", key => value))) }.to raise_error(described_class::Error, /agy: invalid value for #{key}/)
       end
     end
     {
@@ -276,7 +218,7 @@ RSpec.describe Triage::Processor::Config do
     end
     expect { described_class.load(described_class::DEFAULT_PATH, effort: "max") }.to raise_error(described_class::Error, /invalid value for effort/)
     expect { described_class.load(write(with_section("codex", "allow_hosts" => [ "a/b" ]))) }.to raise_error(described_class::Error, /allow_hosts/)
-    expect { described_class.load(write(with_section("agy", "allow_hosts" => [ "" ]))) }.to raise_error(described_class::Error, /allow_hosts/)
+    expect { described_class.load(write(with_section("claude", "allow_hosts" => [ "" ]))) }.to raise_error(described_class::Error, /allow_hosts/)
     {
       "keep_jobs" => [ "no", nil ], "sandbox_preflight" => [ 1, nil ], "min_free_gb" => [ -1, 1.5 ],
       "parked_keep_s" => [ 0, "1" ], "agent_container_args" => [ "--x", [ "" ], [ "a\nb" ], [ 1 ], nil ],
@@ -290,35 +232,24 @@ RSpec.describe Triage::Processor::Config do
 
   describe "#merge" do
     it "returns a checked copy with the changes, a runner's settings in its section" do
-      c = agy(effort: "medium")
-      low = c.merge(model: "claude-opus-5-5-low")
-      expect(low.model).to eq("claude-opus-5-5-low")
-      expect(low.effort).to eq("medium")
-      expect(c.model).to eq("claude-opus-5-5-medium")
-      expect(c.merge(skip_permissions: true).skip_permissions).to be(true)
+      c = claude(effort: "medium")
+      low = c.merge(model: "claude-x")
+      expect([ low.model, low.effort, c.model, low.codex ]).to eq([ "claude-x", "medium", "claude-opus-5-5", c.codex ])
       expect(c.merge(keep_jobs: true).keep_jobs).to be(true)
       expect { c.merge(effort: "max") }.to raise_error(described_class::Error, /effort/)
     end
 
-    it "sets the model of the active runner" do
-      c = described_class.load
-      expect(c.merge(model: "gpt-low").model).to eq("gpt-low")
-      expect(c.merge(model: "gpt-low").agy).to eq(c.agy)
-      expect { c.merge(skip_permissions: true) }.to raise_error(described_class::Error, /codex: unknown setting skip_permissions/)
-    end
-
     it "switches the runner before it applies the other changes" do
-      c = described_class.load.merge(runner: "agy", model: "claude-z")
-      expect([ c.runner, c.model, c.codex["model"] ]).to eq(%w[agy claude-z gpt-6.2-sol])
+      c = described_class.load.merge(runner: "claude", model: "claude-z")
+      expect([ c.runner, c.model, c.codex["model"] ]).to eq(%w[claude claude-z gpt-6.2-sol])
     end
   end
 
   describe "#allow" do
     it "lists the active runner's hosts with port 443, and no hackorum host" do
       expect(described_class.load.allow).to eq(%w[chatgpt.com:443 auth.openai.com:443])
-      allow = agy.allow
-      expect(allow).to eq(%w[daily-cloudcode-pa.googleapis.com:443 cloudcode-pa.googleapis.com:443 www.googleapis.com:443
-                             oauth2.googleapis.com:443])
+      allow = claude.allow
+      expect(allow).to eq(%w[api.anthropic.com:443 platform.claude.com:443])
       expect((allow + described_class.load.allow).grep(/hackorum/)).to be_empty
     end
 
@@ -330,11 +261,9 @@ RSpec.describe Triage::Processor::Config do
 
   describe "#pattern" do
     it "matches case-insensitively" do
-      c = agy
-      expect(c.pattern(:usage_limit)).to match("You have exhausted your quota on this model.")
-      expect(c.pattern(:usage_limit)).to match("resource_exhausted")
-      expect(c.pattern(:capacity)).to match("MODEL_CAPACITY_EXHAUSTED")
-      expect(c.pattern("auth")).to match("URL to log in:")
+      c = claude
+      expect(c.pattern(:usage_limit)).to match("You've hit your LIMIT")
+      expect(c.pattern("auth")).to match("Please run /LOGIN")
       expect(c.pattern(:auth)).not_to match("all fine")
     end
 
@@ -348,7 +277,6 @@ RSpec.describe Triage::Processor::Config do
       expect(c.pattern(:capacity)).to match("503 Service Unavailable")
       expect(c.pattern(:capacity)).to match("Server is busy, try again later")
       expect(c.pattern(:sandbox)).to match("bwrap: setting up uid map: Permission denied")
-      expect(c.pattern(:auth)).not_to match("URL to log in")
     end
 
     it "does not take the digits of an id for a status code with codex" do
@@ -373,12 +301,6 @@ RSpec.describe Triage::Processor::Config do
       patterns = base["codex"]["patterns"].except("refused")
       c = described_class.load(write(with_section("codex", "patterns" => patterns)))
       [ "", "flagged for possible cybersecurity risk", "anything" ].each { |text| expect(c.pattern(:refused)).not_to match(text) }
-    end
-
-    it "takes refusal patterns in any runner's section" do
-      patterns = base["agy"]["patterns"].merge("refused" => [ "declined" ])
-      expect(described_class.load(write(with_section("agy", "patterns" => patterns))).merge(runner: "agy").pattern(:refused))
-        .to match("Declined to answer")
     end
 
     it "rejects an unknown or empty pattern list" do

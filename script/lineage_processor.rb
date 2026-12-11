@@ -3,7 +3,7 @@
 
 # Lineage processor: claims topics from a hackorum server, completes the bundle
 # from the local postgres checkout, runs codex, uploads the result. No database.
-# --work triage runs the triage agent (codex, claude or agy) in containers under --root instead, --concurrency jobs at a time.
+# --work triage runs the triage agent (codex or claude) in containers under --root instead, --concurrency jobs at a time.
 
 require "optparse"
 require "socket"
@@ -28,7 +28,7 @@ OptionParser.new do |o|
   o.on("--concurrency N", Integer, "parallel codex processes (default 2; triage: concurrency in processor.yml)") { |v| options[:concurrency] = v }
   o.on("--phase NAME", "only claim from this phase, repeatable (lineage: #{LINEAGE_PHASES.join(' ')}; classify: new recheck backfill; triage: requeue first)") { |v| options[:phases] << v }
   o.on("--limit N", Integer, "stop after N jobs") { |v| options[:limit] = v }
-  o.on("--runner NAME", "triage: codex, claude or agy (default from config)") { |v| options[:runner] = v }
+  o.on("--runner NAME", "triage: codex or claude (default from config)") { |v| options[:runner] = v }
   o.on("--model NAME", "codex model (classify default: Classify::MODEL; triage: the runner's model)") { |v| options[:model] = v }
   o.on("--effort LEVEL", "codex reasoning effort (classify default: Classify::EFFORT; triage: low medium high)") { |v| options[:effort] = v }
   o.on("--timeout SEC", Integer, "per-topic codex timeout (default 1200, classify 600; triage: agent time per job)") { |v| options[:timeout] = v }
@@ -118,7 +118,6 @@ if options[:work] == "triage"
   rescue Triage::Processor::Config::Error => e
     abort e.message
   end
-  abort "agy runs one job at a time, concurrency must be 1" if config.runner == "agy" && config.concurrency > 1
   missing = Triage::Processor::Wiring.not_built(root)
   abort missing if missing
 
@@ -151,7 +150,6 @@ if options[:work] == "triage"
         end
       end
 
-      say.call("skip_permissions is set: the agent's commands run without agy's sandbox") if config.skip_permissions
       done = fleet.run
       say.call("#{done} jobs uploaded")
       exit 130 if signalled

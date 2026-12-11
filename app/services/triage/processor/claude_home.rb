@@ -3,13 +3,13 @@ require "json"
 
 module Triage
   module Processor
-    class ClaudeHome
+    class ClaudeHome < LoginHome
       NoLogin = Class.new(Processor::NoLogin)
-      Invalid = Class.new(StandardError)
 
+      RUNNER = "claude".freeze
+      DIR = "claude-home".freeze
       CREDENTIALS = ".credentials.json".freeze
-      MAX_CREDENTIALS_SIZE = 65_536
-      SECRET = /\A[!-~]{20,4096}\z/
+      LOGIN_FILE = CREDENTIALS
       SECRET_KEYS = %w[accessToken refreshToken].freeze
       CLI_ENV = %w[
         DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
@@ -18,25 +18,6 @@ module Triage
       LIMITS_FILE = "claude-limits.json".freeze
       MAX_LIMITS_SIZE = 65_536
       SESSION_ID = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
-
-      attr_reader :root
-
-      def initialize(root:)
-        @root = root.to_s
-      end
-
-      def path
-        @path ||= begin
-          dir = File.join(root, "claude-home")
-          FileUtils.mkdir_p(root)
-          begin
-            Dir.mkdir(dir, 0o700) unless File.symlink?(dir) || File.exist?(dir)
-          rescue Errno::EEXIST
-            nil
-          end
-          File.realpath(dir)
-        end
-      end
 
       def limits_file = File.join(root, "ctl", LIMITS_FILE)
 
@@ -52,44 +33,13 @@ module Triage
       end
 
       def limits
-        stat = File.lstat(limits_file)
-        return {} unless stat.file? && stat.size <= MAX_LIMITS_SIZE
-
-        bytes = File.open(limits_file, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |f|
-          f.stat.file? ? f.read(MAX_LIMITS_SIZE + 1).to_s : ""
-        end
-        return {} if bytes.bytesize > MAX_LIMITS_SIZE
-
-        data = JSON.parse(bytes.force_encoding(Encoding::UTF_8))
+        data = HostFile.read(limits_file, cap: MAX_LIMITS_SIZE, json: true)
         data.is_a?(Hash) ? data.select { |type, entry| type.is_a?(String) && entry.is_a?(Hash) } : {}
-      rescue SystemCallError, JSON::ParserError, EncodingError
+      rescue HostFile::Error
         {}
       end
 
-      def ensure_login!
-        read_credentials
-        true
-      rescue Invalid => e
-        raise NoLogin, "claude login #{e.message}, run: task triage-login"
-      end
-
-      def secrets(_job_path = nil)
-        values(read_credentials)
-      rescue Invalid
-        []
-      end
-
       def login_argv = [ "env", *CLI_ENV, "claude", "auth", "login" ]
-
-      def build_job_home(_job_path)
-        ensure_login!
-        true
-      end
-
-      def renew_job_token(_job_path)
-        ensure_login!
-        true
-      end
 
       # removes the conversation's transcript, its directory and its session-env; links are never followed
       # -> the removed paths
@@ -161,53 +111,14 @@ module Triage
         nil
       end
 
-      def real_dir?(dir)
-        File.lstat(dir).directory?
-      rescue Errno::ENOENT
-        false
-      end
-
-      def values(data)
+      def secret_values(data)
         oauth = data["claudeAiOauth"]
-        oauth = {} unless oauth.is_a?(Hash)
-        SECRET_KEYS.map { |key| oauth[key] }.select { |v| v.is_a?(String) && v.ascii_only? && v.match?(SECRET) }.uniq
+        oauth.is_a?(Hash) ? SECRET_KEYS.map { |key| oauth[key] } : []
       end
 
-      def read_credentials
-        file = File.join(path, CREDENTIALS)
-        stat = File.lstat(file)
-        raise Invalid, "#{CREDENTIALS} is not a regular file" unless stat.file?
-        raise Invalid, "#{CREDENTIALS} is too large" if stat.size > MAX_CREDENTIALS_SIZE
-
-        bytes = File.open(file, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |f|
-          raise Invalid, "#{CREDENTIALS} is not a regular file" unless f.stat.file?
-
-          f.read(MAX_CREDENTIALS_SIZE + 1).to_s
-        end
-        raise Invalid, "#{CREDENTIALS} is too large" if bytes.bytesize > MAX_CREDENTIALS_SIZE
-
-        parse(bytes)
-      rescue Errno::ENOENT
-        raise Invalid, "#{CREDENTIALS} is missing"
-      rescue SystemCallError
-        raise Invalid, "#{CREDENTIALS} is unreadable"
-      end
-
-      def parse(bytes)
-        data = begin
-          raise EncodingError unless bytes.dup.force_encoding(Encoding::UTF_8).valid_encoding?
-
-          JSON.parse(bytes)
-        rescue StandardError
-          raise Invalid, "#{CREDENTIALS} is not valid JSON"
-        end
-        raise Invalid, "#{CREDENTIALS} is not valid JSON" unless data.is_a?(Hash)
-
+      def credentials?(data)
         oauth = data["claudeAiOauth"]
-        access = oauth.is_a?(Hash) ? oauth["accessToken"] : nil
-        raise Invalid, "#{CREDENTIALS} has no credentials" unless access.is_a?(String) && !access.empty?
-
-        data
+        filled?(oauth.is_a?(Hash) ? oauth["accessToken"] : nil)
       end
     end
   end

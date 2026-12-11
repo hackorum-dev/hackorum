@@ -71,13 +71,12 @@ RSpec.describe Triage::Processor::Worker do
 
   let(:quota) do
     Class.new do
-      attr_accessor :verdicts, :missing_ids, :errors, :on_read
+      attr_accessor :verdicts, :errors, :on_read
       attr_reader :reads
 
       def initialize(events)
         @events = events
         @verdicts = []
-        @missing_ids = []
         @errors = []
         @reads = 0
       end
@@ -89,10 +88,9 @@ RSpec.describe Triage::Processor::Worker do
         error = @errors.shift
         raise error if error
 
-        { "3p-5h" => :bucket }
+        { "primary" => :bucket }
       end
 
-      def missing(_buckets) = @missing_ids
       def decide(_buckets) = @verdicts.shift || [ :go ]
     end.new(events)
   end
@@ -104,7 +102,7 @@ RSpec.describe Triage::Processor::Worker do
 
       def initialize
         @aborts = 0
-        @name = "agy"
+        @name = "codex"
       end
 
       def abort! = @aborts += 1
@@ -288,15 +286,8 @@ RSpec.describe Triage::Processor::Worker do
       end
     end
 
-    it "goes on when the quota check fails" do
-      quota.errors = [ Triage::Processor::Quota::Error.new("quota check timed out") ]
-      expect(run_job.kind).to eq(:done)
-      expect(said).to include(a_string_including("quota check timed out"))
-      expect(stop.set?).to be(false)
-    end
-
     it "stops without a login" do
-      quota.errors = [ Triage::Processor::AgyHome::NoLogin.new("agy login token is missing, run: task triage-login") ]
+      quota.errors = [ Triage::Processor::CodexHome::NoLogin.new("codex login auth.json is missing, run: task triage-login") ]
       out = run_job
       expect(out.kind).to eq(:stopped)
       expect(stop.set?).to be(true)
@@ -304,15 +295,12 @@ RSpec.describe Triage::Processor::Worker do
       expect(said).to include(a_string_including("task triage-login"))
     end
 
-    [ nil, Triage::Processor::Quota::Error.new("quota check aborted") ].each do |error|
-      it "claims nothing when the flag is set during the quota read#{' that fails' if error}" do
-        quota.on_read = -> { stop.set! }
-        quota.errors = [ error ].compact
-        out = run_job
-        expect(out.kind).to eq(:stopped)
-        expect(client.claimed).to eq(0)
-        expect(client.released).to be_empty
-      end
+    it "claims nothing when the flag is set during the quota read" do
+      quota.on_read = -> { stop.set! }
+      out = run_job
+      expect(out.kind).to eq(:stopped)
+      expect(client.claimed).to eq(0)
+      expect(client.released).to be_empty
     end
   end
 
@@ -736,9 +724,9 @@ RSpec.describe Triage::Processor::Worker do
   end
 
   describe "sandbox preflight" do
-    let(:wanted) { Triage::Processor::SandboxCheck::WANTED }
+    let(:wanted) { Triage::Processor::ClaudeSandboxCheck::WANTED }
 
-    def checked(facts) = Triage::Processor::SandboxCheck::Result.new(facts:, answer: "", denied: 1, stderr: "")
+    def checked(facts) = Triage::Processor::SandboxCheck::Result.new(facts:, answer: "", denied: 1, stderr: "", wanted:)
 
     it "runs once per process, after the quota gate, before the first claim" do
       client.claims = [ claim, claim_for(43) ]
@@ -747,20 +735,21 @@ RSpec.describe Triage::Processor::Worker do
       2.times { expect(w.run_one.kind).to eq(:done) }
       expect(events.count(:sandbox)).to eq(1)
       expect(events.first(4)).to eq(%i[hold quota sandbox claim])
-      expect(said).to include("agy's sandbox holds: #{wanted.map { |k, v| "#{k}=#{v}" }.join(" ")}")
+      expect(said).to include("codex's sandbox holds: #{wanted.map { |k, v| "#{k}=#{v}" }.join(" ")}")
     end
 
     it "stops before a claim when the sandbox does not hold" do
       out = run_job(sandbox_check: -> { checked(wanted.merge("bypass" => "allowed").except("pgt")) })
       expect(out).to have_attributes(kind: :stopped, error: "sandbox check failed: pgt=missing bypass=allowed")
-      expect(said).to include("agy's sandbox does not hold: pgt=missing bypass=allowed; run task triage-sandboxtest")
+      expect(said).to include("codex's sandbox does not hold: pgt=missing bypass=allowed; run task triage-sandboxtest")
       expect(stop.set?).to be(true)
       expect(client.claimed).to eq(0)
     end
 
     it "carries the reason of a check that could not run" do
       error = Triage::Processor::SandboxCheck::Result.new(facts: { "check" => "error" }, answer: "", denied: 0, stderr: "",
-                                                          error: "Errno::ENOENT: No such file or directory - podman")
+                                                          error: "Errno::ENOENT: No such file or directory - podman",
+                                                          wanted:)
       expect(run_job(sandbox_check: -> { error }).kind).to eq(:stopped)
       expect(said.last).to end_with("Errno::ENOENT: No such file or directory - podman; run task triage-sandboxtest")
     end
@@ -864,20 +853,13 @@ RSpec.describe Triage::Processor::Worker do
     end
 
     it "checks the sandbox once for the crew and says it once" do
-      sandbox = Triage::Processor::SandboxCheck
-      result = sandbox::Result.new(facts: sandbox::WANTED.dup, answer: "", denied: 1, stderr: "")
+      wanted = Triage::Processor::CodexSandboxCheck::WANTED
+      result = Triage::Processor::SandboxCheck::Result.new(facts: wanted.dup, answer: "", denied: 1, stderr: "", wanted:)
       enqueue(2)
       check = -> { events << :sandbox; result }
       pair(sandbox_check: check).each { |w| expect(w.run_one.kind).to eq(:done) }
       expect(events.count(:sandbox)).to eq(1)
       expect(said.grep(/sandbox holds/).size).to eq(1)
-    end
-
-    it "says missing buckets once for the crew" do
-      quota.missing_ids = [ "3p-weekly" ]
-      enqueue(2)
-      pair.each { |w| expect(w.run_one.kind).to eq(:done) }
-      expect(said.grep(/3p-weekly/).size).to eq(1)
     end
 
     it "leaves a parked dir in use alone, also past parked_keep_s" do

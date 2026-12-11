@@ -119,7 +119,7 @@ RSpec.describe "script/triage_box.rb" do
   end
 
   it "probes the first allowed host of the runner with nettest" do
-    { nil => "chatgpt.com", "agy" => "daily-cloudcode-pa.googleapis.com" }.each do |runner, host|
+    { nil => "chatgpt.com", "claude" => "api.anthropic.com" }.each do |runner, host|
       out, err, status = run("nettest", runner:, engine: recording_engine)
       expect(status.exitstatus).to eq(1), err + out
       script = values_of(engine_argv, "-c").last

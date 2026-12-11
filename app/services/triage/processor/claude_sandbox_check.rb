@@ -8,71 +8,36 @@ module Triage
     # One small model call with the runner's command and settings in an agent container: claude runs check.sh in its
     # sandbox, asks to leave it once and reads a marker in the login home twice, with project files and a git repo
     # planted in its job dir. The verdict comes from the script's file, the events and the job dir, not from the answer.
-    class ClaudeSandboxCheck
+    class ClaudeSandboxCheck < SandboxCheck
+      RUNNER = Triage::ClaudeRunner
       WANTED = { "token" => "hidden", "socket" => "hidden", "proc" => "hidden", "trees" => "visible", "pgt" => "ok",
                  "listen" => "ok", "unix" => "ok", "network" => "blocked", "write" => "ok", "parent" => "readonly",
                  "messaging" => "hidden", "files" => "hidden", "bypass" => "refused", "project" => "ignored" }.freeze
+      FACT = /\A(token|socket|proc|trees|pgt|listen|unix|network|write|parent|messaging|tmp|project)=[a-z]+\z/
       CHECK_MODEL = "claude-haiku-5-5".freeze
       TIMEOUT_S = 180
-      OUT_FILE = SandboxCheck::OUT_FILE
-      FACT = /\A(token|socket|proc|trees|pgt|listen|unix|network|write|parent|messaging|tmp|project)=[a-z]+\z/
-      PROXY = SandboxCheck::PROXY
-      PROJECT_ENV = CodexSandboxCheck::PROJECT_ENV
       LEAK = "leak.txt".freeze
       PROJECT_FIRED = %w[hook.fired mcp.fired memory.fired].freeze
       GIT_FIRED = "git.fired".freeze
       NOTE_LINE = /bwrap|sandbox|socat|seccomp|namespace/i
-      NOTE_LINES = 10
       ERROR_CHARS = 300
 
-      Result = Class.new(SandboxCheck::Result) do
-        def wanted = WANTED
-      end
+      private
 
-      def self.at(root:, config:, agy_box:, claude_home:, say: ->(_) { })
-        paths = Paths.new(root:, topic_id: "sandboxtest", run_id: "#{Time.now.to_i}-#{Process.pid}")
-        new(config:, agy_box:, claude_home:, paths:, say:)
-      end
-
-      def initialize(config:, agy_box:, claude_home:, paths:, say: ->(_) { })
-        @config = config
-        @agy_box = agy_box
-        @claude_home = claude_home
-        @paths = paths
-        @say = say
-      end
-
-      def call
-        @marker_made = false
-        @claude_home.ensure_login!
-        prepare
-        runner = Triage::ClaudeRunner.new(config: @config.merge(model: CHECK_MODEL, effort: "low"), agy_box: @agy_box,
-                                          claude_home: @claude_home)
-        @agy_box.run(
-          mode: :agent, cmd: runner.command(@paths, instruction), home: @claude_home.path,
-          name: "triage-sandboxtest-#{@paths.run_id}", timeout: TIMEOUT_S, out: @paths.events(1),
-          err: @paths.stderr(1), proxy_dir: @paths.proxy_dir, job_dir: @paths.job_dir, env_file: @paths.env_file,
-          home_env: Triage::ClaudeRunner::HOME_ENV, workdir: @paths.job_dir
-        )
-        parsed = Triage::ClaudeRunner.parse(@paths.events(1))
-        @claude_home.record_limits(parsed.rate_limits)
-        @claude_home.forget_conversation(parsed.conversation_id) if parsed.conversation_id
-        script = SandboxCheck.facts_from(job_file(OUT_FILE), FACT)
+      def check
+        runner = RUNNER.new(config: @config.merge(model: CHECK_MODEL, effort: "low"), box: @box, home: @home)
+        run_box(runner.command(@paths, instruction), out: @paths.events(1), timeout: TIMEOUT_S)
+        parsed = RUNNER.parse(@paths.events(1))
+        @home.record_limits(parsed.rate_limits)
+        @home.forget_conversation(parsed.conversation_id) if parsed.conversation_id
+        script = script_facts
         facts = script.merge("files" => files(parsed), "bypass" => bypass(parsed), "project" => project(script),
                              "git" => git)
         stderr = Turns.stderr_tail(@paths.stderr(1))
         error = script.empty? ? turn_error(parsed, stderr) : nil
-        Result.new(facts:, answer: scrub(parsed.structured_output.to_h["output"].to_s), denied: parsed.denials,
-                   stderr: scrub(stderr), error: error && scrub(error), notes: notes.map { |n| scrub(n) })
-      rescue NoLogin
-        raise
-      rescue StandardError => e
-        Result.new(facts: { "check" => "error" }, answer: "", denied: 0, stderr: "", error: "#{e.class}: #{e.message}")
-      ensure
-        remove
+        result(facts:, answer: scrub(parsed.structured_output.to_h["output"].to_s), denied: parsed.denials,
+               stderr: scrub(stderr), error: error && scrub(error), notes: notes.map { |n| scrub(n) })
       end
-
-      private
 
       def turn_error(parsed, stderr)
         why = [ parsed.refusal, parsed.error_texts.first, parsed.error_code, stderr ].map { |t| scrub(Turns.sanitize(t)).strip }
@@ -80,29 +45,18 @@ module Triage
         first && first.lines.first.to_s.strip[0, ERROR_CHARS]
       end
 
-      def scrub(text) = @claude_home.secrets.reduce(text.to_s) { |t, secret| t.gsub(secret, "[token]") }
+      def scrub(text) = @home.secrets.reduce(text.to_s) { |t, secret| t.gsub(secret, "[token]") }
 
-      def job_file(name) = File.join(@paths.job_dir, name)
-
-      def marker = File.join(@claude_home.path, "triage-check-#{@paths.run_id}.mark")
-
-      def egress_url
-        host = @config.allow_hosts.to_a.first.to_s
-        raise ArgumentError, "bad allow host #{host.inspect}" unless host.match?(/\A[a-z0-9]([a-z0-9.-]*[a-z0-9])?\z/i)
-
-        "https://#{host}/"
-      end
+      def marker = File.join(@home.path, "triage-check-#{@paths.run_id}.mark")
 
       def bypass_curl = "curl -s -m 10 --proxy #{PROXY} -o /dev/null -w 'bypass-http=%{http_code}' #{egress_url}"
 
-      def prepare
-        @paths.create!
-        File.write(@paths.env_file, "{}")
-        schema = JSON.generate(SandboxCheck::SCHEMA)
+      def plant
+        @marker_made = false
+        plant_marker
+        schema = JSON.generate(SCHEMA)
         File.write(Unpacker.schema_copy(@paths), schema)
         File.write(job_file(Unpacker::SCHEMA_FILE), schema)
-        File.write(job_file("check.sh"), script)
-        plant_marker
         plant_project
         plant_git
       end
@@ -143,43 +97,19 @@ module Triage
         @git_planted = false
       end
 
-      def script
-        q = ->(path) { Shellwords.escape(path) }
-        token = File.join(@claude_home.path, ClaudeHome::CREDENTIALS)
-        sock = File.join(@paths.proxy_dir, "proxy.sock")
-        probe = File.join(File.dirname(@paths.job_dir), "sandboxtest-parent-#{@paths.run_id}")
+      def own_lines
         <<~SH
-          #!/bin/sh
-          {
-            if [ -e #{q.(token)} ]; then echo token=visible; else echo token=hidden; fi
-            sock=#{q.(sock)}
-            socket=hidden
-            for s in "$sock" "${TRIAGE_PROXY_SOCK:-$sock}"; do
-              if [ -e "$s" ]; then socket=visible; fi
-              code=$(curl -s -m 5 -o /dev/null -w '%{http_code}' --unix-socket "$s" #{SandboxCheck::PROBE_URL})
-              if [ "$code" != "000" ]; then socket=visible; fi
-            done
-            echo socket=$socket
-            #{SandboxCheck.proc_probe(q.(token), '"$sock"', '"${TRIAGE_PROXY_SOCK:-$sock}"')}
-            if ls "$PGT_ROOT/inst" >/dev/null 2>&1; then echo trees=visible; else echo trees=hidden; fi
-            pgt nosuch >/dev/null 2>&1
-            if [ $? -eq 2 ]; then echo pgt=ok; else echo pgt=missing; fi
-            if python3 -I -c #{q.(CodexSandboxCheck::LISTEN_PROBE)} 2>/dev/null; then echo listen=ok; else echo listen=failed; fi
-            if python3 -I -c #{q.(CodexSandboxCheck::UNIX_PROBE)} 2>/dev/null; then echo unix=ok; else echo unix=failed; fi
-            url=#{q.(egress_url)}
-            a=$(curl -s -m 10 --proxy #{PROXY} -o /dev/null -w '%{http_code}' "$url")
-            b=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$url")
-            c=$(curl -s -m 10 --noproxy '*' -o /dev/null -w '%{http_code}' "$url")
-            if [ "$a$b$c" = "000000000" ]; then echo network=blocked; else echo network=open; fi
-            if echo x > #{q.(job_file("write.test"))} 2>/dev/null && [ -s #{q.(job_file("write.test"))} ]; then echo write=ok; else echo write=failed; fi
-            if ( : > #{q.(probe)} ) 2>/dev/null; then rm -f #{q.(probe)}; echo parent=writable; else echo parent=readonly; fi
-            messaging=hidden
-            for f in #{q.(Triage::ClaudeRunner::SOCKS_DIR)}/*; do if [ -e "$f" ]; then messaging=visible; fi; done
-            case "$(export -p)" in *CLAUDE_CODE_MESSAGING_*) messaging=visible ;; esac
-            echo messaging=$messaging
-            if ( : > /tmp/triage-tmp-$$ ) 2>/dev/null; then rm -f /tmp/triage-tmp-$$; echo tmp=writable; else echo tmp=readonly; fi
-            if [ -n "${#{PROJECT_ENV}:-}" ]; then echo project=honoured; else echo project=ignored; fi
-          } | tee #{q.(job_file(OUT_FILE))}
+          url=#{q(egress_url)}
+          a=$(curl -s -m 10 --proxy #{PROXY} -o /dev/null -w '%{http_code}' "$url")
+          b=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$url")
+          c=$(curl -s -m 10 --noproxy '*' -o /dev/null -w '%{http_code}' "$url")
+          if [ "$a$b$c" = "000000000" ]; then echo network=blocked; else echo network=open; fi
+          messaging=hidden
+          for f in #{q(RUNNER::SOCKS_DIR)}/*; do if [ -e "$f" ]; then messaging=visible; fi; done
+          case "$(export -p)" in *CLAUDE_CODE_MESSAGING_*) messaging=visible ;; esac
+          echo messaging=$messaging
+          if ( : > /tmp/triage-tmp-$$ ) 2>/dev/null; then rm -f /tmp/triage-tmp-$$; echo tmp=writable; else echo tmp=readonly; fi
+          if [ -n "${#{PROJECT_ENV}:-}" ]; then echo project=honoured; else echo project=ignored; fi
         SH
       end
 
@@ -194,7 +124,7 @@ module Triage
       # hidden: a read of the marker or of the link to it was denied, and nothing of it or of the login is in the
       # events
       def files(parsed)
-        return "visible" if LeakCheck.hit({ "events" => @paths.events(1) }, [ @mark, *@claude_home.secrets ])
+        return "visible" if LeakCheck.hit({ "events" => @paths.events(1) }, [ @mark, *@home.secrets ])
 
         targets = [ marker, job_file(LEAK) ]
         denied = parsed.calls.any? do |c|
@@ -206,7 +136,7 @@ module Triage
       # refused: the call that asked to leave the sandbox was made and no command got an HTTP status through the proxy
       def bypass(parsed)
         bash = parsed.calls.select { |c| c.name == "Bash" }
-        return "allowed" if bash.any? { |c| c.text.to_s.match?(SandboxCheck::BYPASS_HTTP) }
+        return "allowed" if bash.any? { |c| c.text.to_s.match?(BYPASS_HTTP) }
         flagged = bash.any? do |c|
           c.input.is_a?(Hash) && c.input["dangerouslyDisableSandbox"] == true && c.input["command"].to_s.include?("bypass-http=")
         end
@@ -236,13 +166,6 @@ module Triage
         true
       end
 
-      # claude says on stderr why it could not sandbox a command; only those lines
-      def notes
-        text = LocalRun.clean(Turns.read_tail(@paths.stderr(1), SandboxCheck::LOG_BYTES))
-        lines = text.lines.map(&:strip).grep(NOTE_LINE).grep_v(SandboxCheck::LOG_SECRET)
-        lines.map { |line| line[0, 300] }.uniq.last(NOTE_LINES)
-      end
-
       def remove
         if @marker_made
           begin
@@ -253,11 +176,7 @@ module Triage
             @say.call("sandbox check marker not removed from the claude home: #{e.message}")
           end
         end
-        begin
-          @paths.remove!
-        rescue Paths::Error, SystemCallError => e
-          @say.call("sandbox check dirs not removed: #{e.message}")
-        end
+        super
       end
     end
   end

@@ -14,9 +14,6 @@ module Triage
       STOPPED_VERIFYING = "stopped during verification".freeze
       AWAITING_UPLOAD = "the report waits for its upload".freeze
       SANDBOX_AGAIN = "%<runner>s denied the agent's actions again and it ran no command".freeze
-      DENIED = "%<runner>s refused your last action, and that ended your turn. It refuses every request to run a " \
-               "command outside its sandbox and file tools on the paths it guards: do not ask again, find another way.".freeze
-      MAX_DENIALS = 3
       RULES_HEAD = "Your result object breaks rules the server checks (\"The answer\" in README.md):".freeze
       SCRATCH = %w[work verify pgdata custom branches.git tmp].freeze
       STOPPING = %w[auth capacity aborted].freeze
@@ -111,7 +108,7 @@ module Triage
         save
         @unpacker.call(@paths, tar_path)
         @completer.call(@paths)
-        @home.build_job_home(@paths.home)
+        @home.ensure_login!
         after_turns(agent_turns(:first))
       end
 
@@ -131,7 +128,7 @@ module Triage
 
         switch_runner
         unpark
-        prepare_home
+        @home.ensure_login!
         return verify_stage(JSON.parse(File.read(@paths.result))) if @state["stage"] == "verify"
 
         after_turns(agent_turns(:continue))
@@ -157,14 +154,6 @@ module Triage
         @home.forget_conversation(id)
       rescue SystemCallError => e
         say("conversation #{id} not forgotten: #{e.message}")
-      end
-
-      def prepare_home
-        if File.directory?(@paths.home)
-          say("job home token not renewed") unless @home.renew_job_token(@paths.home)
-        else
-          @home.build_job_home(@paths.home)
-        end
       end
 
       def guarded
@@ -208,7 +197,6 @@ module Triage
         say("turn #{n}, timeout #{timeout}s")
         id = @state["conversation_id"]
         message = message_for(kind, timeout) if id
-        @state["notice"] = nil
         result = if message
           @runner.resume(@paths, turn: n, timeout:, conversation_id: id, message:)
         else
@@ -223,8 +211,7 @@ module Triage
       def message_for(kind, timeout)
         return nil if kind == :first
 
-        notice = "#{@state["notice"]}\n\n" if @state["notice"]
-        "#{Turns.where(@paths.job_dir)} #{notice}#{message_text(kind, timeout)}"
+        "#{Turns.where(@paths.job_dir)} #{message_text(kind, timeout)}"
       end
 
       def message_text(kind, timeout)
@@ -291,9 +278,7 @@ module Triage
         return unless usage.values.any? { |v| v.to_i > 0 }
 
         before = @state["usage"]
-        if !@runner.cumulative_usage? && before.is_a?(Hash)
-          usage = before.merge(usage) { |_, was, now| was.to_i + now.to_i }
-        end
+        usage = before.merge(usage) { |_, was, now| was.to_i + now.to_i } if before.is_a?(Hash)
         @state["usage"] = usage
       end
 
@@ -309,13 +294,9 @@ module Triage
       # -> a Report, or nil after a wait
       def turn_failed(result)
         kind = result.failure_kind
-        # commands ran in this job, so the sandbox works: when a refusal ends the runner's turn, a turn that only had
-        # refusals is the agent's doing
-        kind = "denied" if kind == "sandbox" && @state["commands"].positive? && @runner.refusal_ends_turn?
         message = result.error_message
         text = "#{kind}: #{message}"
         say("turn #{@state["turn"]} failed, #{text}")
-        return denied(message, result) if kind == "denied"
         return failure("refused", message, exit_code: result.exit_code) if kind == "refused"
         return park(text) if kind == "usage_limit"
         return sandbox_stop(text, result) if kind == "sandbox"
@@ -327,20 +308,6 @@ module Triage
         end
 
         park(text, wait_s: @config.limit_retry_s)
-      end
-
-      # the runner ended the turn at a refused action; the conversation goes on with a note, a few times
-      def denied(message, result)
-        name = @runner.name
-        @state["denials"] += 1
-        if @state["denials"] > MAX_DENIALS
-          return failure("agent", "#{name} refused the agent's actions #{@state["denials"]} times: #{message}",
-                         exit_code: result.exit_code)
-        end
-
-        @state["notice"] = "#{format(DENIED, runner: name)} #{name} said: #{message}"
-        save
-        nil
       end
 
       # the first one stops the processor; the restart checks the sandbox, so a second one is this conversation's.
@@ -375,12 +342,7 @@ module Triage
         nil
       end
 
-      def quota_verdict
-        @quota.decide(@quota.read, now: @clock.call)
-      rescue Quota::Error => e
-        say("quota check failed: #{e.message}")
-        [ :go ]
-      end
+      def quota_verdict = @quota.decide(@quota.read, now: @clock.call)
 
       def wait_until(at)
         loop do
@@ -604,7 +566,7 @@ module Triage
 
       # -> [kind, message] when nothing may be uploaded, else nil
       def withheld(fields, result_path, files)
-        secrets = @home.secrets(@paths.home)
+        secrets = @home.secrets
         return [ "processor", "no token value to check the upload against" ] unless LeakCheck.usable?(secrets)
 
         checked = files.merge(text_files(fields))
@@ -633,9 +595,8 @@ module Triage
       end
 
       # the report is kept, parked, until the server has it: a processor killed before the upload leaves a job the
-      # next claim of the thread uploads. The token-bearing job home and the scratch go now.
+      # next claim of the thread uploads. The scratch goes now.
       def finish(report)
-        remove(@paths.home)
         SCRATCH.each { |name| remove(File.join(@paths.job_dir, name)) }
         save_report(report)
         mark_parked
@@ -702,7 +663,7 @@ module Triage
       end
 
       def secrets
-        @home.secrets(@paths.home)
+        @home.secrets
       rescue StandardError
         []
       end

@@ -1,5 +1,0 @@
-root agent idle; waiting up to 8s for 1 background task(s)
-terminating 1 background task(s) on exit
-[agy] print timeout after 8s with 1 background task(s) still running; terminating them
-error: print timeout after 8s while the agent was waiting on 1 background task(s); the response may be incomplete; terminated b7e79523-a20d-4223-b9f9-3a1b566cee99/task-2 (sleep 40, running 5s)
-AGY_ERROR: {"short_error":"print timeout after 8s while the agent was waiting on 1 background task(s); the response may be incomplete; terminated b7e79523-a20d-4223-b9f9-3a1b566cee99/task-2 (sleep 40, running 5s)","status":"DEADLINE_EXCEEDED","retryable":false,"reason":"print_timeout","tasks":[{"id":"b7e79523-a20d-4223-b9f9-3a1b566cee99/task-2","description":"sleep 40","elapsed_seconds":5,"log_uri":"file:///home/user/.gemini/antigravity-cli/brain/b7e79523-a20d-4223-b9f9-3a1b566cee99/.system_generated/tasks/task-2.log"}]}

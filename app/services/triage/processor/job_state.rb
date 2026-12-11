@@ -9,8 +9,11 @@ module Triage
         "conversation_id" => nil, "runner" => nil,
         "turn" => 0, "agent_seconds" => 0.0, "correction_seconds" => 0.0, "verify_seconds" => 0.0, "parks" => 0,
         "retry_turns_used" => 0, "unknown_failures" => 0, "sandbox_stops" => 0, "usage" => nil, "pending_message" => nil,
-        "parked_reason" => nil, "commands" => 0, "denials" => 0, "notice" => nil
+        "parked_reason" => nil, "commands" => 0
       }.freeze
+      # a state saved before the runner was recorded comes from agy, which is gone: no runner continues its
+      # conversation
+      LEGACY_RUNNER = "agy".freeze
 
       def self.fresh(paths, claim)
         new(paths, { "topic_id" => claim.topic_id, "run_id" => claim.run_id, "server_run_id" => claim.run_id,
@@ -39,8 +42,7 @@ module Triage
 
       def resumable? = RESUMABLE.include?(@data["stage"])
 
-      # a state saved before the runner was recorded comes from agy, the only runner then
-      def runner = @data["runner"] || "agy"
+      def runner = @data["runner"] || LEGACY_RUNNER
 
       def to_h = @data.dup
 

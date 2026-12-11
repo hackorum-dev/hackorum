@@ -411,21 +411,6 @@ RSpec.describe Triage::Processor::Proxy do
     p4&.stop
   end
 
-  describe "with the shipped allow list of agy" do
-    let(:hosts) { Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "agy").allow }
-
-    it "lets the model hosts through and refuses the others agy asks for, and the hackorum site" do
-      %w[daily-cloudcode-pa.googleapis.com cloudcode-pa.googleapis.com www.googleapis.com oauth2.googleapis.com].each do |host|
-        expect(proxy.allowed?(host, 443)).to be(true), host
-      end
-      %w[hackorum.dev play.googleapis.com aicode.googleapis.com lh3.googleusercontent.com].each do |host|
-        _, status = request(connect_line("#{host}:443"))
-        expect(status).to start_with("HTTP/1.1 403"), host
-      end
-      expect(calls).to be_empty
-    end
-  end
-
   describe "with the shipped allow list of codex" do
     let(:hosts) { Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "codex").allow }
 

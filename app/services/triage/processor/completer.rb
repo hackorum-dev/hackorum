@@ -119,10 +119,9 @@ module Triage
 
       def read_capped(file, cap)
         return nil unless regular_under_job?(file)
-        data = File.open(file, File::RDONLY | File::NOFOLLOW) { |f| f.read(cap + 1) }
-        return nil if data.nil? || data.bytesize > cap
-        data.force_encoding(Encoding::UTF_8).scrub
-      rescue SystemCallError
+
+        HostFile.read(file, cap:).force_encoding(Encoding::UTF_8).scrub
+      rescue HostFile::Error
         nil
       end
 

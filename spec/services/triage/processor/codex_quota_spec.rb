@@ -5,7 +5,7 @@ RSpec.describe Triage::Processor::CodexQuota do
   let(:tmp) { Dir.mktmpdir }
   let(:config) { Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "codex") }
   let(:home) { Triage::Processor::CodexHome.new(root: tmp) }
-  let(:quota) { described_class.new(config: config, codex_home: home, root: tmp) }
+  let(:quota) { described_class.new(config:, home:) }
   let(:now) { Time.utc(2026, 12, 1, 15, 0, 0) }
   let(:sessions) { File.join(home.path, "sessions", "2026", "12", "01") }
 
@@ -36,7 +36,6 @@ RSpec.describe Triage::Processor::CodexQuota do
     FileUtils.rm_rf(File.join(home.path, "sessions"))
     expect(quota.read).to eq({})
     expect(quota.decide({}, now: now)).to eq([ :go ])
-    expect(quota.missing({})).to eq([])
   end
 
   it "reads a lone weekly primary" do
@@ -126,7 +125,7 @@ RSpec.describe Triage::Processor::CodexQuota do
 
     it "caps the wait" do
       result = decide(primary: window(95, 300, now + 10 * 3600))
-      expect(result[1]).to eq(now + Triage::Processor::Quota::MAX_WAIT_S)
+      expect(result[1]).to eq(now + Triage::Processor::WindowDecide::MAX_WAIT_S)
     end
 
     it "goes when the reset is in the past" do

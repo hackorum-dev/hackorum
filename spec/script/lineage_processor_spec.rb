@@ -12,7 +12,7 @@ RSpec.describe "script/lineage_processor.rb" do
   end
 
   it "refuses triage options without --work triage" do
-    out, err, status = run("--runner", "agy")
+    out, err, status = run("--runner", "claude")
     expect(status.exitstatus).to eq(1)
     expect(err).to include("--runner only with --work triage")
     expect(out).to be_empty
@@ -29,12 +29,6 @@ RSpec.describe "script/lineage_processor.rb" do
         end
       end
 
-      it "refuses a concurrency above 1 with agy" do
-        _, err, status = run("--work", "triage", "--root", @root, "--runner", "agy", "--concurrency", "2")
-        expect(status.success?).to be(false)
-        expect(err).to include("agy runs one job at a time")
-      end
-
       it "refuses to start while the box lock is held" do
         File.open(File.join(@root, "lock"), File::RDWR | File::CREAT) do |f|
           f.flock(File::LOCK_EX)
@@ -46,14 +40,14 @@ RSpec.describe "script/lineage_processor.rb" do
       end
 
       it "takes the runner from TRIAGE_RUNNER, --runner first, eager loaded" do
-        agy_env = env.merge("TRIAGE_RUNNER" => "agy", "CI" => "1")
-        _, err, status = run("--work", "triage", "--root", @root, env: agy_env)
-        expect(status.exitstatus).to eq(1)
-        expect(err).to include("agy login token is missing, run: task triage-login")
-
-        _, err, status = run("--work", "triage", "--root", @root, "--runner", "claude", env: agy_env)
+        claude_env = env.merge("TRIAGE_RUNNER" => "claude", "CI" => "1")
+        _, err, status = run("--work", "triage", "--root", @root, env: claude_env)
         expect(status.exitstatus).to eq(1)
         expect(err).to include("claude login .credentials.json is missing, run: task triage-login")
+
+        _, err, status = run("--work", "triage", "--root", @root, "--runner", "codex", env: claude_env)
+        expect(status.exitstatus).to eq(1)
+        expect(err).to include("codex login auth.json is missing, run: task triage-login")
       end
     end
 

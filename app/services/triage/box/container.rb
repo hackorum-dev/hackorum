@@ -10,9 +10,9 @@ module Triage
       HOME_ENV_PATTERN = /\A(([A-Z][A-Z0-9_]*_)?HOME|CLAUDE_CONFIG_DIR)\z/
 
       # extra_args go to the engine after the fixed arguments, before the image; home_env names the variable that
-      # points at the home (HOME stays the image's when it is another one); workdir replaces the mode's working directory
+      # points at the home (HOME stays the image's when it is another one)
       def initialize(mode:, root:, image:, engine:, job_dir: nil, env: {}, name: nil, home: nil, proxy_dir: nil, env_file: nil,
-                     extra_args: [], home_env: "HOME", workdir: nil)
+                     extra_args: [], home_env: "HOME")
         @mode = mode
         @root = root.to_s
         @job_dir = job_dir&.to_s
@@ -25,13 +25,11 @@ module Triage
         @env_file = env_file&.to_s
         @extra_args = extra_args
         @home_env = home_env
-        @workdir = workdir&.to_s
       end
 
       def argv(cmd)
         mounts, env, workdir = layout
         check_names
-        workdir = @workdir if @workdir
         [
           @engine, "run", "--rm", *(@name ? [ "--name", @name ] : []),
           *(@mode == :login ? [ "-it" ] : %w[--network none]),
@@ -68,12 +66,7 @@ module Triage
             @env_file => [ "#{@job_dir}/env.json", "ro" ]
           )
           env = { "PGT_ROOT" => @root, "PGT_JOB" => @job_dir, "PGT_ROLE" => "agent", "PGT_CCACHE" => "off", @home_env => @home }
-          # agy loads hooks from its start directory and runs them outside its sandbox: start it above the job dir
-          [ mounts, env.merge(proxy_env), File.dirname(@job_dir) ]
-        when :quota
-          require_args(:home, :proxy_dir)
-          mounts = { @home => [ @home, "rw" ], @proxy_dir => [ @proxy_dir, "ro" ] }
-          [ mounts, { @home_env => @home }.merge(proxy_env), @home ]
+          [ mounts, env.merge(proxy_env), @job_dir ]
         when :login
           require_args(:home)
           [ { @home => [ @home, "rw" ] }, { @home_env => @home }, @home ]
@@ -108,7 +101,6 @@ module Triage
           raise ArgumentError, "bad container name #{@name.inspect}"
         end
         raise ArgumentError, "bad home variable #{@home_env.inspect}" unless HOME_ENV_PATTERN.match?(@home_env.to_s)
-        raise ArgumentError, "workdir must be an absolute path: #{@workdir.inspect}" if @workdir && !@workdir.start_with?("/")
         given = { root: @root, job_dir: @job_dir, home: @home, proxy_dir: @proxy_dir, env_file: @env_file }.compact
         given.each do |arg, value|
           raise ArgumentError, "#{arg} must not contain ':' or newlines: #{value.inspect}" if value.match?(/[:\n]/)

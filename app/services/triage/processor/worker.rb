@@ -158,17 +158,7 @@ module Triage
         halt(e.message, error: e.message)
       end
 
-      def quota_verdict
-        buckets = @quota.read
-        missing = @quota.missing(buckets)
-        if missing.any? && @crew.first?(:missing_buckets)
-          @say.call("quota buckets #{missing.join(", ")} not reported, they are not gated")
-        end
-        @quota.decide(buckets)
-      rescue Quota::Error => e
-        @say.call("quota check failed, going on: #{e.message}")
-        [ :go ]
-      end
+      def quota_verdict = @quota.decide(@quota.read)
 
       # -> nil, or the Outcome that stops before a claim
       def low_space

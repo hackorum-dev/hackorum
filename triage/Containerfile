@@ -20,13 +20,6 @@ RUN ln -s /opt/triage/bin/pgt /usr/local/bin/pgt
 # entrypoint adds a passwd entry for an unmapped uid; fine in this sandbox image only
 RUN chmod 666 /etc/passwd
 
-ARG AGY_VERSION=unknown
-COPY agy-src/ /opt/agy/
-RUN if [ -f /opt/agy/agy ]; then \
-      ln -s /opt/agy/agy /usr/local/bin/agy && \
-      printf '%s\n' "$AGY_VERSION" > /opt/triage/agy.version; \
-    else rm -rf /opt/agy; fi
-
 ARG CODEX_VERSION=0.172.0
 RUN npm install -g --no-fund --no-audit "@openai/codex@${CODEX_VERSION}" && \
     npm cache clean --force && \

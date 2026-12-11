@@ -6,6 +6,12 @@ module Triage
       Set = Struct.new(:config, :root, :client, :container_run, :box, :home, :runner, :quota, :completer,
                        :verifier, :uploads, :job_factory, :sandbox_check, keyword_init: true)
 
+      # runner name -> [home, runner, quota, sandbox check]
+      RUNNERS = {
+        "codex" => [ CodexHome, Triage::CodexRunner, CodexQuota, CodexSandboxCheck ],
+        "claude" => [ ClaudeHome, Triage::ClaudeRunner, ClaudeQuota, ClaudeSandboxCheck ]
+      }.freeze
+
       # abort! sticks to a container run: renew! puts a fresh set behind the same runner, quota and factory
       class PerJob
         attr_reader :set, :runner, :quota, :job_factory
@@ -30,47 +36,26 @@ module Triage
         root = File.exist?(root) ? File.realpath(root) : File.expand_path(root)
         engine = Triage::Box.engine
         container_run = ContainerRun.new(engine:)
-        box = AgyBox.new(config:, root:, container_run:, engine:)
-        home, runner, quota = agent(config:, root:, box:)
+        box = ContainerBox.new(config:, root:, container_run:, engine:)
+        home_class, runner_class, quota_class, = RUNNERS.fetch(config.runner)
+        home = home_class.new(root:)
+        runner = runner_class.new(config:, box:, home:)
+        quota = quota_class.new(config:, home:)
         completer = Completer.new(root:, config:)
-        verifier = Verifier.new(config:, agy_box: box)
+        verifier = Verifier.new(config:, box:)
         uploads = Uploads.new(config:)
         client = Client.new(server:, token:) if server.present? && token.present?
         job_factory = lambda do |paths:, claim:|
           Job.new(paths:, claim:, config:, runner:, completer:, verifier:, uploads:, home:, quota:, stop:, say:)
         end
-        # nil when there is no sandbox to check or the user turned the check off
-        sandbox_check = if config.sandbox_preflight && !config.skip_permissions
-          -> { sandbox_check_for(config:, root:, box:, home:, say:).call }
-        end
+        # nil when the user turned the check off
+        sandbox_check = -> { sandbox_check_for(config:, root:, box:, home:, say:).call } if config.sandbox_preflight
         Set.new(config:, root:, client:, container_run:, box:, home:, runner:, quota:, completer:, verifier:,
                 uploads:, job_factory:, sandbox_check:)
       end
 
-      # -> [home, runner, quota] of the configured runner
-      def self.agent(config:, root:, box:)
-        case config.runner
-        when "codex"
-          home = CodexHome.new(root:)
-          [ home, Triage::CodexRunner.new(config:, agy_box: box, codex_home: home),
-            CodexQuota.new(config:, codex_home: home, root:) ]
-        when "claude"
-          home = ClaudeHome.new(root:)
-          [ home, Triage::ClaudeRunner.new(config:, agy_box: box, claude_home: home),
-            ClaudeQuota.new(config:, claude_home: home) ]
-        else
-          home = AgyHome.new(root:)
-          [ home, Triage::AgyRunner.new(config:, agy_box: box, agy_home: home),
-            Quota.new(config:, agy_box: box, agy_home: home, root:) ]
-        end
-      end
-
       def self.sandbox_check_for(config:, root:, box:, home:, say:)
-        case config.runner
-        when "codex" then CodexSandboxCheck.at(root:, config:, agy_box: box, codex_home: home, say:)
-        when "claude" then ClaudeSandboxCheck.at(root:, config:, agy_box: box, claude_home: home, say:)
-        else SandboxCheck.at(root:, config:, agy_box: box, agy_home: home, say:)
-        end
+        RUNNERS.fetch(config.runner).last.at(root:, config:, box:, home:, say:)
       end
 
       def self.per_job(**options) = PerJob.new(-> { build(**options) })

@@ -6,7 +6,7 @@ module Triage
       Error = Class.new(StandardError)
 
       DEFAULT_PATH = Rails.root.join("config/triage/processor.yml").to_s
-      RUNNERS = %w[codex agy claude].freeze
+      RUNNERS = %w[codex claude].freeze
       RUNNER_ENV = "TRIAGE_RUNNER".freeze
       ACCESS_PROGRAM_ENV = "TRIAGE_CODEX_ACCESS_PROGRAM".freeze
       ACCESS_PROGRAMS = %w[standard daybreak_blue daybreak_red].freeze
@@ -35,20 +35,15 @@ module Triage
           model: STRING, effort: EFFORT, allow_hosts: HOSTS, min_5h: FRACTION, min_weekly: FRACTION, patterns: PATTERNS,
           access_program: ->(v) { v.nil? || ACCESS_PROGRAMS.include?(v) }
         },
-        "agy" => {
-          model_prefix: STRING, model: STRING, effort: EFFORT, allow_hosts: HOSTS, skip_permissions: BOOLEAN,
-          quota_5h: STRING, quota_weekly: STRING, min_5h: FRACTION, min_weekly: FRACTION, patterns: PATTERNS
-        },
         "claude" => {
           model: STRING, effort: EFFORT, allow_hosts: HOSTS, min_5h: FRACTION, min_weekly: FRACTION, patterns: PATTERNS
         }
       }.freeze
-      # agy's model is <model_prefix>-<effort> unless one is given
-      OPTIONAL = { "agy" => %i[model], "codex" => %i[access_program] }.freeze
+      OPTIONAL = { "codex" => %i[access_program] }.freeze
       SECTION_KEYS = SECTIONS.values.flat_map(&:keys).uniq.freeze
 
       CHECKS = {
-        runner: ->(v) { RUNNERS.include?(v) }, codex: SECTION, agy: SECTION, claude: SECTION,
+        runner: ->(v) { RUNNERS.include?(v) }, codex: SECTION, claude: SECTION,
         turn_timeout_s: COUNT, retry_turns: COUNT_OR_ZERO, retry_timeout_s: COUNT,
         heartbeat_s: COUNT, limit_retry_s: COUNT,
         on_limit: ->(v) { %w[wait stop].include?(v) },
@@ -122,19 +117,13 @@ module Triage
         freeze
       end
 
-      def model = active["model"] || "#{model_prefix}-#{effort}"
+      def model = active["model"]
       def effort = active["effort"]
       def allow_hosts = active["allow_hosts"]
       def min_5h = active["min_5h"]
       def min_weekly = active["min_weekly"]
       def patterns = active["patterns"]
-      def skip_permissions = active.fetch("skip_permissions", false)
       def access_program = runner == "codex" ? codex["access_program"] : nil
-
-      # agy's own settings, whatever the runner
-      def model_prefix = agy["model_prefix"]
-      def quota_5h = agy["quota_5h"]
-      def quota_weekly = agy["quota_weekly"]
 
       def allow
         allow_hosts.map { |h| h.include?(":") ? h : "#{h}:443" }.uniq

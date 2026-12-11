@@ -39,7 +39,7 @@ RSpec.describe Triage::Processor::Verifier do
       def tag(kw) = kw[:name].delete_prefix("triage-r-1-v-")
     end.new
   end
-  let(:verifier) { described_class.new(config: config, agy_box: box) }
+  let(:verifier) { described_class.new(config:, box:) }
   let(:cap) { Triage::Ingestor::MAX_FILE_BYTES }
   let(:patch_text) { "From 1 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] Add test hackorum_t7\n" }
   let(:expected) { { "17/debug" => "fail", "18/debug" => "fail", "19/debug" => "pass" } }

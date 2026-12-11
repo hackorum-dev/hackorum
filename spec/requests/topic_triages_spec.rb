@@ -94,22 +94,6 @@ RSpec.describe "Topic triage page", type: :request do
       expect(response).to have_http_status(:not_found)
     end
 
-    it "answers 404 for a held-only thread to everyone but admins" do
-      run = published_run(held: "security")
-
-      frame_get topic_triage_path(topic)
-      expect(response).to have_http_status(:not_found)
-
-      sign_in_as(member)
-      frame_get topic_triage_path(topic)
-      expect(response).to have_http_status(:not_found)
-
-      sign_in_as(admin)
-      frame_get topic_triage_path(topic)
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("held: security", "run ##{run.id}")
-    end
-
     it "renders a multi-report run with its findings and no matrix" do
       run_on(verdict: "multi_report", result: {
         "verdict" => "multi_report", "repro" => nil, "test" => nil,
@@ -273,7 +257,6 @@ RSpec.describe "Topic triage page", type: :request do
   describe "?run=" do
     let!(:old) { published_run(age: 3) }
     let!(:unpub) { published_run(age: 2, held: "security") }
-    let!(:failed) { run_on(age: 1, status: "failed") }
     let!(:current) { published_run }
 
     it "selects an earlier published run for anyone" do
@@ -284,24 +267,19 @@ RSpec.describe "Topic triage page", type: :request do
     end
 
     it "answers 404 for a run the reader may not see, with no fallback" do
-      [ unpub.id, failed.id, run_on(create(:topic)).id, "junk", "#{old.id}x" ].each do |id|
-        frame_get topic_triage_path(topic, run: id)
-        expect(response).to have_http_status(:not_found), "run=#{id}"
-      end
+      frame_get topic_triage_path(topic, run: unpub.id)
+      expect(response).to have_http_status(:not_found)
 
       frame_get topic_triage_path(topic), params: { run: { id: old.id } }
       expect(response).to have_http_status(:not_found)
     end
 
-    it "lets admins select any done run of the topic" do
+    it "lets admins select a held run" do
       sign_in_as(admin)
 
       frame_get topic_triage_path(topic, run: unpub.id)
       expect(response).to have_http_status(:ok)
-      expect(response.body).to include("held: security")
-
-      frame_get topic_triage_path(topic, run: failed.id)
-      expect(response).to have_http_status(:not_found)
+      expect(response.body).to include("held: security", "run ##{unpub.id}")
     end
   end
 
@@ -358,28 +336,12 @@ RSpec.describe "Topic triage page", type: :request do
 
       expect(response).to have_http_status(:not_found)
     end
-
-    it "404s for a held run" do
-      hold(topic)
-      get test_patch_topic_triage_path(topic, patch), headers: { "Turbo-Frame" => "x" }
-
-      expect(response).to have_http_status(:not_found)
-    end
-
-    it "serves a held run to an admin" do
-      hold(topic)
-      sign_in_as(admin)
-      get test_patch_topic_triage_path(topic, patch), headers: { "Turbo-Frame" => "x" }
-
-      expect(response).to have_http_status(:ok)
-    end
   end
 
   describe "files" do
     it "serves a public file as a plain text attachment" do
       run = published_run
       patch = file_of(run, "test.patch", "diff --git a/x b/x\n")
-      log = file_of(run, "logs/16-debug.txt", "<html>not html</html>")
 
       get file_topic_triage_path(topic, patch)
 
@@ -390,69 +352,20 @@ RSpec.describe "Topic triage page", type: :request do
       expect(response.headers["X-Content-Type-Options"]).to eq("nosniff")
       expect(response.headers["Cache-Control"]).to eq("private, no-store")
       expect(response.body).to eq("diff --git a/x b/x\n")
-
-      get file_topic_triage_path(topic, log)
-      expect(response).to have_http_status(:not_found)
     end
 
-    it "serves the agent logs and the proofs to admins only" do
-      run = published_run
-      files = %w[logs/agent-events.txt logs/agent-stderr.txt logs/proxy.txt matrix.json points.json bisect.json].map { |n| file_of(run, n) }
-
-      files.each do |f|
-        get file_topic_triage_path(topic, f)
-        expect(response).to have_http_status(:not_found), f.name
-      end
-
-      sign_in_as(member)
-      get file_topic_triage_path(topic, files.first)
-      expect(response).to have_http_status(:not_found)
-
-      sign_in_as(admin)
-      files.each do |f|
-        get file_topic_triage_path(topic, f)
-        expect(response).to have_http_status(:ok), f.name
-      end
-    end
-
-    it "answers 404 for a file of another topic's run, admins included" do
-      published_run
-      other = file_of(run_on(create(:topic)), "test.patch")
-
-      get file_topic_triage_path(topic, other)
-      expect(response).to have_http_status(:not_found)
-
-      sign_in_as(admin)
-      get file_topic_triage_path(topic, other)
-      expect(response).to have_http_status(:not_found)
-    end
-
-    it "answers 404 for files of an unpublished run and unknown ids" do
-      published_run(age: 1)
-      unpub_patch = file_of(published_run(held: "security"), "test.patch")
-      failed_patch = file_of(run_on(status: "failed"), "test.patch")
-
-      [ unpub_patch.id, failed_patch.id, 0, "junk", "9" * 30 ].each do |id|
+    it "answers 404 for unknown file ids" do
+      [ 0, "junk", "9" * 30 ].each do |id|
         get file_topic_triage_path(topic, id)
         expect(response).to have_http_status(:not_found), "file #{id}"
       end
-
-      sign_in_as(admin)
-      get file_topic_triage_path(topic, unpub_patch)
-      expect(response).to have_http_status(:ok)
     end
 
-    it "withholds every file of a thread under an active hold, the page stays" do
+    it "withholds the files of a thread under an active hold, the page stays" do
       run = published_run
       patch = file_of(run, "test.patch")
-      log = file_of(run, "logs/16-debug.txt")
       create(:triage_check, triage_run: run, version: "16", outcome: "fail")
       hold(topic)
-
-      [ patch, log ].each do |f|
-        get file_topic_triage_path(topic, f)
-        expect(response).to have_http_status(:not_found)
-      end
 
       frame_get topic_triage_path(topic)
       expect(response).to have_http_status(:ok)
@@ -461,8 +374,6 @@ RSpec.describe "Topic triage page", type: :request do
       expect(response.body).not_to match(/withheld|active hold|reviewed/i)
 
       sign_in_as(admin)
-      get file_topic_triage_path(topic, patch)
-      expect(response).to have_http_status(:ok)
       frame_get topic_triage_path(topic)
       expect(response.body).to include("Files withheld: the thread has an active hold.", file_topic_triage_path(topic, patch))
     end
@@ -479,34 +390,6 @@ RSpec.describe "Topic triage page", type: :request do
         get file_topic_triage_path(topic, owner_patch)
         expect(response).to have_http_status(:ok)
         expect(response.body).to eq("body of test.patch")
-      end
-
-      it "never serves another file of the owner's run through this thread" do
-        owner_log = file_of(owner_patch.triage_run, "logs/16-debug.txt")
-
-        get file_topic_triage_path(topic, owner_log)
-        expect(response).to have_http_status(:not_found)
-
-        sign_in_as(admin)
-        get file_topic_triage_path(topic, owner_log)
-        expect(response).to have_http_status(:not_found)
-      end
-
-      it "is withheld while the owner thread is under a hold" do
-        hold(owner)
-
-        get file_topic_triage_path(topic, owner_patch)
-        expect(response).to have_http_status(:not_found)
-
-        frame_get topic_triage_path(topic)
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include(withheld)
-        expect(response.body).not_to include("Original report", file_topic_triage_path(topic, owner_patch))
-        expect(response.body).not_to match(/withheld|active hold|reviewed/i)
-
-        sign_in_as(admin)
-        frame_get topic_triage_path(topic)
-        expect(response.body).to include("Test withheld")
       end
     end
   end

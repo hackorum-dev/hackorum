@@ -33,7 +33,7 @@ RSpec.describe Triage::Processor::JobState do
     expect(File.exist?("#{paths.state}.tmp")).to be(false)
   end
 
-  it "names the runner it was saved with, agy for a state saved without one" do
+  it "names the runner it was saved with, the gone agy for a state saved without one" do
     state = described_class.fresh(paths, claim)
     expect(state.runner).to eq("agy")
     state["runner"] = "codex"

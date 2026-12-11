@@ -35,6 +35,48 @@ RSpec.describe Triage::Processor::Turns do
     end
   end
 
+  describe ".each_event" do
+    def events(text)
+      path = File.join(dir, "events.jsonl")
+      File.binwrite(path, text)
+      [].tap { |list| described_class.each_event(path) { |e| list << e } }
+    end
+
+    it "yields the JSON objects, skipping binary, long and non-object lines" do
+      stub_const("#{described_class}::MAX_LINE_BYTES", 200)
+      text = "\xFF\xFE not json\n".b + "[1,2]\n" + ("x" * 300) + "\n" + %({"a":1}\n) + %({"b":"#{"y" * 300}"}\n) + %({"c":2})
+      expect(events(text)).to eq([ { "a" => 1 }, { "c" => 2 } ])
+    end
+
+    it "reads nothing from a missing or linked events file" do
+      File.write(File.join(dir, "real.jsonl"), %({"a":1}\n))
+      File.symlink(File.join(dir, "real.jsonl"), File.join(dir, "link.jsonl"))
+      [ "none", "link.jsonl" ].each do |name|
+        list = []
+        described_class.each_event(File.join(dir, name)) { |e| list << e }
+        expect(list).to be_empty
+      end
+    end
+  end
+
+  describe ".hidden_paths" do
+    let(:home) { File.join(File.realpath(dir), "home").tap { |h| Dir.mkdir(h) } }
+
+    it "creates the proxy dir and answers both real paths" do
+      proxy = File.join(File.realpath(dir), "ctl", "x", "proxy")
+      expect(described_class.hidden_paths(Pathname(home), proxy)).to eq([ home, proxy ])
+      expect(File.directory?(proxy)).to be true
+    end
+
+    it "refuses a path through a link" do
+      link = File.join(File.realpath(dir), "home-link")
+      File.symlink(home, link)
+      expect { described_class.hidden_paths(link, File.join(dir, "proxy")) }
+        .to raise_error(ArgumentError, "#{link} is not a real path")
+      expect { described_class.hidden_paths(home, File.join(link, "proxy")) }.to raise_error(ArgumentError, /not a real path/)
+    end
+  end
+
   describe ".remove_entry" do
     it "removes a file, a link without its target, a directory without following links in it, and nothing" do
       target = File.join(dir, "target")

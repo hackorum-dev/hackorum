@@ -34,9 +34,9 @@ RSpec.describe Triage::Box::Container do
     expect { described_class.new(mode: :mechanical, root:, image: "img", engine: "podman").argv([]) }.to raise_error(ArgumentError)
   end
 
-  describe "agent, quota and login modes" do
+  describe "agent and login modes" do
     let(:job) { "#{root}/jobs/1/2" }
-    let(:home) { "#{root}/agy-home" }
+    let(:home) { "#{root}/codex-home" }
     let(:proxy) { "#{root}/jobs/1/proxy" }
     let(:env_file) { "#{root}/jobs/1/env.json" }
     let(:proxy_env) do
@@ -56,10 +56,9 @@ RSpec.describe Triage::Box::Container do
       argv.each_cons(2).select { |a, _| a == "-e" }.map(&:last)
     end
 
-    it "runs the agent offline with writable job dir and home" do
-      argv = build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:).argv(%w[agy])
-      expect(argv.each_cons(2)).to include(%w[--network none], [ "-w", "#{root}/jobs/1" ])
-      expect(argv.each_cons(2)).not_to include([ "-w", job ])
+    it "runs the agent offline in the job dir with writable job dir and home" do
+      argv = build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:).argv(%w[codex])
+      expect(argv.each_cons(2)).to include(%w[--network none], [ "-w", job ])
       expect(mounts(argv)).to eq(
         %W[#{root}/repo.git:#{root}/repo.git:ro #{root}/src:#{root}/src:ro #{root}/build:#{root}/build:ro #{root}/inst:#{root}/inst:ro
            #{job}:#{job}:rw #{home}:#{home}:rw #{proxy}:#{proxy}:ro #{env_file}:#{job}/env.json:ro]
@@ -67,7 +66,7 @@ RSpec.describe Triage::Box::Container do
       expect(envs(argv)).to match_array(
         %W[PGT_ROOT=#{root} PGT_JOB=#{job} PGT_ROLE=agent PGT_CCACHE=off HOME=#{home} TRIAGE_PROXY_SOCK=#{proxy}/proxy.sock] + proxy_env
       )
-      expect(argv.last(2)).to eq(%w[img agy])
+      expect(argv.last(2)).to eq(%w[img codex])
     end
 
     it "points another variable at the home and leaves HOME to the image" do
@@ -75,7 +74,6 @@ RSpec.describe Triage::Box::Container do
       expect(envs(argv)).to include("CODEX_HOME=#{home}")
       expect(envs(argv).grep(/\AHOME=/)).to be_empty
       expect(mounts(argv)).to include("#{home}:#{home}:rw")
-      expect(argv.each_cons(2)).to include([ "-w", "#{root}/jobs/1" ])
       expect(envs(build(:login, home:, home_env: "CODEX_HOME").argv([]))).to eq([ "CODEX_HOME=#{home}" ])
     end
 
@@ -86,22 +84,11 @@ RSpec.describe Triage::Box::Container do
       end
     end
 
-    it "starts in the given working directory" do
-      argv = build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, workdir: job).argv(%w[codex])
-      expect(argv.each_cons(2)).to include([ "-w", job ])
-      expect(argv.count("-w")).to eq(1)
-      argv = build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, workdir: Pathname.new(job)).argv([])
-      expect(argv.each_cons(2)).to include([ "-w", job ])
-      expect { build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, workdir: "jobs/1").argv([]) }
-        .to raise_error(ArgumentError, /absolute/)
-    end
-
     it "puts extra args after the fixed arguments and before the image" do
       extra = [ "--security-opt", "seccomp=unconfined" ]
-      argv = build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, extra_args: extra).argv(%w[agy -p x])
-      expect(argv.last(6)).to eq(%w[--security-opt seccomp=unconfined img agy -p x])
+      argv = build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, extra_args: extra).argv(%w[codex exec x])
+      expect(argv.last(6)).to eq(%w[--security-opt seccomp=unconfined img codex exec x])
       expect(argv.index("seccomp=unconfined")).to be > argv.rindex("-e")
-      expect(build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:).argv(%w[agy]).last(2)).to eq(%w[img agy])
     end
 
     it "rejects extra args that are not strings or hold a newline" do
@@ -118,16 +105,8 @@ RSpec.describe Triage::Box::Container do
       end
     end
 
-    it "runs quota offline with home and proxy" do
-      argv = build(:quota, home:, proxy_dir: proxy).argv(%w[agy])
-      expect(argv.each_cons(2)).to include(%w[--network none], [ "-w", home ])
-      expect(mounts(argv)).to eq([ "#{home}:#{home}:rw", "#{proxy}:#{proxy}:ro" ])
-      expect(envs(argv)).to match_array(%W[HOME=#{home} TRIAGE_PROXY_SOCK=#{proxy}/proxy.sock] + proxy_env)
-      expect { build(:quota, home:).argv([]) }.to raise_error(ArgumentError)
-    end
-
     it "runs login interactive with network" do
-      argv = build(:login, home:).argv(%w[agy])
+      argv = build(:login, home:).argv(%w[codex login])
       expect(argv).not_to include("--network")
       expect(argv).to include("-it")
       expect(argv.each_cons(2)).to include([ "-w", home ], [ "--pids-limit", "8192" ])
@@ -174,7 +153,8 @@ RSpec.describe Triage::Box::Container do
     it "rejects colliding mount sources" do
       expect { build(:agent, job_dir: job, home: job, proxy_dir: proxy, env_file:).argv([]) }.to raise_error(ArgumentError, /distinct/)
       expect { build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file: proxy).argv([]) }.to raise_error(ArgumentError, /distinct/)
-      expect { build(:quota, home: "#{root}/inst", proxy_dir: proxy).argv([]) }.to raise_error(ArgumentError, /distinct/)
+      expect { build(:agent, job_dir: job, home: "#{root}/inst", proxy_dir: proxy, env_file:).argv([]) }
+        .to raise_error(ArgumentError, /distinct/)
     end
 
     it "lets the caller env override" do

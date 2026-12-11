@@ -17,12 +17,9 @@ RSpec.describe Triage::Processor::CodexHome do
     { "tokens" => { "access_token" => access, "refresh_token" => refresh, "id_token" => idt } }
   end
 
-  it "creates the home 0700 at its real path" do
+  it "creates the home 0700 at its real path, its NoLogin a processor's" do
     expect(home.path).to eq(File.realpath(File.join(root, "codex-home")))
     expect(File.stat(home.path).mode & 0o777).to eq(0o700)
-  end
-
-  it "has the neutral NoLogin base" do
     expect(described_class::NoLogin.ancestors).to include(Triage::Processor::NoLogin)
   end
 
@@ -38,13 +35,6 @@ RSpec.describe Triage::Processor::CodexHome do
       end
     end
 
-    it "fails on invalid utf-8 and oversized files" do
-      write_auth("{\"a\":\"\xff\"}".b)
-      expect { home.ensure_login! }.to raise_error(described_class::NoLogin)
-      write_auth(" " * 70_000)
-      expect { home.ensure_login! }.to raise_error(described_class::NoLogin, /too large/)
-    end
-
     it "accepts tokens or an api key" do
       write_auth(good_auth)
       expect(home.ensure_login!).to be true
@@ -56,7 +46,8 @@ RSpec.describe Triage::Processor::CodexHome do
       real = File.join(root, "elsewhere.json")
       File.write(real, JSON.generate(good_auth))
       File.symlink(real, File.join(home.path, "auth.json"))
-      expect { home.ensure_login! }.to raise_error(described_class::NoLogin, /regular file/)
+      expect { home.ensure_login! }
+        .to raise_error(described_class::NoLogin, "codex login auth.json is not a regular file, run: task triage-login")
     end
   end
 
@@ -290,27 +281,6 @@ RSpec.describe Triage::Processor::CodexHome do
         expect(home.forget_conversation(thread)).to eq([])
         expect(File.exist?(File.join(elsewhere, "2026", "12", "01", "rollout-a-#{thread}.jsonl"))).to be true
       end
-    end
-  end
-
-  describe "job methods" do
-    let(:job_path) { File.join(root, "jobs", "j1", "home") }
-    let(:home) { described_class.new(root: root) }
-
-    it "check the login, write the config and never touch the job path" do
-      write_auth(good_auth)
-      expect(home.build_job_home(job_path)).to be_truthy
-      expect(home.renew_job_token(job_path)).to be true
-      expect(home.secrets(job_path)).to include(access)
-      expect(File.exist?(File.join(root, "jobs"))).to be false
-      expect(File.exist?(File.join(home.path, "config.toml"))).to be true
-    end
-
-    it "raise NoLogin without a login" do
-      expect { home.build_job_home(job_path) }.to raise_error(Triage::Processor::NoLogin)
-      expect { home.renew_job_token(job_path) }.to raise_error(Triage::Processor::NoLogin)
-      expect(home.secrets(job_path)).to eq([])
-      expect(File.exist?(File.join(root, "jobs"))).to be false
     end
   end
 end

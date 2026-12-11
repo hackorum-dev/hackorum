@@ -135,162 +135,35 @@ RSpec.describe Triage::Box do
     end
   end
 
-  describe ".agy_binary" do
-    def exe(dir, name = "agy")
-      path = File.join(dir, name)
-      File.write(path, "#!/bin/sh\n")
-      File.chmod(0o755, path)
-      path
-    end
+  describe ".build_image" do
+    let(:spawned) { [] }
+    let(:spawn) { ->(argv) { spawned << argv; 0 } }
+    let(:ctx) { "/ctx" }
 
-    it "prefers TRIAGE_AGY_BIN" do
-      Dir.mktmpdir do |dir|
-        bin = exe(dir, "mine")
-        stub_const("ENV", ENV.to_hash.merge("TRIAGE_AGY_BIN" => bin, "PATH" => dir))
-        expect(described_class.agy_binary).to eq(bin)
-      end
-    end
-
-    it "ignores a non-executable TRIAGE_AGY_BIN" do
-      Dir.mktmpdir do |dir|
-        File.write("#{dir}/mine", "x")
-        stub_const("ENV", ENV.to_hash.merge("TRIAGE_AGY_BIN" => "#{dir}/mine", "PATH" => dir))
-        expect(described_class.agy_binary).to be_nil
-      end
-    end
-
-    it "takes the first executable agy on PATH" do
-      Dir.mktmpdir do |one|
-        Dir.mktmpdir do |two|
-          File.write("#{one}/agy", "x")
-          bin = exe(two)
-          stub_const("ENV", ENV.to_hash.except("TRIAGE_AGY_BIN").merge("PATH" => [ one, two ].join(":")))
-          expect(described_class.agy_binary).to eq(bin)
-        end
-      end
-    end
-
-    it "skips empty PATH entries" do
-      Dir.mktmpdir do |dir|
-        Dir.chdir(dir) do
-          exe(dir)
-          stub_const("ENV", ENV.to_hash.except("TRIAGE_AGY_BIN").merge("PATH" => ":"))
-          expect(described_class.agy_binary).to be_nil
-        end
-      end
-    end
-  end
-
-  describe "image inputs" do
     def env(extra)
-      stub_const("ENV", ENV.to_hash.except("TRIAGE_AGY_BIN", "TRIAGE_CODEX_VERSION", "TRIAGE_CLAUDE_VERSION", "TRIAGE_RUNNER").merge(extra))
+      stub_const("ENV", ENV.to_hash.except("TRIAGE_CODEX_VERSION", "TRIAGE_CLAUDE_VERSION").merge("ENGINE" => "podman", **extra))
     end
 
-    describe ".build_image" do
-      let(:spawned) { [] }
-      let(:spawn) { ->(argv) { spawned << argv; 0 } }
+    it "leaves the versions to the Containerfile and says so" do
+      env({})
+      out = StringIO.new
+      expect(described_class.build_image(spawn, context: ctx, out:)).to eq(0)
+      expect(spawned).to eq([ [ "podman", "build", "-t", "hackorum-triage", "-f", "#{ctx}/Containerfile", ctx ] ])
+      expect(out.string).to eq("codex: npm @openai/codex@<the Containerfile's CODEX_VERSION>\n" \
+                               "claude: npm @anthropic-ai/claude-code@<the Containerfile's CLAUDE_VERSION>\n")
+    end
 
-      def context(dir)
-        ctx = "#{dir}/ctx"
-        FileUtils.mkdir_p("#{ctx}/agy-src")
-        FileUtils.touch("#{ctx}/agy-src/.keep")
-        File.write("#{ctx}/Containerfile", "")
-        ctx
+    it "passes the versions of the environment and refuses one that is not a version" do
+      env("TRIAGE_CODEX_VERSION" => "0.173.1", "TRIAGE_CLAUDE_VERSION" => "2.1.400")
+      described_class.build_image(spawn, context: ctx, out: StringIO.new)
+      expect(spawned.first.first(6)).to eq([ "podman", "build", "--build-arg", "CODEX_VERSION=0.173.1", "--build-arg",
+                                             "CLAUDE_VERSION=2.1.400" ])
+      { "TRIAGE_CODEX_VERSION" => "1; rm -rf /", "TRIAGE_CLAUDE_VERSION" => "1.0; rm" }.each do |name, bad|
+        env(name => bad)
+        expect { described_class.build_image(spawn, context: ctx, out: StringIO.new) }
+          .to raise_error(ArgumentError, /#{name} is not a version/)
       end
-
-      def agy(dir)
-        FileUtils.mkdir_p("#{dir}/abin")
-        File.write("#{dir}/abin/agy", "#!/bin/sh\necho 'agy 1.2.3'\n")
-        File.chmod(0o755, "#{dir}/abin/agy")
-        "#{dir}/abin"
-      end
-
-      it "stages agy from the host and leaves codex to the Containerfile" do
-        Dir.mktmpdir do |dir|
-          ctx = context(dir)
-          out = StringIO.new
-          env("ENGINE" => "podman", "PATH" => agy(dir))
-          expect(described_class.build_image(spawn, context: ctx, out:)).to eq(0)
-          expect(spawned.first).to eq([ "podman", "build", "--build-arg", "AGY_VERSION=agy1.2.3", "-t", "hackorum-triage",
-                                        "-f", "#{ctx}/Containerfile", ctx ])
-          expect(File.executable?("#{ctx}/agy-src/agy")).to be(true)
-          expect(out.string).to eq("agy: #{dir}/abin/agy\ncodex: npm @openai/codex@<the Containerfile's CODEX_VERSION>\n" \
-                                     "claude: npm @anthropic-ai/claude-code@<the Containerfile's CLAUDE_VERSION>\n")
-        end
-      end
-
-      it "passes TRIAGE_CODEX_VERSION and refuses one that is not a version" do
-        Dir.mktmpdir do |dir|
-          ctx = context(dir)
-          env("ENGINE" => "podman", "PATH" => "", "TRIAGE_CODEX_VERSION" => "0.173.1")
-          described_class.build_image(spawn, context: ctx, out: StringIO.new)
-          expect(spawned.first).to eq([ "podman", "build", "--build-arg", "CODEX_VERSION=0.173.1", "-t", "hackorum-triage",
-                                        "-f", "#{ctx}/Containerfile", ctx ])
-          env("ENGINE" => "podman", "PATH" => "", "TRIAGE_CODEX_VERSION" => "1; rm -rf /")
-          expect { described_class.build_image(spawn, context: ctx, out: StringIO.new) }
-            .to raise_error(ArgumentError, /TRIAGE_CODEX_VERSION is not a version/)
-          expect(spawned.size).to eq(1)
-        end
-      end
-
-      it "passes TRIAGE_CLAUDE_VERSION and refuses one that is not a version" do
-        Dir.mktmpdir do |dir|
-          ctx = context(dir)
-          out = StringIO.new
-          env("ENGINE" => "podman", "PATH" => "", "TRIAGE_CLAUDE_VERSION" => "2.1.400")
-          described_class.build_image(spawn, context: ctx, out:)
-          expect(spawned.first).to eq([ "podman", "build", "--build-arg", "CLAUDE_VERSION=2.1.400", "-t", "hackorum-triage",
-                                        "-f", "#{ctx}/Containerfile", ctx ])
-          expect(out.string).to end_with("claude: npm @anthropic-ai/claude-code@2.1.400\n")
-          env("ENGINE" => "podman", "PATH" => "", "TRIAGE_CLAUDE_VERSION" => "1.0; rm")
-          expect { described_class.build_image(spawn, context: ctx, out: StringIO.new) }
-            .to raise_error(ArgumentError, /TRIAGE_CLAUDE_VERSION is not a version/)
-          expect(spawned.size).to eq(1)
-        end
-      end
-
-      it "builds without agy for the codex runner and clears a stale agy" do
-        Dir.mktmpdir do |dir|
-          ctx = context(dir)
-          File.write("#{ctx}/agy-src/agy", "old")
-          env("ENGINE" => "podman", "PATH" => "", "TRIAGE_RUNNER" => "codex")
-          described_class.build_image(spawn, context: ctx, out: StringIO.new)
-          expect(spawned.first.join(" ")).not_to include("AGY_VERSION")
-          expect(Dir.children("#{ctx}/agy-src")).to eq([ ".keep" ])
-        end
-      end
-
-      it "refuses to build without agy when agy is the configured runner" do
-        Dir.mktmpdir do |dir|
-          env("ENGINE" => "podman", "PATH" => "", "TRIAGE_RUNNER" => "agy")
-          expect { described_class.build_image(spawn, context: context(dir), out: StringIO.new) }
-            .to raise_error(ArgumentError, /configured runner is agy, but agy was not found/)
-          expect(spawned).to be_empty
-        end
-      end
-
-      it "removes a legacy triage/agy file and a staged codex dir of an older build" do
-        Dir.mktmpdir do |dir|
-          ctx = context(dir)
-          File.write("#{ctx}/agy", "old")
-          FileUtils.mkdir_p("#{ctx}/codex/bin")
-          env("ENGINE" => "podman", "PATH" => "")
-          described_class.build_image(spawn, context: ctx, out: StringIO.new)
-          expect(File.exist?("#{ctx}/agy")).to be(false)
-          expect(File.exist?("#{ctx}/codex")).to be(false)
-        end
-      end
-
-      it "reads the runner from the processor config when TRIAGE_RUNNER is not set" do
-        Dir.mktmpdir do |dir|
-          env({})
-          File.write("#{dir}/p.yml", "runner: agy\n")
-          expect(described_class.configured_runner("#{dir}/p.yml")).to eq("agy")
-          File.write("#{dir}/p.yml", "- not a map\n")
-          expect(described_class.configured_runner("#{dir}/p.yml")).to eq("codex")
-          expect(described_class.configured_runner("#{dir}/missing.yml")).to eq("codex")
-        end
-      end
+      expect(spawned.size).to eq(1)
     end
   end
 end

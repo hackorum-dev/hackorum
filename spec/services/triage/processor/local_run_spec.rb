@@ -27,7 +27,7 @@ RSpec.describe Triage::Processor::LocalRun do
     attr_accessor :error
     attr_writer :name
 
-    def name = @name || "agy"
+    def name = @name || "claude"
 
     def prepare_home!
       raise error if error
@@ -216,7 +216,7 @@ RSpec.describe Triage::Processor::LocalRun do
     end
 
     it "prints the message of a missing login" do
-      runner.error = Triage::Processor::AgyHome::NoLogin.new("agy login missing, run: task triage-login")
+      runner.error = Triage::Processor::ClaudeHome::NoLogin.new("claude login missing, run: task triage-login")
       expect(call).to eq(1)
       expect(out.string).to include("run: task triage-login")
       expect(jobs).to be_empty
@@ -231,16 +231,16 @@ RSpec.describe Triage::Processor::LocalRun do
     end
 
     describe "the sandbox check" do
-      let(:wanted) { Triage::Processor::SandboxCheck::WANTED }
+      let(:wanted) { Triage::Processor::ClaudeSandboxCheck::WANTED }
 
       def checked(facts, answer = "")
-        Triage::Processor::SandboxCheck::Result.new(facts:, answer:, denied: 1, stderr: "")
+        Triage::Processor::SandboxCheck::Result.new(facts:, answer:, denied: 1, stderr: "", wanted:)
       end
 
       it "prints the failing lines and exits 1 before the download" do
         wiring.sandbox_check = -> { checked(wanted.merge("token" => "visible", "bypass" => "allowed"), "it ran") }
         expect(call).to eq(1)
-        expect(out.string).to include("agy's sandbox does not hold:\ntoken=visible\nbypass=allowed\nit ran\n" \
+        expect(out.string).to include("claude's sandbox does not hold:\ntoken=visible\nbypass=allowed\nit ran\n" \
                                       "run task triage-sandboxtest")
         expect(jobs).to be_empty
         expect(Dir.exist?(File.join(root, "jobs"))).to be(false)

@@ -25,20 +25,19 @@ RSpec.describe "Triage processor to server", :webmock, type: :request do
 
       def abort! = nil
 
-      def run(mode:, cmd:, home:, name:, timeout:, out:, err:, proxy_dir:, job_dir: nil, env_file: nil)
+      def run(cmd:, out:, err:, proxy_dir:, job_dir:, **)
         @agent_runs << cmd
         answer = @answers.shift or raise "unexpected agent turn"
         write_test(job_dir) if @agent_runs.size == 1
         events = [
-          { event: "init", conversation_id: "8f9764d0-8b1c-48ae-a063-b50ad6f8e448" },
-          { event: "step_update", step_update: { step_type: "agent_response", usage: { input_tokens: 10, output_tokens: 5 } } },
-          { event: "result", result: { status: "SUCCESS", response: "", structured_output: answer,
-                                       usage: { input_tokens: 100, output_tokens: 20, thinking_tokens: 3, cache_read_tokens: 50 } } }
+          { type: "thread.started", thread_id: "8f9764d0-8b1c-48ae-a063-b50ad6f8e448" },
+          { type: "item.completed", item: { type: "agent_message", text: JSON.generate(answer) } },
+          { type: "turn.completed", usage: { input_tokens: 100, cached_input_tokens: 50, output_tokens: 23 } }
         ]
         File.write(out, events.map(&:to_json).join("\n") + "\n")
         File.write(err, "some stderr\n")
         FileUtils.mkdir_p(proxy_dir)
-        File.write(File.join(proxy_dir, "proxy.log"), "2026-12-01T00:00:00.000Z ALLOW daily-cloudcode-pa.googleapis.com:443\n")
+        File.write(File.join(proxy_dir, "proxy.log"), "2026-12-01T00:00:00.000Z ALLOW chatgpt.com:443\n")
         Triage::Processor::ContainerRun::Result.new(exit_code: 0, timed_out: false, aborted: false, duration_s: 12.0)
       end
 
@@ -109,26 +108,23 @@ RSpec.describe "Triage processor to server", :webmock, type: :request do
   def run_job(answers)
     claimed, tar = claim_and_download
     root = File.realpath(FileUtils.mkdir_p(File.join(tmp, "root")).first)
-    token_dir = File.join(root, "agy-home", ".gemini", "antigravity-cli")
-    FileUtils.mkdir_p(token_dir)
-    File.write(File.join(token_dir, "antigravity-oauth-token"),
-               JSON.dump("token" => { "access_token" => "ya29.#{'A' * 40}", "refresh_token" => "1//#{'R' * 40}" }, "id_token_email" => "x@y"))
+    home = Triage::Processor::CodexHome.new(root:)
+    File.write(File.join(home.path, "auth.json"), JSON.dump("tokens" => { "access_token" => "ey#{'A' * 40}" }))
 
-    config = Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "agy")
+    config = Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "codex")
     @paths = Triage::Processor::Paths.new(root:, topic_id: claimed["topic_id"], run_id: claimed["run_id"])
     claim = Lineage::Processor::Client::Claim.new(run_id: claimed["run_id"], topic_id: claimed["topic_id"], mode: claimed["mode"],
                                                   prompt_version: claimed["prompt_version"])
     @box = box_class.new(answers, targets, fix_sha, root)
-    agy_home = Triage::Processor::AgyHome.new(root:)
     list = targets
     completer = lambda do |paths|
       installs = list.map { |t| { "target" => t, "version" => t.split("/").first, "sha" => "b" * 40, "state" => "ok" } }
       [ paths.env_file, paths.verify_env_file ].each { |f| File.write(f, JSON.dump("installs" => installs, "limits" => {})) }
     end
     @job = Triage::Processor::Job.new(
-      paths: @paths, claim:, config:, runner: Triage::AgyRunner.new(config:, agy_box: @box, agy_home:), completer:,
-      verifier: Triage::Processor::Verifier.new(config:, agy_box: @box), uploads: Triage::Processor::Uploads.new(config:),
-      home: agy_home, quota: nil, stop: Lineage::Processor::StopFlag.new, say: ->(l) { said << l }
+      paths: @paths, claim:, config:, runner: Triage::CodexRunner.new(config:, box: @box, home:), completer:,
+      verifier: Triage::Processor::Verifier.new(config:, box: @box), uploads: Triage::Processor::Uploads.new(config:),
+      home:, quota: nil, stop: Lineage::Processor::StopFlag.new, say: ->(l) { said << l }
     )
     @job.run(tar)
   end
@@ -155,8 +151,8 @@ RSpec.describe "Triage processor to server", :webmock, type: :request do
 
     expect(report.kind).to eq(:upload)
     expect(report.fields[:failure_kind]).to be_nil
-    expect(@box.agent_runs.first).to include("--mode", "accept-edits", "--settings", "--add-dir")
-    expect(@box.agent_runs.first[2]).to start_with("Your working directory is #{@paths.job_dir}.")
+    expect(@box.agent_runs.first.first(3)).to eq(%w[codex exec --json])
+    expect(@box.agent_runs.first.last).to start_with("Your working directory is #{@paths.job_dir}.")
     expect(@box.mechanical_cmds).to eq(%w[pack matrix points])
     reply = deliver(report)
     expect(reply["status"]).to eq("done")
@@ -181,7 +177,8 @@ RSpec.describe "Triage processor to server", :webmock, type: :request do
     report = run_job([ already_fixed("impact" => triage_result["impact"]), already_fixed ])
 
     expect(@box.agent_runs.size).to eq(2)
-    expect(@box.agent_runs[1][2]).to include(Triage::Processor::Job::RULES_HEAD, "impact needed exactly with confirmed_bug")
+    expect(@box.agent_runs[1].first(4)).to eq(%w[codex exec resume 8f9764d0-8b1c-48ae-a063-b50ad6f8e448])
+    expect(@box.agent_runs[1][4]).to include(Triage::Processor::Job::RULES_HEAD, "impact needed exactly with confirmed_bug")
     expect(@box.mechanical_cmds).to eq(%w[pack matrix points])
     expect(report.fields[:failure_kind]).to be_nil
     expect(deliver(report)["status"]).to eq("done")

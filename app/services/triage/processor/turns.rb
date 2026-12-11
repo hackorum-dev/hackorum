@@ -1,9 +1,11 @@
 require "fileutils"
+require "json"
 
 module Triage
   module Processor
     module Turns
       STDERR_TAIL_BYTES = 4000
+      MAX_LINE_BYTES = 5 * 1024 * 1024
       INSTRUCTIONS = "Your instructions are the file README.md in it: read it first and follow it. Your final answer is " \
                      "the result object the schema describes.".freeze
 
@@ -22,6 +24,42 @@ module Triage
       end
 
       def self.stderr_tail(path) = sanitize(read_tail(path, STDERR_TAIL_BYTES))
+
+      def self.read_tail(path, bytes)
+        HostFile.read(path, cap: bytes, tail: true)
+      rescue HostFile::Error
+        ""
+      end
+
+      # the JSON objects of an events file, one per line; other lines and lines over MAX_LINE_BYTES are skipped
+      def self.each_event(path)
+        File.open(path, File::RDONLY | File::NOFOLLOW) do |f|
+          skipping = false
+          while (line = f.gets("\n", MAX_LINE_BYTES + 1))
+            complete = line.end_with?("\n")
+            if skipping || line.bytesize > MAX_LINE_BYTES
+              skipping = !complete
+              next
+            end
+            event = decode(line)
+            yield event if event
+          end
+        end
+      rescue SystemCallError
+        nil
+      end
+
+      def self.decode(line)
+        event = JSON.parse(line.force_encoding(Encoding::UTF_8).scrub)
+        event.is_a?(Hash) ? event : nil
+      rescue StandardError
+        nil
+      end
+      private_class_method :decode
+
+      def self.count(value) = value.is_a?(Integer) && value > 0 ? value : 0
+
+      def self.string(value) = value.is_a?(String) ? value : nil
 
       # -> the real paths of both, the proxy dir created; the box mounts them at the given paths and bwrap takes only
       # real ones: a link in a path would leave it visible
@@ -49,17 +87,6 @@ module Triage
         File.open(target, File::WRONLY | File::CREAT | File::EXCL | File::NOFOLLOW, 0o644, binmode: true) do |f|
           f.write(data)
         end
-      end
-
-      def self.read_tail(path, bytes)
-        return "" unless File.lstat(path).file?
-
-        File.open(path, File::RDONLY | File::NOFOLLOW) do |f|
-          f.seek([ f.size - bytes, 0 ].max)
-          f.read(bytes).to_s
-        end
-      rescue SystemCallError
-        ""
       end
     end
   end

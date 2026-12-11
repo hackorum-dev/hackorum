@@ -5,19 +5,17 @@ module Triage
     class ClaudeQuota
       include WindowDecide
 
-      def initialize(config:, claude_home:)
+      def initialize(config:, home:)
         @config = config
-        @claude_home = claude_home
+        @home = home
       end
 
       def read
-        @claude_home.limits.each_with_object({}) do |(type, raw), buckets|
+        @home.limits.each_with_object({}) do |(type, raw), buckets|
           bucket = build(type, raw) or next
           buckets[type] = bucket
         end
       end
-
-      def missing(_buckets) = []
 
       private
 

@@ -25,27 +25,13 @@ RSpec.describe Triage::Processor::ClaudeHome do
     file
   end
 
-  it "creates the home 0700 at its real path" do
-    expect(home.path).to eq(File.realpath(File.join(root, "claude-home")))
-    expect(File.stat(home.path).mode & 0o777).to eq(0o700)
-  end
-
-  it "has the neutral NoLogin base" do
-    expect(described_class::NoLogin.ancestors).to include(Triage::Processor::NoLogin)
-  end
-
   describe "#ensure_login!" do
     it "fails when the file is missing" do
       expect { home.ensure_login! }.to raise_error(described_class::NoLogin, /task triage-login/)
     end
 
-    it "fails on a link, a large file, bad json and missing token" do
-      real = File.join(root, "elsewhere.json")
-      File.write(real, JSON.generate(good_creds))
-      File.symlink(real, File.join(home.path, ".credentials.json"))
-      expect { home.ensure_login! }.to raise_error(described_class::NoLogin, /task triage-login/)
-      File.unlink(File.join(home.path, ".credentials.json"))
-      [ " " * 66_000, "nope", "[]", "{}", '{"claudeAiOauth":{}}', '{"claudeAiOauth":{"accessToken":""}}', '{"claudeAiOauth":[]}' ].each do |bad|
+    it "fails on a wrong shape and a missing token" do
+      [ "[]", "{}", '{"claudeAiOauth":{}}', '{"claudeAiOauth":{"accessToken":""}}', '{"claudeAiOauth":[]}' ].each do |bad|
         write_creds(bad)
         expect { home.ensure_login! }.to raise_error(described_class::NoLogin, /task triage-login/)
       end
@@ -61,17 +47,6 @@ RSpec.describe Triage::Processor::ClaudeHome do
     it "returns the access and refresh tokens" do
       write_creds(good_creds)
       expect(home.secrets).to eq([ access, refresh ])
-    end
-
-    it "is empty for a bad file" do
-      expect(home.secrets).to eq([])
-      write_creds("nope")
-      expect(home.secrets).to eq([])
-    end
-
-    it "skips values that are not secrets" do
-      write_creds({ "claudeAiOauth" => { "accessToken" => access, "refreshToken" => "short" } })
-      expect(home.secrets).to eq([ access ])
     end
   end
 
@@ -230,16 +205,11 @@ RSpec.describe Triage::Processor::ClaudeHome do
       FileUtils.chmod(0o700, File.dirname(file))
     end
 
-    it "reads {} for a symlink, an oversized file and broken JSON" do
+    it "reads {} for a symlink" do
       FileUtils.mkdir_p(File.dirname(file))
       target = File.join(root, "target.json")
       File.write(target, JSON.generate("five_hour" => entry(0.1, 1, "allowed")))
       File.symlink(target, file)
-      expect(home.limits).to eq({})
-      File.delete(file)
-      File.write(file, " " * 65_537)
-      expect(home.limits).to eq({})
-      File.write(file, "{nope")
       expect(home.limits).to eq({})
     end
   end

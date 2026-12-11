@@ -3,14 +3,14 @@ require "json"
 
 module Triage
   module Processor
-    class CodexHome
+    class CodexHome < LoginHome
       NoLogin = Class.new(Processor::NoLogin)
-      Invalid = Class.new(StandardError)
 
+      RUNNER = "codex".freeze
+      DIR = "codex-home".freeze
       AUTH = "auth.json".freeze
+      LOGIN_FILE = AUTH
       CONFIG = "config.toml".freeze
-      MAX_AUTH_SIZE = 65_536
-      SECRET = /\A[!-~]{20,4096}\z/
       SECRET_KEYS = %w[access_token refresh_token id_token].freeze
       CONFIG_PATH = Rails.root.join("config/triage/codex.config.toml").to_s
       SESSIONS = "sessions".freeze
@@ -20,31 +20,9 @@ module Triage
       FORGET_LIST = "codex-forget".freeze
       MAX_FORGET_BYTES = 65_536
 
-      attr_reader :root
-
       def initialize(root:, config: CONFIG_PATH)
-        @root = root.to_s
+        super(root:)
         @config = config.to_s
-      end
-
-      def path
-        @path ||= begin
-          dir = File.join(root, "codex-home")
-          FileUtils.mkdir_p(root)
-          begin
-            Dir.mkdir(dir, 0o700) unless File.symlink?(dir) || File.exist?(dir)
-          rescue Errno::EEXIST
-            nil
-          end
-          File.realpath(dir)
-        end
-      end
-
-      def ensure_login!
-        read_auth
-        true
-      rescue Invalid => e
-        raise NoLogin, "codex login #{e.message}, run: task triage-login"
       end
 
       def write_config!
@@ -56,24 +34,7 @@ module Triage
         true
       end
 
-      def secrets(_job_path = nil)
-        values(read_auth)
-      rescue Invalid
-        []
-      end
-
       def login_argv = %w[codex login --device-auth]
-
-      def build_job_home(_job_path)
-        ensure_login!
-        write_config!
-        true
-      end
-
-      def renew_job_token(_job_path)
-        ensure_login!
-        true
-      end
 
       # -> the session file of the newest day that was written last, or nil; links are never followed
       def newest_session
@@ -117,13 +78,8 @@ module Triage
 
       # anything but a regular file is an empty list; lines that are no thread id are dropped
       def read_forget_list
-        text = File.open(forget_list, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |f|
-          return [] unless f.stat.file?
-
-          f.read(MAX_FORGET_BYTES).to_s
-        end
-        text.b.lines.map(&:strip).grep(THREAD_ID).uniq
-      rescue Errno::ENOENT, Errno::ELOOP
+        HostFile.read(forget_list, cap: MAX_FORGET_BYTES).lines.map(&:strip).grep(THREAD_ID).uniq
+      rescue HostFile::Error
         []
       end
 
@@ -158,12 +114,6 @@ module Triage
         end
       end
 
-      def real_dir?(dir)
-        File.lstat(dir).directory?
-      rescue Errno::ENOENT
-        false
-      end
-
       def same?(target, wanted)
         stat = File.lstat(target)
         stat.file? && stat.size == wanted.bytesize && File.binread(target) == wanted
@@ -171,52 +121,16 @@ module Triage
         false
       end
 
-      def values(data)
+      def secret_values(data)
         tokens = data["tokens"]
         tokens = {} unless tokens.is_a?(Hash)
-        found = SECRET_KEYS.map { |key| tokens[key] }
-        found << data["OPENAI_API_KEY"]
-        found.select { |v| v.is_a?(String) && v.ascii_only? && v.match?(SECRET) }.uniq
+        [ *SECRET_KEYS.map { |key| tokens[key] }, data["OPENAI_API_KEY"] ]
       end
 
-      def read_auth
-        file = File.join(path, AUTH)
-        stat = File.lstat(file)
-        raise Invalid, "auth.json is not a regular file" unless stat.file?
-        raise Invalid, "auth.json is too large" if stat.size > MAX_AUTH_SIZE
-
-        bytes = File.open(file, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |f|
-          raise Invalid, "auth.json is not a regular file" unless f.stat.file?
-
-          f.read(MAX_AUTH_SIZE + 1).to_s
-        end
-        raise Invalid, "auth.json is too large" if bytes.bytesize > MAX_AUTH_SIZE
-
-        parse(bytes)
-      rescue Errno::ENOENT
-        raise Invalid, "auth.json is missing"
-      rescue SystemCallError
-        raise Invalid, "auth.json is unreadable"
-      end
-
-      def parse(bytes)
-        data = begin
-          raise EncodingError unless bytes.dup.force_encoding(Encoding::UTF_8).valid_encoding?
-
-          JSON.parse(bytes)
-        rescue StandardError
-          raise Invalid, "auth.json is not valid JSON"
-        end
-        raise Invalid, "auth.json is not valid JSON" unless data.is_a?(Hash)
-
+      def credentials?(data)
         tokens = data["tokens"]
-        access = tokens.is_a?(Hash) ? tokens["access_token"] : nil
-        raise Invalid, "auth.json has no credentials" unless filled?(access) || filled?(data["OPENAI_API_KEY"])
-
-        data
+        filled?(tokens.is_a?(Hash) ? tokens["access_token"] : nil) || filled?(data["OPENAI_API_KEY"])
       end
-
-      def filled?(value) = value.is_a?(String) && !value.empty?
     end
   end
 end

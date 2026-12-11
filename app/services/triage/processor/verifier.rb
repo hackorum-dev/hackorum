@@ -79,31 +79,13 @@ module Triage
           false
         end
 
-        def read(rel, cap = MAX_BYTES)
-          st = stat(rel)
-          return nil unless st && st.size <= cap
-          File.open(File.join(@dir, rel), File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |f|
-            return nil unless f.stat.file?
-            f.binmode
-            data = f.read(cap + 1) || "".b
-            data.bytesize > cap ? nil : data
-          end
-        rescue SystemCallError, IOError
+        def read(rel, cap = MAX_BYTES, tail: false)
+          stat(rel) && HostFile.read(File.join(@dir, rel), cap:, tail:)
+        rescue HostFile::Error
           nil
         end
 
-        def tail(rel, cap)
-          st = stat(rel)
-          return nil unless st
-          File.open(File.join(@dir, rel), File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |f|
-            return nil unless f.stat.file?
-            f.binmode
-            f.seek([ f.stat.size - cap, 0 ].max)
-            f.read(cap) || "".b
-          end
-        rescue SystemCallError, IOError
-          nil
-        end
+        def tail(rel, cap) = read(rel, cap, tail: true)
 
         # one value for the tree under rel, links not followed; file modes are left out
         def tree_digest(rel)
@@ -329,9 +311,9 @@ module Triage
 
       private_class_method :advice, :cell_line, :proof_lines, :fit, :size, :compact, :text
 
-      def initialize(config:, agy_box:)
+      def initialize(config:, box:)
         @config = config
-        @agy_box = agy_box
+        @box = box
       end
 
       def call(paths, result)
@@ -670,9 +652,9 @@ module Triage
 
       def mechanical(tag, cmd, timeout)
         FileUtils.rm_f(err_file(tag))
-        @agy_box.mechanical(job_dir: @paths.job_dir, cmd:, name: "triage-#{@paths.run_id}-v-#{tag}", timeout:,
-                            out: File.join(@paths.ctl_dir, "verify-#{tag}.out"), err: err_file(tag),
-                            env_file: @paths.verify_env_file)
+        @box.mechanical(job_dir: @paths.job_dir, cmd:, name: "triage-#{@paths.run_id}-v-#{tag}", timeout:,
+                        out: File.join(@paths.ctl_dir, "verify-#{tag}.out"), err: err_file(tag),
+                        env_file: @paths.verify_env_file)
       rescue SystemCallError, IOError => e
         @start_error = e.message
         nil

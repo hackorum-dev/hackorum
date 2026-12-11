@@ -4,7 +4,7 @@ RSpec.describe Triage::Processor::ClaudeQuota do
   let(:root) { Dir.mktmpdir("claudequota") }
   let(:home) { Triage::Processor::ClaudeHome.new(root: root) }
   let(:config) { Triage::Processor::Config.load(Triage::Processor::Config::DEFAULT_PATH, runner: "claude") }
-  let(:quota) { described_class.new(config: config, claude_home: home) }
+  let(:quota) { described_class.new(config:, home:) }
   let(:now) { Time.utc(2026, 12, 1, 15, 0, 0) }
 
   after { FileUtils.rm_rf(root) }
@@ -16,7 +16,6 @@ RSpec.describe Triage::Processor::ClaudeQuota do
   it "goes without a file" do
     expect(quota.read).to eq({})
     expect(quota.decide({}, now: now)).to eq([ :go ])
-    expect(quota.missing({})).to eq([])
   end
 
   it "waits when the 5-hour window is nearly used" do

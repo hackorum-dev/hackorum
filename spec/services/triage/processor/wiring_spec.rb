@@ -16,11 +16,11 @@ RSpec.describe Triage::Processor::Wiring do
 
   def ivar(object, name) = object.instance_variable_get(:"@#{name}")
 
-  %w[codex agy].each do |name|
+  described_class::RUNNERS.each do |name, (home_class, runner_class, quota_class, check_class)|
     context "with runner #{name}" do
       let(:overrides) { { runner: name } }
 
-      it "builds every member on one resolved root and one container run" do
+      it "builds every member on one resolved root and one container run, the runner's on one home" do
         real = File.join(tmp, "real")
         FileUtils.mkdir_p(real)
         File.symlink(real, File.join(tmp, "link"))
@@ -29,97 +29,40 @@ RSpec.describe Triage::Processor::Wiring do
         expect(set.to_h.values).to all(be_truthy)
         root = File.realpath(real)
         expect(set.root).to eq(root)
-        expect([ set.box.root, set.home.root, ivar(set.quota, :root), ivar(set.completer, :root) ]).to all(eq(root))
+        expect([ set.box.root, set.home.root, ivar(set.completer, :root) ]).to all(eq(root))
+        expect([ set.home, set.runner, set.quota ].map(&:class)).to eq([ home_class, runner_class, quota_class ])
+        expect([ set.runner, set.quota ].map { |o| ivar(o, :home) }).to all(be(set.home))
         expect(ivar(set.box, :container_run)).to be(set.container_run)
-        expect([ set.runner, set.verifier ].map { |o| ivar(o, :agy_box) }).to all(be(set.box))
+        expect([ set.runner, set.verifier ].map { |o| ivar(o, :box) }).to all(be(set.box))
         expect([ set.box, set.runner, set.quota, set.completer, set.verifier, set.uploads ].map { |o| ivar(o, :config) })
           .to all(be(config))
-        expect(set.client).to be_a(Triage::Processor::Client)
         expect(ivar(set.client, :prefix)).to eq("/api/triage")
+        expect(set.sandbox_check).to be_a(Proc)
       end
 
-      it "makes jobs from the shared members, with the runner's home" do
+      it "makes jobs from the shared members" do
         set = build(tmp)
         paths = Triage::Processor::Paths.new(root: set.root, topic_id: 7, run_id: 42)
         claim = Lineage::Processor::Client::Claim.new(run_id: 42, topic_id: 7, mode: "first", prompt_version: "p1")
         job = set.job_factory.call(paths:, claim:)
-        expect(job).to be_a(Triage::Processor::Job)
-        %i[config runner completer verifier uploads quota].each do |member|
+        %i[config runner completer verifier uploads quota home].each do |member|
           expect(ivar(job, member)).to be(set.public_send(member))
         end
-        expect(ivar(job, :home)).to be(set.home)
-        expect(ivar(job, :stop)).to be(stop)
-        expect(ivar(job, :say)).to be(say)
-        expect(ivar(job, :paths)).to be(paths)
-        expect(ivar(job, :claim)).to be(claim)
+        expect([ ivar(job, :stop), ivar(job, :say), ivar(job, :paths), ivar(job, :claim) ]).to eq([ stop, say, paths, claim ])
       end
 
       it "builds the check of the runner's sandbox" do
         set = build(tmp)
         check = described_class.sandbox_check_for(config:, root: set.root, box: set.box, home: set.home, say:)
-        expect(check).to be_a(name == "codex" ? Triage::Processor::CodexSandboxCheck : Triage::Processor::SandboxCheck)
-        expect([ ivar(check, :config), ivar(check, :agy_box), ivar(check, :say) ]).to eq([ config, set.box, say ])
-        expect(ivar(check, name == "codex" ? :codex_home : :agy_home)).to be(set.home)
+        expect(check).to be_a(check_class)
+        expect(%i[config box home say].map { |member| ivar(check, member) }).to eq([ config, set.box, set.home, say ])
         expect(ivar(check, :paths).root).to eq(set.root)
       end
     end
   end
 
   it "builds the codex members by default" do
-    set = build(tmp)
-    expect(config.runner).to eq("codex")
-    expect(set.home).to be_a(Triage::Processor::CodexHome)
-    expect(set.runner).to be_a(Triage::CodexRunner)
-    expect(set.quota).to be_a(Triage::Processor::CodexQuota)
-    expect([ set.runner, set.quota ].map { |o| ivar(o, :codex_home) }).to all(be(set.home))
-  end
-
-  it "checks uploads against the codex login through the job's home" do
-    set = build(tmp)
-    token = "eyJ#{'a' * 40}"
-    File.write(File.join(set.home.path, "auth.json"), JSON.generate(tokens: { access_token: token }))
-    paths = Triage::Processor::Paths.new(root: set.root, topic_id: 7, run_id: 42)
-    claim = Lineage::Processor::Client::Claim.new(run_id: 42, topic_id: 7, mode: "first", prompt_version: "p1")
-    home = ivar(set.job_factory.call(paths:, claim:), :home)
-    expect(home.secrets(paths.home)).to eq([ token ])
-  end
-
-  context "with runner agy" do
-    let(:overrides) { { runner: "agy" } }
-
-    it "builds the agy members" do
-      set = build(tmp)
-      expect(set.home).to be_a(Triage::Processor::AgyHome)
-      expect(set.runner).to be_a(Triage::AgyRunner)
-      expect(set.quota).to be_a(Triage::Processor::Quota)
-      expect([ set.runner, set.quota ].map { |o| ivar(o, :agy_home) }).to all(be(set.home))
-      expect(ivar(set.quota, :agy_box)).to be(set.box)
-    end
-  end
-
-  context "with runner claude" do
-    let(:overrides) { { runner: "claude" } }
-
-    it "builds the claude members on the shared box" do
-      set = build(tmp)
-      expect(set.home).to be_a(Triage::Processor::ClaudeHome)
-      expect(set.home.root).to eq(set.root)
-      expect(set.runner).to be_a(Triage::ClaudeRunner)
-      expect(set.quota).to be_a(Triage::Processor::ClaudeQuota)
-      expect([ set.runner, set.quota ].map { |o| ivar(o, :claude_home) }).to all(be(set.home))
-      expect([ set.runner, set.quota ].map { |o| ivar(o, :config) }).to all(be(config))
-      expect(ivar(set.runner, :agy_box)).to be(set.box)
-      expect(set.sandbox_check).to be_a(Proc)
-    end
-
-    it "builds the check of claude's sandbox" do
-      set = build(tmp)
-      check = described_class.sandbox_check_for(config:, root: set.root, box: set.box, home: set.home, say:)
-      expect(check).to be_a(Triage::Processor::ClaudeSandboxCheck)
-      expect([ ivar(check, :config), ivar(check, :agy_box), ivar(check, :say) ]).to eq([ config, set.box, say ])
-      expect(ivar(check, :claude_home)).to be(set.home)
-      expect(ivar(check, :paths).root).to eq(set.root)
-    end
+    expect(build(tmp).runner).to be_a(Triage::CodexRunner)
   end
 
   it "expands a root that does not exist yet" do
@@ -141,7 +84,7 @@ RSpec.describe Triage::Processor::Wiring do
       first = jobs.set
       runner = jobs.runner
       quota = jobs.quota
-      expect(ivar(runner.__getobj__, :agy_box)).to be(first.box)
+      expect(ivar(runner.__getobj__, :box)).to be(first.box)
       runner.abort!
       expect(ivar(first.container_run, :aborted)).to be(true)
 
@@ -152,7 +95,7 @@ RSpec.describe Triage::Processor::Wiring do
       expect(jobs.quota).to be(quota)
       expect(runner.__getobj__).to be(fresh.runner)
       expect(quota.__getobj__).to be(fresh.quota)
-      expect(ivar(ivar(runner.__getobj__, :agy_box), :container_run)).to be(fresh.container_run)
+      expect(ivar(ivar(runner.__getobj__, :box), :container_run)).to be(fresh.container_run)
       expect(ivar(fresh.container_run, :aborted)).to be(false)
       job = jobs.job_factory.call(paths: Triage::Processor::Paths.new(root: fresh.root, topic_id: 7, run_id: 42), claim:)
       expect(ivar(job, :runner)).to be(fresh.runner)
@@ -161,14 +104,9 @@ RSpec.describe Triage::Processor::Wiring do
   end
 
   describe "the sandbox preflight" do
-    let(:result) { Object.new }
-
-    it "is nil with sandbox_preflight off or agy's skip_permissions on" do
-      [ { sandbox_preflight: false }, { runner: "agy", sandbox_preflight: false }, { runner: "agy", skip_permissions: true } ]
-        .each do |changes|
-          set = described_class.build(config: config.merge(**changes), root: tmp, server: nil, token: nil, stop:, say:)
-          expect(set.sandbox_check).to be_nil, changes.inspect
-        end
+    it "is nil with sandbox_preflight off" do
+      set = described_class.build(config: config.merge(sandbox_preflight: false), root: tmp, server: nil, token: nil, stop:, say:)
+      expect(set.sandbox_check).to be_nil
     end
   end
 

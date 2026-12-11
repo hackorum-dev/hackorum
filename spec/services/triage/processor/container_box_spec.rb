@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe Triage::Processor::AgyBox do
+RSpec.describe Triage::Processor::ContainerBox do
   let(:log) { [] }
   let(:root) { Dir.mktmpdir }
   let(:config) { Triage::Processor::Config.load }
@@ -48,48 +48,22 @@ RSpec.describe Triage::Processor::AgyBox do
   let(:proxy_dir) { File.join(root, "proxy") }
   let(:box) { described_class.new(config:, root:, container_run: fake_run, engine: "podman", image: "img", proxy_class:) }
   let(:args) do
-    { mode: :agent, cmd: [ "agy" ], home: "/h/home", name: "triage-1", timeout: 30, out: "/o", err: "/e",
+    { cmd: [ "codex" ], home: "/h/home", name: "triage-1", timeout: 30, out: "/o", err: "/e",
       proxy_dir:, job_dir: "/j/job", env_file: "/j/env.json" }
   end
 
   after { FileUtils.remove_entry(root) }
 
-  it "starts the proxy with socket, allow list and log path" do
-    box.run(**args)
-    kw = log.first.last
-    expect(log.first.first).to eq(:new)
-    expect(kw).to eq(socket_path: "#{proxy_dir}/proxy.sock", allow: config.allow, log_path: "#{proxy_dir}/proxy.log")
-    expect(File.directory?(proxy_dir)).to be(true)
-  end
-
-  it "starts the proxy, runs, then stops it" do
-    expect(box.run(**args)).to eq(result)
+  it "runs the agent container in the job dir between the start and the stop of its proxy" do
+    expect(box.run(**args, home_env: "CODEX_HOME")).to eq(result)
     expect(log.map(&:first)).to eq(%i[new start call stop])
-  end
-
-  it "builds the agent argv" do
-    box.run(**args)
+    expect(log.first.last).to eq(socket_path: "#{proxy_dir}/proxy.sock", allow: config.allow,
+                                  log_path: "#{proxy_dir}/proxy.log")
     argv = log.find { |e| e.first == :call }[1]
-    expect(argv.first(2)).to eq(%w[podman run])
-    expect(argv.each_cons(2)).to include(%w[--name triage-1], %w[--network none])
-    expect(argv).to include("/h/home:/h/home:rw", "#{proxy_dir}:#{proxy_dir}:ro", "/j/env.json:/j/job/env.json:ro")
-    expect(argv).to include("TRIAGE_PROXY_SOCK=#{proxy_dir}/proxy.sock", "HTTPS_PROXY=http://127.0.0.1:3128")
-    expect(argv.last(2)).to eq([ "img", "agy" ])
-  end
-
-  it "sets HOME and starts above the job dir by default" do
-    box.run(**args)
-    argv = log.find { |e| e.first == :call }[1]
-    expect(argv).to include("HOME=/h/home")
-    expect(argv.each_cons(2)).to include(%w[-w /j])
-  end
-
-  it "passes the home variable and the working directory to the container" do
-    box.run(**args, home_env: "CODEX_HOME", workdir: "/j/job")
-    argv = log.find { |e| e.first == :call }[1]
-    expect(argv).to include("CODEX_HOME=/h/home")
+    expect(argv.each_cons(2)).to include(%w[--name triage-1], %w[--network none], %w[-w /j/job])
+    expect(argv).to include("/h/home:/h/home:rw", "#{proxy_dir}:#{proxy_dir}:ro", "CODEX_HOME=/h/home")
     expect(argv.grep(/\AHOME=/)).to be_empty
-    expect(argv.each_cons(2)).to include(%w[-w /j/job])
+    expect(argv.last(2)).to eq([ "img", "codex" ])
   end
 
   context "when the proxy fails to start" do
@@ -109,25 +83,12 @@ RSpec.describe Triage::Processor::AgyBox do
     end
   end
 
-  %i[login mechanical].each do |mode|
-    it "rejects #{mode} mode before starting a proxy" do
-      expect { box.run(**args.merge(mode:)) }.to raise_error(ArgumentError)
-      expect(log).to be_empty
-    end
-  end
-
   describe "#mechanical" do
-    it "runs without a proxy" do
-      expect(box.mechanical(job_dir: "/j/job", cmd: [ "pgt" ], name: "m1", timeout: 9, out: "/o", err: "/e")).to eq(result)
+    it "runs without a proxy, with the env file" do
+      expect(box.mechanical(job_dir: "/j/job", cmd: [ "pgt" ], name: "m1", timeout: 9, out: "/o", err: "/e",
+                            env_file: "/j/env.json")).to eq(result)
       expect(log.map(&:first)).to eq(%i[call])
-      argv = log.first[1]
-      expect(argv).to include("/j/job:/j/job:rw", "--network")
-      expect(argv.last(2)).to eq([ "img", "pgt" ])
-    end
-
-    it "mounts the env file" do
-      box.mechanical(job_dir: "/j/job", cmd: [ "pgt" ], name: "m1", timeout: 9, out: "/o", err: "/e", env_file: "/j/env.json")
-      expect(log.first[1]).to include("/j/env.json:/j/job/env.json:ro")
+      expect(log.first[1]).to include("/j/job:/j/job:rw", "/j/env.json:/j/job/env.json:ro", "--network")
     end
   end
 
@@ -142,10 +103,7 @@ RSpec.describe Triage::Processor::AgyBox do
 
     it "passes them to the agent container only, before the image" do
       box.run(**args)
-      expect(argv_of(log).last(4)).to eq([ "--security-opt", "seccomp=unconfined", "img", "agy" ])
-      log.clear
-      box.run(**args.merge(mode: :quota, job_dir: nil, env_file: nil))
-      expect(argv_of(log)).not_to include("seccomp=unconfined")
+      expect(argv_of(log).last(4)).to eq([ "--security-opt", "seccomp=unconfined", "img", "codex" ])
       log.clear
       box.mechanical(job_dir: "/j/job", cmd: [ "pgt" ], name: "m1", timeout: 9, out: "/o", err: "/e")
       expect(argv_of(log)).not_to include("seccomp=unconfined")

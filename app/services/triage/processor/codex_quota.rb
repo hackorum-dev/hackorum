@@ -10,14 +10,13 @@ module Triage
 
       TAIL_BYTES = 1024 * 1024
 
-      def initialize(config:, codex_home:, root: nil)
+      def initialize(config:, home:)
         @config = config
-        @codex_home = codex_home
-        @root = root.to_s
+        @home = home
       end
 
       def read
-        file = @codex_home.newest_session or return {}
+        file = @home.newest_session or return {}
         tail = read_tail(file) or return {}
         tail.lines.reverse_each do |line|
           buckets = parse_line(line)
@@ -26,19 +25,13 @@ module Triage
         {}
       end
 
-      def missing(_buckets) = []
-
       private
 
+      # the first line of a cut tail is a part of one
       def read_tail(path)
-        File.open(path, File::RDONLY | File::NOFOLLOW | File::NONBLOCK) do |f|
-          return unless f.stat.file?
-
-          f.seek([ f.size - TAIL_BYTES, 0 ].max)
-          text = f.read(TAIL_BYTES).to_s.force_encoding(Encoding::UTF_8).scrub
-          f.pos.zero? || f.size <= TAIL_BYTES ? text : text.sub(/\A[^\n]*\n/, "")
-        end
-      rescue SystemCallError
+        text = HostFile.read(path, cap: TAIL_BYTES, tail: true).force_encoding(Encoding::UTF_8).scrub
+        text.bytesize < TAIL_BYTES ? text : text.sub(/\A[^\n]*\n/, "")
+      rescue HostFile::Error
         nil
       end
 

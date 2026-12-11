@@ -1,1 +1,0 @@
-{"conversation_id":"8f9764d0-8b1c-48ae-a063-b50ad6f8e448","status":"SUCCESS","response":"42\n","duration_seconds":7.461609257,"num_turns":2,"structured_output":{"content":"hello probe","number":42},"usage":{"input_tokens":22147,"output_tokens":193,"thinking_tokens":0,"cache_read_tokens":23063,"total_tokens":22340}}
