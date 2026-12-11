@@ -4,6 +4,8 @@
 require "fileutils"
 require "open3"
 require "shellwords"
+# the whole namespace: Zeitwerk skips triage.rb once Triage is defined
+require_relative "../app/services/triage"
 require_relative "../app/services/triage/box/lock"
 require_relative "../app/services/triage/box/container"
 require_relative "../app/services/triage/box"

@@ -424,11 +424,11 @@ RSpec.describe "API v1 events", type: :request do
       end
       mixed.call(start)
       get "/api/v1/events"
-      one = captured_queries { get "/api/v1/events" }
+      one = captured_queries(cached: true) { get "/api/v1/events" }
       expect(data.size).to eq(4)
 
       2.times { |i| mixed.call(start + (i + 1).days) }
-      three = captured_queries { get "/api/v1/events" }
+      three = captured_queries(cached: true) { get "/api/v1/events" }
 
       expect(data.size).to eq(12)
       expect(data.map { |row| row["type"] }.tally.values).to eq([ 3, 3, 3, 3 ])

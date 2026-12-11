@@ -102,7 +102,7 @@ RSpec.describe FeedEvents::Backfill do
                                       occurred_at: now - 9.days, first_run: nil, previous_status: nil,
                                       verdict_changed: nil)
 
-    created = FeedEvent.find_by!(event_type: "branch.created")
+    created = FeedEvent.find_by!(event_type: "branch.created", patch_branch_id: fixture[:branch].id)
     expect(created).to have_attributes(message_id: fixture[:patch].id, author_person_id: alice.person_id,
                                        patch_branch_id: fixture[:branch].id, patch_ci_run_id: nil,
                                        occurred_at: now - 9.days + 1.minute, verdict_changed: nil)
