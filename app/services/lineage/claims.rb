@@ -100,7 +100,7 @@ module Lineage
       return drop!(run) if run.mode == "update" && base.nil?
 
       candidates = case run.mode
-      when "trailer", "discussion" then CandidateFinder.trailer_commits(run.topic)
+      when "trailer", "discussion" then Commit.for_topic(run.topic_id, sources: %w[trailer]).to_a
       when "update" then Updates.new_commits(run.topic, base)
       else []
       end.map { |c| { commit: c, origin: "trailer", overlap: nil } }

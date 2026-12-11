@@ -1,13 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Lineage::PatchsetEnumerator do
-  ENUM_PATCH = "diff --git a/src/backend/x.c b/src/backend/x.c\n--- a/src/backend/x.c\n+++ b/src/backend/x.c\n@@ -1,1 +1,2 @@\n a\n+b\n".freeze
-
-  def patch_message(topic, at, body = ENUM_PATCH)
-    m = create(:message, topic: topic, created_at: at, is_patch_submission: true)
-    create(:attachment, message: m, file_name: "0001-x.patch", body: Base64.encode64(body))
-    m
-  end
+  def patch_message(topic, at) = create(:message, :with_patch, topic: topic, created_at: at)
 
   it "orders patchsets and numbers them like the thread" do
     topic = create(:topic)
@@ -30,7 +24,7 @@ RSpec.describe Lineage::PatchsetEnumerator do
     topic = create(:topic)
     normal = patch_message(topic, 2.days.ago)
     delta = create(:message, topic: topic, created_at: 1.day.ago)
-    create(:attachment, message: delta, file_name: "fix.patch.nocfbot", body: Base64.encode64(ENUM_PATCH))
+    create(:attachment, message: delta, file_name: "fix.patch.nocfbot", body: normal.attachments.sole.body)
 
     Dir.mktmpdir do |dir|
       sets = described_class.new(topic).call(dir)
@@ -43,7 +37,7 @@ RSpec.describe Lineage::PatchsetEnumerator do
   it "keeps nocfbot false and extracts every file of a mixed message" do
     topic = create(:topic)
     m = patch_message(topic, 1.day.ago)
-    create(:attachment, message: m, file_name: "delta.patch.nocfbot", body: Base64.encode64(ENUM_PATCH))
+    create(:attachment, message: m, file_name: "delta.patch.nocfbot", body: m.attachments.sole.body)
 
     Dir.mktmpdir do |dir|
       set = described_class.new(topic).call(dir).first

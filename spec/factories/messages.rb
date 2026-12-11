@@ -13,7 +13,7 @@ FactoryBot.define do
     sequence(:body) { |n| "This is message #{n} discussing PostgreSQL features and development." }
     import_log { nil }
     created_at { 1.week.ago }
-    updated_at { 1.week.ago }
+    updated_at { created_at }
 
     trait :root_message do
       reply_to { nil }
@@ -26,11 +26,22 @@ FactoryBot.define do
 
     trait :recent do
       created_at { 1.day.ago }
-      updated_at { 1.day.ago }
     end
 
     trait :with_import_log do
       import_log { "Reference msg id not found: <missing@example.com>" }
+    end
+
+    trait :with_patch do
+      transient do
+        patch_body { "diff --git a/src/backend/x.c b/src/backend/x.c\n--- a/src/backend/x.c\n+++ b/src/backend/x.c\n@@ -1,1 +1,2 @@\n a\n+b\n" }
+      end
+
+      is_patch_submission { true }
+
+      after(:create) do |message, ctx|
+        create(:attachment, message: message, file_name: "0001-x.patch", body: Base64.encode64(ctx.patch_body))
+      end
     end
 
     trait :with_attachments do

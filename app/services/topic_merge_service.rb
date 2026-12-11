@@ -202,18 +202,10 @@ class TopicMergeService
     Topic.refresh_commit_aggregates!([ source_topic.id, target_topic.id ])
   end
 
-  # Rows follow their message. Same rule as the orchestrator after a push:
-  # only the newest patchset of the thread retires the others.
+  # rows follow their message
   def move_patch_branches!
     PatchBranch.where(topic_id: source_topic.id).update_all(topic_id: target_topic.id)
-
-    newest = Message.where(topic_id: target_topic.id, is_patch_submission: true)
-                    .order(created_at: :desc, id: :desc).pick(:id)
-    row = newest && PatchBranch.current.pushed.find_by(message_id: newest)
-    return unless row
-
-    PatchBranch.current.where(topic_id: target_topic.id).where.not(id: row.id)
-               .update_all(superseded_by_id: row.id)
+    PatchBranch.retire_older!(target_topic.id)
   end
 
   # a claimed run's bundle saw one side only, and a full run replaces the

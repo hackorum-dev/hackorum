@@ -1,17 +1,9 @@
 require "rails_helper"
 
 RSpec.describe Lineage::BundleWriter do
-  WRITER_PATCH = "diff --git a/src/backend/x.c b/src/backend/x.c\n--- a/src/backend/x.c\n+++ b/src/backend/x.c\n@@ -1,1 +1,2 @@\n a\n+b\n"
-
-  def patch_message(topic, at)
-    m = create(:message, topic: topic, created_at: at, is_patch_submission: true)
-    create(:attachment, message: m, file_name: "0001-x.patch", body: Base64.encode64(WRITER_PATCH))
-    m
-  end
-
   let(:topic) { create(:topic) }
-  let!(:m1) { patch_message(topic, 2.days.ago) }
-  let!(:m2) { patch_message(topic, 1.day.ago) }
+  let!(:m1) { create(:message, :with_patch, topic: topic, created_at: 2.days.ago) }
+  let!(:m2) { create(:message, :with_patch, topic: topic, created_at: 1.day.ago) }
   let(:run) { create(:patchset_run, topic: topic, status: "claimed", mode: "trailer") }
 
   it "writes the database half and returns the ingest index" do
@@ -58,7 +50,7 @@ RSpec.describe Lineage::BundleWriter do
     create(:commit_topic, commit: commit, topic: other, source: "trailer")
     Dir.mktmpdir do |dir|
       index = described_class.new(run: run, topic: topic, candidates: [ { commit: commit, origin: "trailer", overlap: nil } ],
-                                  mode: "trailer", branches: ->(_) { {} }).call(dir)
+                                  mode: "trailer").call(dir)
       expect(index["candidates"].sole["other_threads"]).to eq([ { "topic_id" => other.id, "verdict" => nil, "source_message_id" => nil } ])
       full = JSON.parse(File.read(File.join(dir, "index.json")))
       expect(full["candidates"].sole["other_threads"].sole).to include("topic_id" => other.id, "patchset_count" => 1)
@@ -69,7 +61,7 @@ RSpec.describe Lineage::BundleWriter do
     commit = create(:commit)
     Dir.mktmpdir do |dir|
       index = described_class.new(run: run, topic: topic, candidates: [ { commit: commit, origin: "trailer", overlap: nil } ],
-                                  mode: "lineage", branches: ->(_) { {} }).call(dir)
+                                  mode: "lineage").call(dir)
       expect(index["candidates"].sole).not_to have_key("other_threads")
     end
   end
@@ -79,22 +71,24 @@ RSpec.describe Lineage::BundleWriter do
     base = create(:patchset_run, topic: topic, status: "done", mode: "trailer", through_message: m1, raw_result: { "story" => [ "s" ] })
     Dir.mktmpdir do |dir|
       index = described_class.new(run: run, topic: topic, candidates: [ { commit: commit, origin: "trailer", overlap: nil, recheck: true } ],
-                                  mode: "update", base_run: base, branches: ->(_) { {} }).call(dir)
+                                  mode: "update", base_run: base).call(dir)
       expect(index["candidates"].sole["recheck"]).to be(true)
       expect(JSON.parse(File.read(File.join(dir, "index.json")))["candidates"].sole["recheck"]).to be(true)
     end
   end
 
-  it "calls the branches lambda when given one" do
-    create(:commit_topic, topic: topic, commit: create(:commit), source: "llm", confidence: 0.9)
+  it "folds every backport of a candidate into it, lifting a trailer origin; a lone backport stays" do
+    canonical = create(:commit)
+    b17 = create(:commit, cherry_picked_from_sha: canonical.sha, branches: [ "REL_17_STABLE" ])
+    b16 = create(:commit, cherry_picked_from_sha: canonical.sha, branches: [ "REL_16_STABLE" ])
+    lone = create(:commit, cherry_picked_from_sha: "f" * 40, branches: [ "REL_17_STABLE" ])
+    cands = [ { commit: canonical, origin: "previous" }, { commit: b17, origin: "trailer" },
+              { commit: b16, origin: "trailer" }, { commit: lone, origin: "manual" } ]
     Dir.mktmpdir do |dir|
-      seen = nil
-      branches = ->(patchsets) { seen = patchsets.size; patchsets.to_h { |p| [ p.message.id, { status: "failed" } ] } }
-      index = described_class.new(run: run, topic: topic, candidates: [], mode: "lineage", branches: branches).call(dir)
-      expect(seen).to eq(2)
-      expect(index["candidates"]).to eq([])
-      disk = JSON.parse(File.read(File.join(dir, "index.json")))
-      expect(disk["patchsets"].map { |p| p["branch"] }).to eq([ { "status" => "failed" }, { "status" => "failed" } ])
+      index = described_class.new(run: run, topic: topic, candidates: cands, mode: "lineage").call(dir)
+      expect(index["candidates"].map { |c| c.slice("sha", "origin", "backports") }).to contain_exactly(
+        { "sha" => canonical.sha, "origin" => "trailer", "backports" => contain_exactly(b17.sha, b16.sha) },
+        { "sha" => lone.sha, "origin" => "manual", "backports" => [] })
     end
   end
 
@@ -141,7 +135,7 @@ RSpec.describe Lineage::BundleWriter do
 
     it "flags late patch mail the base run did not see, whatever its date" do
       base.update!(through_message: m2, bundle_index: { "patchsets" => [ { "message_id" => m1.id }, { "message_id" => m2.id } ] })
-      late = patch_message(topic, 3.days.ago)
+      late = create(:message, :with_patch, topic: topic, created_at: 3.days.ago)
       Dir.mktmpdir do |dir|
         index = described_class.new(run: update_run, topic: topic, candidates: [], mode: "update", base_run: base).call(dir)
 

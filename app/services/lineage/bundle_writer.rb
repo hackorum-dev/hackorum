@@ -3,12 +3,11 @@ module Lineage
   class BundleWriter
     OTHER_THREAD_MODES = %w[trailer discussion update].freeze
 
-    def initialize(run:, topic:, candidates:, mode:, branches: nil, base_run: nil)
+    def initialize(run:, topic:, candidates:, mode:, base_run: nil)
       @run = run
       @topic = topic
       @candidates = candidates
       @mode = mode
-      @branches = branches || method(:existing_branches)
       @base_run = base_run
     end
 
@@ -16,7 +15,7 @@ module Lineage
       # read first: mail listed here was in the database when the bundle was built
       patch_mail_ids = @topic.messages.where(is_patch_submission: true).order(:id).pluck(:id)
       patchsets = PatchsetEnumerator.new(@topic).call(File.join(dir, "patchsets"))
-      branches = @branches.call(patchsets)
+      branches = existing_branches(patchsets)
       fresh = @base_run && Updates.new_patchset_ids(@base_run, patchsets.map(&:message))
       pairs = TriangleBuilder.new(@topic, patchsets).call
       pairs = pairs.select { |p| fresh.include?(p[:later_message_id]) || fresh.include?(p[:earlier_message_id]) } if fresh
@@ -45,7 +44,13 @@ module Lineage
 
     def existing_branches(patchsets)
       PatchBranch.where(message_id: patchsets.map { |p| p.message.id }).index_by(&:message_id)
-                 .transform_values { |r| BranchApplier.summarize(r) }
+                 .transform_values { |r| summarize(r) }
+    end
+
+    def summarize(row)
+      { status: row.status, base_sha: row.base_sha, on_master: row.on_master,
+        base_source: row.base_source, failure_stage: row.failure_stage,
+        branch_name: row.branch_name, lineage_only: row.lineage_only }
     end
 
     # the ingestor drops llm links for commits this run did not judge, so every

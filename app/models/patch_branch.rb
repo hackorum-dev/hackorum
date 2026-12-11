@@ -35,6 +35,17 @@ class PatchBranch < ApplicationRecord
   scope :ci_terminal, -> { where(ci_status: PatchCiRun::TERMINAL_STATUSES) }
   scope :current, -> { where(superseded_by_id: nil, lineage_only: false) }
 
+  # the row of the topic's newest patchset retires the other current rows, but
+  # only once its branch is pushed
+  def self.retire_older!(topic_id)
+    newest = Message.where(topic_id: topic_id, is_patch_submission: true)
+                    .order(created_at: :desc, id: :desc).pick(:id)
+    keeper = newest && current.pushed.find_by(message_id: newest)
+    return 0 unless keeper
+
+    current.where(topic_id: topic_id).where.not(id: keeper.id).update_all(superseded_by_id: keeper.id)
+  end
+
   def behind_commits(repo_state)
     return nil unless repo_state && base_commit_height
     repo_state.master_commit_height - base_commit_height

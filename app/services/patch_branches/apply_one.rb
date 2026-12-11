@@ -11,11 +11,10 @@ module PatchBranches
     # (Runner turns it into an "error" row + counters)
     attr_reader :record, :message, :save_error
 
-    def initialize(repo:, worktree:, force: false, lineage_only: false)
+    def initialize(repo:, worktree:, force: false)
       @repo = repo
       @worktree = worktree
       @force = force
-      @lineage_only = lineage_only
       @era = PatchCi::EraDetector.new(repo)
     end
 
@@ -31,10 +30,6 @@ module PatchBranches
       @message = Message.includes(:attachments, :topic).find(message_id)
       @branch_name = "t#{@message.topic_id}_#{@message.topic.chronological_index_of(@message)}"
       @record = PatchBranch.find_or_initialize_by(message_id: @message.id)
-
-      # a lineage run never takes a row CI already owns: the flag only moves
-      # one way, lineage -> CI
-      return [ :skipped, @record ] if @lineage_only && @record.persisted? && !@record.lineage_only
 
       if master_only
         # no row means no branch to rebase; building one is the normal path's
@@ -182,7 +177,7 @@ module PatchBranches
     def skippable?(content_hash)
       # a lineage row is not CI's: the normal path has to apply it again and
       # own it before anything may push it, so "already applied" does not count
-      return false if @record.lineage_only && !@lineage_only
+      return false if @record.lineage_only
 
       !@force && @record.persisted? &&
         @record.status == "applied" && @record.patch_content_hash == content_hash &&
@@ -261,11 +256,11 @@ module PatchBranches
         conflict_files: conflict_files || [],
         patch_content_hash: content_hash,
         attempted_at: now,
-        lineage_only: @lineage_only
+        lineage_only: false
       )
       @record.assign_attributes(base_columns(base_sha, on_master, base_source)) unless keep_base
       touch_master_apply(master_attempt, now: now) unless master_attempt == :unset
-      first_real_write = !@lineage_only && (@record.new_record? || @record.lineage_only_was)
+      first_real_write = @record.new_record? || @record.lineage_only_was
       @record.save!
       FeedEvents::Recorder.branch_created(@record) if first_real_write
     end

@@ -3,14 +3,9 @@ require "rails_helper"
 RSpec.describe "Lineage API", type: :request do
   include ActiveJob::TestHelper
 
-  let(:patch) { "diff --git a/src/backend/x.c b/src/backend/x.c\n--- a/src/backend/x.c\n+++ b/src/backend/x.c\n@@ -1,1 +1,2 @@\n a\n+b\n" }
-
   def thread(first_at, linked: false)
     topic = create(:topic)
-    2.times do |i|
-      m = create(:message, topic: topic, created_at: first_at + i.days, is_patch_submission: true)
-      create(:attachment, message: m, file_name: "0001-x.patch", body: Base64.encode64(patch))
-    end
+    2.times { |i| create(:message, :with_patch, topic: topic, created_at: first_at + i.days) }
     create(:commit_topic, topic: topic, commit: create(:commit), source: "trailer") if linked
     topic
   end
@@ -83,7 +78,7 @@ RSpec.describe "Lineage API", type: :request do
     expect(response).to have_http_status(:no_content)
   end
 
-  it "records a timeout from the form value and releases claims" do
+  it "releases claims and casts timed_out from the form value" do
     thread(Time.zone.parse("2022-01-01"))
     post api_lineage_claims_path, params: { worker: "box", phases: [ "lineage" ] }.to_json, headers: json_headers
     run = PatchsetRun.find(JSON.parse(response.body)["run_id"])
@@ -99,21 +94,11 @@ RSpec.describe "Lineage API", type: :request do
     expect(JSON.parse(response.body)["status"]).to eq("timeout")
   end
 
-  it "fails a run that exits 0 without uploading a result" do
+  it "never reads a result path given as a plain form value" do
     thread(Time.zone.parse("2022-01-01"))
     post api_lineage_claims_path, params: { worker: "box" }.to_json, headers: json_headers
     run = PatchsetRun.find(JSON.parse(response.body)["run_id"])
-    post result_api_lineage_claim_path(run), headers: headers, params: { exit_code: 0 }
-    expect(response).to have_http_status(:ok)
-    expect(JSON.parse(response.body)).to include("status" => "failed")
-    expect(run.reload.failure_kind).to eq("upload")
-  end
-
-  it "fails a run whose result is not a file" do
-    thread(Time.zone.parse("2022-01-01"))
-    post api_lineage_claims_path, params: { worker: "box" }.to_json, headers: json_headers
-    run = PatchsetRun.find(JSON.parse(response.body)["run_id"])
-    post result_api_lineage_claim_path(run), headers: headers, params: { exit_code: 0, result: "not a file" }
+    post result_api_lineage_claim_path(run), headers: headers, params: { exit_code: 0, result: Rails.root.join("Gemfile").to_s }
     expect(response).to have_http_status(:ok)
     expect(JSON.parse(response.body)).to include("status" => "failed")
     expect(run.reload.failure_kind).to eq("upload")

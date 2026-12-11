@@ -376,31 +376,13 @@ RSpec.describe TopicMergeService do
         create(:message, topic: topic, created_at: at, is_patch_submission: true)
       end
 
-      it "moves branch rows to the target" do
-        row = create(:patch_branch, topic: source_topic, message: patch_message(source_topic, 1.day.ago))
-
-        service.call
-
-        expect(row.reload.topic).to eq(target_topic)
-      end
-
-      it "lets the pushed newest patchset retire the other current rows" do
+      it "moves branch rows to the target, where the pushed newest patchset retires them" do
         old = create(:patch_branch, topic: source_topic, message: patch_message(source_topic, 3.days.ago), pushed_at: 3.days.ago)
         newest = create(:patch_branch, topic: target_topic, message: patch_message(target_topic, 1.hour.from_now), pushed_at: Time.current)
 
         service.call
 
-        expect(old.reload.superseded_by).to eq(newest)
-        expect(newest.reload.superseded_by).to be_nil
-      end
-
-      it "keeps both rows current while the newest patchset is unpushed" do
-        old = create(:patch_branch, topic: source_topic, message: patch_message(source_topic, 3.days.ago), pushed_at: 3.days.ago)
-        newest = create(:patch_branch, topic: target_topic, message: patch_message(target_topic, 1.hour.from_now), status: "failed")
-
-        service.call
-
-        expect([ old, newest ].map { |r| r.reload.superseded_by_id }).to eq([ nil, nil ])
+        expect(old.reload).to have_attributes(topic_id: target_topic.id, superseded_by_id: newest.id)
       end
     end
 

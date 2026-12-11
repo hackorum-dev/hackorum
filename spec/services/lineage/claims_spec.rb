@@ -3,18 +3,10 @@ require "rails_helper"
 RSpec.describe Lineage::Claims do
   include ActiveJob::TestHelper
 
-  let(:patch) { "diff --git a/src/backend/x.c b/src/backend/x.c\n--- a/src/backend/x.c\n+++ b/src/backend/x.c\n@@ -1,1 +1,2 @@\n a\n+b\n" }
-
-  def patch_message(topic, at)
-    m = create(:message, topic: topic, created_at: at, is_patch_submission: true)
-    create(:attachment, message: m, file_name: "0001-x.patch", body: Base64.encode64(patch))
-    m
-  end
-
   def thread(first_at, linked: false)
     topic = create(:topic)
-    patch_message(topic, first_at)
-    patch_message(topic, first_at + 1.day)
+    create(:message, :with_patch, topic: topic, created_at: first_at)
+    create(:message, :with_patch, topic: topic, created_at: first_at + 1.day)
     create(:commit_topic, topic: topic, commit: create(:commit), source: "trailer") if linked
     topic
   end
@@ -276,7 +268,7 @@ RSpec.describe Lineage::Claims do
     expect(first.reload.status).to eq("done")
     expect(Lineage::Queue.phase_scope("update")).not_to include(topic)
 
-    v3 = patch_message(topic, Time.zone.parse("2022-01-05"))
+    v3 = create(:message, :with_patch, topic: topic, created_at: Time.zone.parse("2022-01-05"))
     create(:message, topic: topic, created_at: Time.zone.parse("2022-01-06"), is_patch_submission: true)
     expect(Lineage::Queue.phase_scope("update")).to include(topic)
 

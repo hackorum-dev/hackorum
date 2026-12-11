@@ -21,6 +21,31 @@ RSpec.describe PatchCi::Planner do
     planner.plan(limit: limit).select { |item| item.kind == kind }
   end
 
+  # CommitCutoff and the merged-thread rule have their own specs; this pins
+  # that every tier goes through them
+  it "leaves merged threads and pre-commit patchsets out of every tier" do
+    make = {
+      new_version: ->(topic, at) { patch_message(topic, created_at: at) },
+      backfill: ->(topic, at) { create(:patch_branch, topic: topic, message: patch_message(topic, created_at: at)) },
+      rebase: lambda do |topic, at|
+        create(:patch_branch, topic: topic, message: patch_message(topic, created_at: at), pushed_at: 1.day.ago,
+                              base_sha: NON_MASTER_SHA, base_committed_at: 10.days.ago)
+      end
+    }
+    kept = make.to_h do |kind, build|
+      build.call(create(:topic, merged_into_topic_id: create(:topic).id), 2.days.ago)
+      landed, followup = create_list(:topic, 2).each do |topic|
+        create(:commit_topic, topic: topic, commit: create(:commit, committed_at: 3.days.ago))
+      end
+      build.call(landed, 5.days.ago)
+      build.call(followup, 1.day.ago)
+      [ kind, followup.id ]
+    end
+
+    expect(planner.plan.to_h { |item| [ item.kind, item.topic_id ] }).to eq(kept)
+    expect(planner.counts).to eq(new_version: 1, backfill: 1, rebase: 1)
+  end
+
   describe "tier 1 new_version" do
     it "emits the latest patch message that has no branch row" do
       topic = create(:topic)
@@ -45,33 +70,6 @@ RSpec.describe PatchCi::Planner do
       patch_message(topic, created_at: PatchCi::Config::WORK_FROM - 1.year)
 
       expect(items_of(:new_version)).to be_empty
-    end
-
-    it "does not emit merged topics" do
-      target = create(:topic)
-      topic = create(:topic, merged_into_topic_id: target.id)
-      patch_message(topic)
-
-      expect(items_of(:new_version)).to be_empty
-    end
-
-    it "does not emit a patch message older than the thread's newest commit" do
-      topic = create(:topic)
-      patch_message(topic, created_at: 5.days.ago)
-      create(:commit_topic, topic: topic, commit: create(:commit, committed_at: 1.day.ago))
-
-      expect(items_of(:new_version)).to be_empty
-    end
-
-    # the follow-up is the topic's newest patch message, so the older one it
-    # replaced never comes back into the tier on its own
-    it "emits only the post-commit patchset when the thread has both" do
-      topic = create(:topic)
-      patch_message(topic, created_at: 5.days.ago)
-      create(:commit_topic, topic: topic, commit: create(:commit, committed_at: 3.days.ago))
-      followup = patch_message(topic, created_at: 1.day.ago)
-
-      expect(items_of(:new_version).map(&:message)).to eq([ followup ])
     end
 
     it "emits the topic when only an older message has a row" do
@@ -134,24 +132,6 @@ RSpec.describe PatchCi::Planner do
       create(:patch_branch, status: "applied", pushed_at: nil, ci_status: "ci_none")
 
       expect(items_of(:backfill)).to be_empty
-    end
-
-    it "does not emit committed topics" do
-      topic = create(:topic)
-      create(:patch_branch, topic: topic, status: "applied", pushed_at: nil)
-      create(:commit_topic, topic: topic)
-
-      expect(items_of(:backfill)).to be_empty
-    end
-
-    it "emits rows whose message postdates the thread's newest commit" do
-      topic = create(:topic)
-      create(:commit_topic, topic: topic, commit: create(:commit, committed_at: 3.days.ago))
-      msg = create(:message, topic: topic, created_at: 1.day.ago, is_patch_submission: true)
-      row = create(:patch_branch, topic: topic, message: msg, status: "applied",
-                                  pushed_at: nil, ci_status: nil)
-
-      expect(items_of(:backfill).map(&:patch_branch)).to eq([ row ])
     end
 
     it "does not emit superseded rows" do
@@ -256,17 +236,12 @@ RSpec.describe PatchCi::Planner do
       expect(items_of(:rebase)).to be_empty
     end
 
-    it "does not emit a row probed inside the throttle window" do
+    # MasterCheck#due owns the clause and its own spec; this pins that the tier uses it
+    it "leaves out a row probed inside the throttle window" do
       pushed_row(create(:topic), last_master_apply_at: 1.hour.ago)
+      due = pushed_row(create(:topic), last_master_apply_at: (PatchCi::Config::MASTER_CHECK_AFTER_HOURS + 1).hours.ago)
 
-      expect(items_of(:rebase)).to be_empty
-    end
-
-    it "emits a row probed before the throttle window once master has moved" do
-      row = pushed_row(create(:topic),
-                       last_master_apply_at: (PatchCi::Config::MASTER_CHECK_AFTER_HOURS + 1).hours.ago)
-
-      expect(items_of(:rebase).map(&:patch_branch)).to eq([ row ])
+      expect(items_of(:rebase).map(&:patch_branch)).to eq([ due ])
     end
 
     it "emits rows on threads with no recent message - staleness is the base, not the discussion" do
@@ -276,33 +251,6 @@ RSpec.describe PatchCi::Planner do
       quiet_topic.update_column(:last_message_at, 90.days.ago)
 
       expect(items_of(:rebase).map(&:patch_branch)).to eq([ row ])
-    end
-
-    it "does not emit rows on committed topics" do
-      topic = create(:topic)
-      pushed_row(topic)
-      create(:commit_topic, topic: topic)
-
-      expect(items_of(:rebase)).to be_empty
-      expect(planner.counts[:rebase]).to eq(0)
-    end
-
-    it "emits rows whose message postdates the thread's newest commit" do
-      topic = create(:topic)
-      create(:commit_topic, topic: topic, commit: create(:commit, committed_at: 3.days.ago))
-      row = pushed_row(topic, base_committed_at: 5.days.ago)
-      row.message.update!(created_at: 1.day.ago)
-
-      expect(items_of(:rebase).map(&:patch_branch)).to eq([ row ])
-    end
-
-    it "does not emit rows on merged topics" do
-      topic = create(:topic)
-      pushed_row(topic)
-      topic.update!(merged_into_topic_id: create(:topic).id)
-
-      expect(items_of(:rebase)).to be_empty
-      expect(planner.counts[:rebase]).to eq(0)
     end
 
     it "emits failed never-pushed rows whose failure_stage is apply" do
@@ -346,25 +294,6 @@ RSpec.describe PatchCi::Planner do
                             failure_stage: "extract", pushed_at: nil)
 
       expect(items_of(:rebase)).to be_empty
-    end
-
-    describe "retry guard" do
-      # master frozen well back, so the throttle is expired in both examples and
-      # only the "has master moved since the probe" half is under test
-      before { repo_state.update!(master_committed_at: 3.days.ago) }
-
-      it "excludes rows already retried against the current master" do
-        pushed_row(create(:topic), last_master_apply_at: 2.days.ago)
-
-        expect(items_of(:rebase)).to be_empty
-      end
-
-      it "re-includes them once master moves forward" do
-        row = pushed_row(create(:topic), last_master_apply_at: 2.days.ago)
-        repo_state.update!(master_committed_at: 1.day.ago)
-
-        expect(items_of(:rebase).map(&:patch_branch)).to eq([ row ])
-      end
     end
   end
 

@@ -1,6 +1,18 @@
 require "rails_helper"
 
 RSpec.describe EmailIngestor do
+  def raw_mail(id:, from: "sender@example.com", subject: "Test Subject", in_reply_to: nil, references: nil,
+               date: Time.current, headers: nil, body: "This is the email body.")
+    lines = [ "From: #{from}", "To: list@example.com", "Subject: #{subject}", "Message-ID: <#{id}>" ]
+    lines << "In-Reply-To: #{in_reply_to}" if in_reply_to
+    lines << "References: #{references}" if references
+    lines << "Date: #{date.respond_to?(:rfc2822) ? date.rfc2822 : date}" if date
+    lines << headers if headers
+    "#{lines.join("\n")}\n\n#{body}\n"
+  end
+
+  def multipart(kind = "mixed") = "MIME-Version: 1.0\nContent-Type: multipart/#{kind}; boundary=\"b\""
+
   describe "default alias" do
     let(:person) { create(:person) }
 
@@ -59,17 +71,7 @@ RSpec.describe EmailIngestor do
     let(:user1) { create(:user, username: "user1") }
     let(:user2) { create(:user, username: "user2") }
 
-    let(:raw_email) do
-      <<~EMAIL
-        From: sender@example.com
-        To: recipient@example.com
-        Subject: Test Subject
-        Message-ID: <test123@example.com>
-        Date: #{Time.current.rfc2822}
-
-        This is the email body.
-      EMAIL
-    end
+    let(:raw_email) { raw_mail(id: "test123@example.com") }
 
     before do
       allow_any_instance_of(described_class).to receive(:create_users).and_return([])
@@ -82,8 +84,8 @@ RSpec.describe EmailIngestor do
         sender_alias = create(:alias, email: "sender@example.com", user: user1)
         allow_any_instance_of(described_class).to receive(:build_from_aliases).and_return([ sender_alias ])
         other = create(:message, message_id: "other@example.com")
-        raw = raw_email.sub("This is the email body.", "see https://postgr.es/m/other@example.com")
-        ingestor.ingest_raw(raw, mailing_list: mailing_list)
+        ingestor.ingest_raw(raw_mail(id: "test123@example.com", body: "see https://postgr.es/m/other@example.com"),
+                            mailing_list: mailing_list)
 
         mine = Message.find_by!(message_id: "test123@example.com").topic
         expect(TopicLink.where(kind: "mention").pluck(:topic_id, :other_topic_id, :direction))
@@ -120,8 +122,7 @@ RSpec.describe EmailIngestor do
 
         reply_sender = create(:user, username: "replier")
         reply_sender_alias = create(:alias, email: "replier@example.com", user: reply_sender)
-        reply_email = raw_email.gsub("<test123@example.com>", "<reply123@example.com>")
-        reply_email = reply_email.gsub("Subject: Test Subject", "Subject: Re: Test Subject\nIn-Reply-To: <test123@example.com>")
+        reply_email = raw_mail(id: "reply123@example.com", subject: "Re: Test Subject", in_reply_to: "<test123@example.com>")
         allow_any_instance_of(described_class).to receive(:build_from_aliases).and_return([ reply_sender_alias ])
 
         reply_message = nil
@@ -141,17 +142,7 @@ RSpec.describe EmailIngestor do
     let(:mailing_list) { create(:mailing_list, identifier: "pgsql-hackers", display_name: "hackers") }
     let(:other_list) { create(:mailing_list, identifier: "pgsql-bugs", display_name: "bugs") }
 
-    let(:raw_email) do
-      <<~EMAIL
-        From: sender@example.com
-        To: recipient@example.com
-        Subject: Test Subject
-        Message-ID: <list-test-123@example.com>
-        Date: #{Time.current.rfc2822}
-
-        This is the email body.
-      EMAIL
-    end
+    let(:raw_email) { raw_mail(id: "list-test-123@example.com") }
 
     it "links the new message and its topic to the list" do
       msg = ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
@@ -193,17 +184,7 @@ RSpec.describe EmailIngestor do
       )
     }
 
-    let(:raw_echo) {
-      <<~EML
-        From: Sender <sender@example.com>
-        To: pgsql-test@example.com
-        Subject: Re: hi
-        Message-ID: <echo-test-1@hackorum.local>
-        Date: #{Time.current.rfc2822}
-
-        sent body
-      EML
-    }
+    let(:raw_echo) { raw_mail(id: "echo-test-1@hackorum.local", from: "Sender <sender@example.com>", subject: "Re: hi", body: "sent body") }
 
     it "flips pending to sent, attaches the list and does not double-count" do
       initial = topic.reload.message_count
@@ -243,19 +224,11 @@ RSpec.describe EmailIngestor do
 
     let(:gmail_echo_id) { "CABx_real_gmail_id@mail.gmail.com" }
     let(:echo_body) { "#{pending_body}\n\n-- \nList footer goes here" }
-    let(:raw_echo) {
-      <<~EML
-        From: Sender <sender@example.com>
-        To: pgsql-test@example.com
-        Subject: [PGSQL] Re: Topic
-        Message-ID: <#{gmail_echo_id}>
-        In-Reply-To: <#{parent_id}>
-        References: <#{parent_id}>
-        Date: #{Time.current.rfc2822}
-
-        #{echo_body}
-      EML
-    }
+    let(:echo_headers) { nil }
+    let(:raw_echo) do
+      raw_mail(id: gmail_echo_id, from: "Sender <sender@example.com>", subject: "[PGSQL] Re: Topic",
+               in_reply_to: "<#{parent_id}>", references: "<#{parent_id}>", headers: echo_headers, body: echo_body)
+    end
 
     it "flips pending to sent, rewrites message_id and attaches the list, without a duplicate" do
       expect {
@@ -310,18 +283,9 @@ RSpec.describe EmailIngestor do
     context "with a short body and attachments" do
       let(:pending_body) { "v3 attached." }
       let(:echo_file_name) { "v3-0001-fix.patch" }
-      let(:raw_echo) {
-        <<~EML
-          From: Sender <sender@example.com>
-          To: pgsql-test@example.com
-          Subject: [PGSQL] Re: Topic
-          Message-ID: <#{gmail_echo_id}>
-          In-Reply-To: <#{parent_id}>
-          References: <#{parent_id}>
-          Date: #{Time.current.rfc2822}
-          MIME-Version: 1.0
-          Content-Type: multipart/mixed; boundary="b"
-
+      let(:echo_headers) { multipart }
+      let(:echo_body) do
+        <<~BODY
           --b
           Content-Type: text/plain; charset=UTF-8
 
@@ -333,8 +297,8 @@ RSpec.describe EmailIngestor do
 
           diff --git a/x b/x
           --b--
-        EML
-      }
+        BODY
+      end
 
       before { create(:attachment, message: pending, file_name: "v3-0001-fix.patch") }
 
@@ -399,17 +363,7 @@ RSpec.describe EmailIngestor do
     let(:ingestor) { described_class.new }
     let(:mailing_list) { create(:mailing_list) }
 
-    def raw_email(body, message_id: "inline-diff-1@example.com")
-      <<~EMAIL
-        From: sender@example.com
-        To: recipient@example.com
-        Subject: Inline patch
-        Message-ID: <#{message_id}>
-        Date: #{Time.current.rfc2822}
-
-        #{body}
-      EMAIL
-    end
+    def raw_email(body) = raw_mail(id: "inline-diff-1@example.com", subject: "Inline patch", body: body)
 
     it "populates patch_submission_files for inline-diff messages with no attachments" do
       body = "Here is a patch:\n\n--- a/src/inline.c\n+++ b/src/inline.c\n@@ -1 +1 @@\n-old\n+new\n"
@@ -434,17 +388,7 @@ RSpec.describe EmailIngestor do
     let(:ingestor) { described_class.new }
     let(:mailing_list) { create(:mailing_list) }
 
-    def raw_email_at(sent_at, message_id:)
-      <<~EMAIL
-        From: sender@example.com
-        To: recipient@example.com
-        Subject: Dated mail
-        Message-ID: <#{message_id}>
-        Date: #{sent_at.rfc2822}
-
-        body text
-      EMAIL
-    end
+    def raw_email_at(sent_at, message_id:) = raw_mail(id: message_id, date: sent_at, body: "body text")
 
     it "resyncs the topic and participant timestamps when a corrected date moves it later" do
       original = Time.zone.parse("2026-01-10 12:00:00")
@@ -483,82 +427,63 @@ RSpec.describe EmailIngestor do
     let(:list) { create(:mailing_list) }
     let(:ingestor) { described_class.new }
 
-    def raw(headers, body = "hello\n")
-      "From: Alice <alice@example.com>\nTo: list@example.com\nSubject: Topic\n#{headers}\n\n#{body}"
-    end
+    def raw(id, **opts) = raw_mail(id: id, from: "Alice <alice@example.com>", subject: "Topic", date: nil, body: "hello", **opts)
 
     it "threads multi-id and prose In-Reply-To headers" do
-      parent = ingestor.ingest_raw(raw("Message-ID: <p1@x>"), mailing_list: list)
-      a = ingestor.ingest_raw(raw("Message-ID: <c1@x>\nIn-Reply-To: <zz@x> <p1@x>"), mailing_list: list)
-      b = ingestor.ingest_raw(raw("Message-ID: <c2@x>\nIn-Reply-To: Your message of Mon <p1@x>"), mailing_list: list)
+      parent = ingestor.ingest_raw(raw("p1@x"), mailing_list: list)
+      a = ingestor.ingest_raw(raw("c1@x", in_reply_to: "<zz@x> <p1@x>"), mailing_list: list)
+      b = ingestor.ingest_raw(raw("c2@x", in_reply_to: "Your message of Mon <p1@x>"), mailing_list: list)
 
       expect(a.reply_to_message_id).to eq("p1@x")
       expect(b.reply_to).to eq(parent)
     end
 
     it "uses the nearest known reference" do
-      root = ingestor.ingest_raw(raw("Message-ID: <r@x>"), mailing_list: list)
-      mid = ingestor.ingest_raw(raw("Message-ID: <m@x>\nIn-Reply-To: <r@x>"), mailing_list: list)
-      leaf = ingestor.ingest_raw(raw("Message-ID: <l@x>\nReferences: <r@x> <m@x>"), mailing_list: list)
+      root = ingestor.ingest_raw(raw("r@x"), mailing_list: list)
+      mid = ingestor.ingest_raw(raw("m@x", in_reply_to: "<r@x>"), mailing_list: list)
+      leaf = ingestor.ingest_raw(raw("l@x", references: "<r@x> <m@x>"), mailing_list: list)
 
       expect(leaf.reply_to).to eq(mid)
       expect(root).to be_present
     end
 
     it "mentions every To and Cc address once" do
-      msg = ingestor.ingest_raw(raw("Message-ID: <cc@x>\nCc: bob@example.com, carol@example.com, Alice <alice2@example.com>"), mailing_list: list)
+      msg = ingestor.ingest_raw(raw("cc@x", headers: "Cc: bob@example.com, carol@example.com, Alice <alice2@example.com>"), mailing_list: list)
 
       expect(msg.mentions.map { |m| m.alias.email }).to contain_exactly("list@example.com", "bob@example.com", "carol@example.com", "alice2@example.com")
     end
 
     it "falls back to the html part when there is no text part" do
-      html = <<~MAIL
-        Message-ID: <html@x>
-        MIME-Version: 1.0
-        Content-Type: multipart/alternative; boundary="b"
-
-        --b
-        Content-Type: text/html; charset=UTF-8
-
-        <p>Hello <b>world</b></p>
-        --b--
-      MAIL
-      msg = ingestor.ingest_raw(raw(html.chomp, ""), mailing_list: list)
+      html = "--b\nContent-Type: text/html; charset=UTF-8\n\n<p>Hello <b>world</b></p>\n--b--"
+      msg = ingestor.ingest_raw(raw("html@x", headers: multipart("alternative"), body: html), mailing_list: list)
 
       expect(msg.body).to include("Hello world")
     end
 
     it "strips NUL from encoded subjects" do
-      msg = ingestor.ingest_raw(raw("Message-ID: <nul@x>").sub("Subject: Topic", "Subject: =?UTF-8?Q?hi=00there?="), mailing_list: list)
+      msg = ingestor.ingest_raw(raw("nul@x", subject: "=?UTF-8?Q?hi=00there?="), mailing_list: list)
 
       expect(msg.subject).to eq("hithere")
     end
 
     it "does not crash on an unparseable trusted Date" do
-      msg = ingestor.ingest_raw(raw("Message-ID: <date@x>\nDate: Mon, 32 Foo 2024 99:99:99"), mailing_list: list, trust_date: true)
+      msg = ingestor.ingest_raw(raw("date@x", date: "Mon, 32 Foo 2024 99:99:99"), mailing_list: list, trust_date: true)
 
       expect(msg).to be_persisted
     end
   end
+
   describe "#ingest_raw feed events" do
     let(:ingestor) { described_class.new }
     let(:mailing_list) { create(:mailing_list) }
 
     def raw_email(date: Time.current, id: "feed-1@example.com")
-      <<~EMAIL
-        From: Sender <sender@example.com>
-        To: list@example.com
-        Subject: A patch
-        Message-ID: <#{id}>
-        Date: #{date.rfc2822}
-        MIME-Version: 1.0
-        Content-Type: multipart/mixed; boundary="XX"
-
-        --XX
+      raw_mail(id: id, from: "Sender <sender@example.com>", subject: "A patch", date: date, headers: multipart, body: <<~BODY)
+        --b
         Content-Type: text/plain
 
         Patch attached.
-        --XX
+        --b
         Content-Type: text/x-diff
         Content-Disposition: attachment; filename="0001-fix.patch"
 
@@ -568,8 +493,8 @@ RSpec.describe EmailIngestor do
         @@ -1 +1 @@
         -a
         +b
-        --XX--
-      EMAIL
+        --b--
+      BODY
     end
 
     def types_of(message)

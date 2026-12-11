@@ -16,6 +16,31 @@ RSpec.describe PatchCiRun do
     expect(second.save).to be(true)
   end
 
+  describe ".settled_keys" do
+    let(:branch) { create(:patch_branch, pushed_head_sha: "a" * 40) }
+
+    def stored(id, sha: "a" * 40, **attrs)
+      create(:patch_ci_run, patch_branch: branch, github_run_id: id, head_sha: sha, payload: { "schema" => 1 }, **attrs)
+    end
+
+    it "settles promoted runs, runs a re-run replaced and runs the branch moved past" do
+      branch.update!(latest_ci_run_id: stored(7).id)
+      stored(8)
+      other = create(:patch_branch, pushed_head_sha: "b" * 40)
+      create(:patch_ci_run, patch_branch: other, github_run_id: 9, head_sha: "a" * 40, payload: { "schema" => 1 })
+
+      expect(described_class.settled_keys([ 7, 8, 9, 10 ])).to contain_exactly([ 7, 1 ], [ 8, 1 ], [ 9, 1 ])
+    end
+
+    it "keeps re-reading an unpromoted verdict of the pushed sha, an ingest error and a running run" do
+      stored(7)
+      stored(8, sha: "c" * 40, status: "infra_error", payload: { "ingest_error" => "boom" })
+      stored(9, status: "running")
+
+      expect(described_class.settled_keys([ 7, 8, 9 ])).to be_empty
+    end
+  end
+
   it "cascades at the database level when callbacks are bypassed" do
     run = create(:patch_ci_run)
     branch = run.patch_branch

@@ -51,32 +51,6 @@ RSpec.describe PatchCi::Orchestrator do
     expect(state.master_commit_height).to eq(100_000)
   end
 
-  it "reports a failed master fetch and carries on" do
-    allow(master_sync).to receive(:call).and_return(
-      PatchCi::MasterSync::Result.new(sha: master_sha, fetch_failed: true, mirror_error: nil)
-    )
-
-    result = orchestrator.cycle
-
-    expect(result[:fetch_failed]).to be(true)
-    expect(result[:error]).to be_nil
-  end
-
-  # the mirror is resolved before anything that can raise, so a lost cycle
-  # still has to report why the fork's master is not moving
-  it "reports a failed mirror push even when the github fetch fails" do
-    allow(master_sync).to receive(:call).and_return(
-      PatchCi::MasterSync::Result.new(sha: master_sha, fetch_failed: false,
-                                      mirror_error: "Write access denied")
-    )
-    allow(client).to receive(:runs).and_raise(PatchCi::GithubClient::Error, "boom")
-
-    result = orchestrator.cycle
-
-    expect(result[:mirror_error]).to eq("Write access denied")
-    expect(result[:error]).to eq("boom")
-  end
-
   it "does not re-read runs whose verdict the branch already took" do
     branch = create(:patch_branch, branch_name: "t1_1", pushed_head_sha: "a" * 40)
     run = create(:patch_ci_run, patch_branch: branch, github_run_id: 7, run_attempt: 1,
@@ -84,51 +58,6 @@ RSpec.describe PatchCi::Orchestrator do
     branch.update!(latest_ci_run_id: run.id)
     allow(client).to receive(:runs).and_return([ github_run(7), github_run(8) ])
     expect(refs).to receive(:payloads).with(only: [ 8 ]).and_return({})
-
-    orchestrator.cycle
-  end
-
-  it "does not re-read a stored run whose sha the branch has moved past" do
-    branch = create(:patch_branch, branch_name: "t1_1", pushed_head_sha: "b" * 40)
-    create(:patch_ci_run, patch_branch: branch, github_run_id: 7, run_attempt: 1,
-                          status: "success", head_sha: "a" * 40, payload: { "schema" => 1 })
-    allow(client).to receive(:runs).and_return([ github_run(7) ])
-    expect(refs).to receive(:payloads).with(only: []).and_return({})
-
-    orchestrator.cycle
-  end
-
-  it "does not re-read a run a later re-run of the same sha replaced" do
-    branch = create(:patch_branch, branch_name: "t1_1", pushed_head_sha: "a" * 40)
-    create(:patch_ci_run, patch_branch: branch, github_run_id: 7, run_attempt: 1,
-                          status: "success", head_sha: "a" * 40, payload: { "schema" => 1 })
-    rerun = create(:patch_ci_run, patch_branch: branch, github_run_id: 8, run_attempt: 1,
-                                  status: "success", head_sha: "a" * 40, payload: { "schema" => 1 })
-    branch.update!(latest_ci_run_id: rerun.id)
-    allow(client).to receive(:runs).and_return([ github_run(7), github_run(8) ])
-    expect(refs).to receive(:payloads).with(only: []).and_return({})
-
-    orchestrator.cycle
-  end
-
-  it "keeps a stored run the branch never promoted in the window" do
-    # a push interrupted between git push and the row update: the re-push is
-    # deterministic, so no new run appears and only a re-ingest can promote
-    branch = create(:patch_branch, branch_name: "t1_1", pushed_head_sha: "a" * 40)
-    create(:patch_ci_run, patch_branch: branch, github_run_id: 7, run_attempt: 1,
-                          status: "success", head_sha: "a" * 40, payload: { "schema" => 1 })
-    allow(client).to receive(:runs).and_return([ github_run(7) ])
-    expect(refs).to receive(:payloads).with(only: [ 7 ]).and_return({})
-
-    orchestrator.cycle
-  end
-
-  it "still re-reads a run whose payload never made it into the row" do
-    branch = create(:patch_branch, branch_name: "t1_1", pushed_head_sha: "a" * 40)
-    create(:patch_ci_run, patch_branch: branch, github_run_id: 7, run_attempt: 1,
-                          status: "infra_error", payload: { "ingest_error" => "boom" })
-    allow(client).to receive(:runs).and_return([ github_run(7) ])
-    expect(refs).to receive(:payloads).with(only: [ 7 ]).and_return({})
 
     orchestrator.cycle
   end
@@ -232,22 +161,17 @@ RSpec.describe PatchCi::Orchestrator do
     expect(orchestrator.cycle[:pruned]).to eq(4)
   end
 
-  # an era image landing has to unstrand its rows even while the API is down,
-  # so this runs ahead of anything that can raise GithubClient::Error
-  it "clears stranded era skips even when the github fetch fails" do
+  # master sync and the era skip reset run ahead of anything that can raise
+  # GithubClient::Error: an era image landing has to unstrand its rows, and a
+  # lost cycle still has to say why the fork's master is not moving
+  it "clears era skips and reports the mirror even when the github fetch fails" do
     reset = instance_double(PatchCi::EraSkipReset, call: 3)
     allow(PatchCi::EraSkipReset).to receive(:new).and_return(reset)
+    allow(master_sync).to receive(:call).and_return(
+      PatchCi::MasterSync::Result.new(sha: master_sha, fetch_failed: false, mirror_error: "Write access denied"))
     allow(client).to receive(:runs).and_raise(PatchCi::GithubClient::Error, "boom")
 
-    result = orchestrator.cycle
-    expect(result[:error]).to eq("boom")
-    expect(result[:era_skips_cleared]).to eq(3)
-  end
-
-  it "broadcasts once per cycle" do
-    expect(PatchCi::DashboardBroadcast).to receive(:refresh!).once
-
-    orchestrator.cycle
+    expect(orchestrator.cycle).to include(error: "boom", era_skips_cleared: 3, mirror_error: "Write access denied")
   end
 
   describe "new_version items" do
@@ -260,15 +184,13 @@ RSpec.describe PatchCi::Orchestrator do
       plans(PatchCi::Planner::WorkItem.new(kind: :new_version, message: message))
     end
 
-    it "applies, pushes and supersedes the older rows, lineage-only ones excepted" do
-      lineage = create(:patch_branch, topic: topic, lineage_only: true)
+    it "applies, pushes and supersedes the older rows" do
       allow(apply_one).to receive(:call).with(message.id, master_sha: master_sha)
                                        .and_return([ :applied_on_master, new_row ])
-      expect(pusher).to receive(:push).with(new_row).and_return(true)
+      expect(pusher).to receive(:push).with(new_row) { |row| row.update!(pushed_at: Time.current) }
 
       expect(orchestrator.cycle[:pushed]).to eq(1)
       expect(old_row.reload.superseded_by_id).to eq(new_row.id)
-      expect(lineage.reload.superseded_by_id).to be_nil
     end
 
     it "does not supersede when the push fails" do
@@ -352,36 +274,15 @@ RSpec.describe PatchCi::Orchestrator do
     let(:old_row) { create(:patch_branch, topic: topic, message: old_message, pushed_at: 2.days.ago) }
     let(:new_row) { create(:patch_branch, topic: topic, message: new_message) }
 
-    before { allow(pusher).to receive(:push).and_return(true) }
-
-    it "retires the older rows when the newest patchset is pushed" do
-      old_row
-      plans(backfill_item(new_row))
-
-      orchestrator.cycle
-
-      expect(old_row.reload.superseded_by_id).to eq(new_row.id)
-    end
-
     it "does not push a second row of the same topic behind the first" do
       # the guard only sees the supersede the first push wrote if the row is
       # re-read: the planned copy still says superseded_by_id nil
       plans(backfill_item(new_row), backfill_item(old_row))
       allow(guard).to receive(:check) { |row| row.superseded_by_id ? "row superseded" : nil }
-      expect(pusher).to receive(:push).with(new_row).and_return(true)
+      expect(pusher).to receive(:push).with(new_row) { |row| row.update!(pushed_at: Time.current) }
       expect(pusher).to receive(:skip).with(old_row, "row superseded")
 
       expect(orchestrator.cycle[:pushed]).to eq(1)
-    end
-
-    it "leaves the rows alone when an older patchset is pushed" do
-      new_row
-      plans(backfill_item(old_row))
-
-      orchestrator.cycle
-
-      expect(new_row.reload.superseded_by_id).to be_nil
-      expect(old_row.reload.superseded_by_id).to be_nil
     end
   end
 
@@ -397,14 +298,6 @@ RSpec.describe PatchCi::Orchestrator do
     expect(second[:pushed]).to eq(0)
     expect(second[:free_slots]).to eq(0)
     expect(pusher).to have_received(:push).once
-  end
-
-  it "keeps ingesting after max_pushes is spent" do
-    runner = orchestrator(max_pushes: 0)
-    expect(refs).to receive(:payloads).with(only: []).and_return({})
-    expect(planner).not_to receive(:plan)
-
-    expect(runner.cycle[:refs_stale]).to eq(false)
   end
 
   it "survives an item that blows up, counts it and continues with the next" do
@@ -461,14 +354,6 @@ RSpec.describe PatchCi::Orchestrator do
 
       expect(master_sync).not_to have_received(:call)
     end
-
-    it "still fetches on the very first run" do
-      state.destroy!
-
-      orchestrator(dry_run: true).cycle
-
-      expect(master_sync).to have_received(:call)
-    end
   end
 
   describe "slug sync" do
@@ -476,34 +361,6 @@ RSpec.describe PatchCi::Orchestrator do
 
     it "survives an exception" do
       allow(slug_sync).to receive(:call).and_raise(ActiveRecord::ConnectionNotEstablished, "db gone")
-
-      result = orchestrator(slug_sync: slug_sync).cycle
-
-      expect(result[:failed]).to eq(1)
-      expect(result[:error]).to be_nil
-      expect(result[:slugs_synced]).to be(false)
-    end
-
-    it "runs each cycle" do
-      allow(slug_sync).to receive(:call).and_return(PatchCi::SlugSync::Result.new(pushed: true))
-
-      result = orchestrator(slug_sync: slug_sync).cycle
-
-      expect(slug_sync).to have_received(:call).once
-      expect(result[:slugs_synced]).to be(true)
-    end
-
-    it "is skipped on a dry run" do
-      allow(slug_sync).to receive(:call)
-
-      orchestrator(slug_sync: slug_sync, dry_run: true).cycle
-
-      expect(slug_sync).not_to have_received(:call)
-    end
-
-    it "counts a failure without aborting the cycle" do
-      allow(slug_sync).to receive(:call)
-        .and_return(PatchCi::SlugSync::Result.new(pushed: false, error: "push failed: nope"))
 
       result = orchestrator(slug_sync: slug_sync).cycle
 

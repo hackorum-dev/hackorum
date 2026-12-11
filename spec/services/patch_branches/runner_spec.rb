@@ -1,35 +1,16 @@
 require "rails_helper"
 
 RSpec.describe PatchBranches::Runner do
-  include PatchSeriesHelper
+  include_context "git patch sandbox"
 
-  around do |example|
-    Dir.mktmpdir do |dir|
-      @repo_dir = File.join(dir, "repo")
-      @patch_dir = File.join(dir, "patches")
-      @worktrees_dir = File.join(dir, "worktrees")
-      FileUtils.mkdir_p(@patch_dir)
-      example.run
-    end
-  end
-
-  let(:fixture) { GitFixtureRepo.new(@repo_dir) }
-  let(:repo) { PatchBranches::GitRepo.new(fixture.path) }
   let(:runner) do
-    described_class.new(repo_path: fixture.path, worktrees_dir: @worktrees_dir, concurrency: 1)
-  end
-
-  def message_with_attachment(file_name, body)
-    message = create(:message)
-    create(:attachment, message: message, file_name: file_name, body: Base64.encode64(body))
-    message.reload
+    described_class.new(repo_path: fixture.path, worktrees_dir: File.join(@sandbox_dir, "worktrees"), concurrency: 1)
   end
 
   it "walks the batch and counts one outcome per message" do
-    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" }, date: Time.current.iso8601)
-    patch = generate_patch(fixture.path, base, "a.c", "v2\n", @patch_dir)
-    applied = message_with_attachment(File.basename(patch), File.binread(patch))
-    broken = message_with_attachment("screenshot.png", "png")
+    _base, patch = patched(date: Time.current.iso8601)
+    applied = message_with_patch(patch)
+    broken = message_with_patch("screenshot.png", body: "png")
 
     counts = runner.run([ applied.id, broken.id ])
 
@@ -41,9 +22,8 @@ RSpec.describe PatchBranches::Runner do
   end
 
   it "counts an unexpected failure and still marks the row" do
-    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
-    patch = generate_patch(fixture.path, base, "a.c", "v2\n", @patch_dir)
-    message = message_with_attachment(File.basename(patch), File.binread(patch))
+    _base, patch = patched
+    message = message_with_patch(patch)
     allow_any_instance_of(PatchBranches::Applier).to receive(:apply).and_raise("boom")
 
     counts = runner.run([ message.id ])

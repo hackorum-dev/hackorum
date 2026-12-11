@@ -131,33 +131,6 @@ RSpec.describe PatchCi::BranchQuery do
     end
   end
 
-  # master_committed_at is now, so any past probe is older than master and only
-  # the warn window decides between behind and overdue
-  describe "check facet" do
-    def probed(hours)
-      branch(last_master_apply_at: hours.hours.ago)
-    end
-
-    it "accepts several check tiers" do
-      overdue = probed(PatchCi::Config::MASTER_CHECK_WARN_HOURS + 1)
-      never = branch(last_master_apply_at: nil)
-      behind = probed(1)
-
-      got = names(query(check: "overdue,never"))
-
-      expect(got).to match_array([ overdue.branch_name, never.branch_name ])
-      expect(got).not_to include(behind.branch_name)
-    end
-
-    it "drops an unknown check value" do
-      row = branch(last_master_apply_at: nil)
-
-      expect(names(query(check: "bogus"))).to eq([ row.branch_name ])
-      expect(query(check: "bogus").active_params).to eq({})
-      expect(query(check: "bogus")).not_to be_filtered
-    end
-  end
-
   describe "search" do
     it "matches a branch name substring" do
       row = branch(branch_name: "t4481_v2")

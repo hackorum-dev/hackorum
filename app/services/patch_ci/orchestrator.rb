@@ -90,36 +90,12 @@ module PatchCi
 
     private
 
-    # runs whose verdict is already stored together with their payload can
-    # never change: promote only fires on a matching pushed_head_sha, and that
-    # sha only moves on a new push, which means a new run id. Without this the
-    # whole runs window gets cat-filed and re-parsed every 60s forever.
-    # ingest_error rows are deliberately left in: their payload never made it
-    # into the row, so a re-read is still worth something.
+    # without this the whole runs window gets cat-filed and re-parsed every 60s forever
     def unrecorded(runs)
       return runs if runs.empty?
 
-      recorded = PatchCiRun.terminal.where.not(payload: nil)
-                           # qualified: the self-join below carries the column twice
-                           .where("NOT (patch_ci_runs.payload ? 'ingest_error')")
-                           # a stored verdict the branch never took is the
-                           # self-healing path for a push interrupted between
-                           # git push and the row update: the re-push is
-                           # deterministic, so the same sha produces no new
-                           # github run, and only a re-ingest can promote the
-                           # verdict that is already sitting there.
-                           # matched on the promoted run's sha, not its id: a
-                           # re-run gives one sha two run ids, the branch can
-                           # only promote one of them, and the other would
-                           # else be re-read every cycle forever
-                           .joins(:patch_branch)
-                           .joins("LEFT JOIN patch_ci_runs promoted" \
-                                  " ON promoted.id = patch_branches.latest_ci_run_id")
-                           .where("promoted.head_sha IS NOT DISTINCT FROM patch_ci_runs.head_sha" \
-                                  " OR patch_branches.pushed_head_sha IS DISTINCT FROM patch_ci_runs.head_sha")
-                           .where(github_run_id: runs.map { |run| run.id.to_i })
-                           .pluck(:github_run_id, :run_attempt).to_set
-      runs.reject { |run| recorded.include?([ run.id.to_i, run.attempt.to_i ]) }
+      settled = PatchCiRun.settled_keys(runs.map { |run| run.id.to_i })
+      runs.reject { |run| settled.include?([ run.id.to_i, run.attempt.to_i ]) }
     end
 
     # a dry run against a warm DB touches neither the network nor the state
@@ -237,23 +213,11 @@ module PatchCi
       end
       return false unless @pusher.push(row)
 
-      supersede_older(row)
+      # tied to the push, not to the tier that produced it: a new_version whose
+      # push failed comes back through backfill later, and that retry has to
+      # retire the old row too or the topic keeps two current rows forever
+      PatchBranch.retire_older!(row.topic_id)
       true
-    end
-
-    # tied to the push, not to the tier that produced it: a new_version whose
-    # push failed comes back through backfill later, and that retry has to
-    # retire the old row too or the topic keeps two current rows forever.
-    # Only the topic's newest patchset may displace the others, so an ordinary
-    # backfill push of an old row changes nothing. Same ordering the planner
-    # uses to pick the new_version message.
-    def supersede_older(row)
-      newest = Message.where(topic_id: row.topic_id, is_patch_submission: true)
-                      .order(created_at: :desc, id: :desc).pick(:id)
-      return unless newest && row.message_id == newest
-
-      PatchBranch.where(topic_id: row.topic_id, superseded_by_id: nil, lineage_only: false)
-                 .where.not(id: row.id).update_all(superseded_by_id: row.id)
     end
   end
 end

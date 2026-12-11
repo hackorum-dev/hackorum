@@ -1,25 +1,7 @@
 require "rails_helper"
 
 RSpec.describe PatchBranches::Applier do
-  include PatchSeriesHelper
-
-  around do |example|
-    Dir.mktmpdir do |dir|
-      @repo_dir = File.join(dir, "repo")
-      @patch_dir = File.join(dir, "patches")
-      @wt_dir = File.join(dir, "wt")
-      FileUtils.mkdir_p(@patch_dir)
-      example.run
-    end
-  end
-
-  let(:fixture) { GitFixtureRepo.new(@repo_dir) }
-  let(:repo) { PatchBranches::GitRepo.new(fixture.path) }
-
-  def worktree
-    repo.run!("worktree", "add", "--detach", @wt_dir, "master")
-    PatchBranches::GitRepo.new(@wt_dir)
-  end
+  include_context "git patch sandbox"
 
   # what a SIGKILL during git am leaves behind: enough of the state for git to
   # call it a rebase in progress, with an abort-safety it cannot parse
@@ -34,9 +16,8 @@ RSpec.describe PatchBranches::Applier do
   end
 
   it "reports conflicts with the offending files" do
-    old = fixture.commit(subject: "old", files: { "a.c" => "v1\n" })
+    _old, patch = patched(change: { "a.c" => "patched\n" })
     head = fixture.commit(subject: "head", files: { "a.c" => "conflicting\n" })
-    patch = generate_patch(fixture.path, old, "a.c", "patched\n", @patch_dir)
 
     wt = worktree
     result = described_class.new(wt).apply(head, [ patch ], "t3_1")
@@ -62,8 +43,7 @@ RSpec.describe PatchBranches::Applier do
   end
 
   it "drops a cover letter with no diff content in a series" do
-    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
-    good_patch = generate_patch(fixture.path, base, "a.c", "v2\n", @patch_dir)
+    base, good_patch = patched
 
     cover = File.join(@patch_dir, "0000-cover-letter.patch")
     File.write(cover, <<~MBOX)
@@ -105,7 +85,7 @@ RSpec.describe PatchBranches::Applier do
     base = fixture.commit(subject: "base",
                           files: { "src/backend/foo.c" => "line1\nline2\nline3\nline4\n" })
 
-    sub = GitFixtureRepo.new(File.join(File.dirname(@repo_dir), "subrepo"))
+    sub = GitFixtureRepo.new(File.join(@sandbox_dir, "subrepo"))
     sub_base = sub.commit(subject: "base", files: { "backend/foo.c" => "line1\nline2\nline3\n" })
     patch = generate_patch(sub.path, sub_base, "backend/foo.c",
                            "line1\nCHANGED\nline3\n", @patch_dir)
@@ -122,7 +102,7 @@ RSpec.describe PatchBranches::Applier do
   it "keeps the original failure when no prefix qualifies" do
     base = fixture.commit(subject: "base", files: { "src/backend/foo.c" => "v1\n" })
 
-    sub = GitFixtureRepo.new(File.join(File.dirname(@repo_dir), "subrepo"))
+    sub = GitFixtureRepo.new(File.join(@sandbox_dir, "subrepo"))
     sub_old = sub.commit(subject: "old", files: { "elsewhere/foo.c" => "e1\ne2\ne3\n" })
     sub_new = sub.commit(subject: "new", files: { "elsewhere/foo.c" => "e1\nX\ne3\n" })
     diff = generate_diff(sub.path, sub_old, sub_new, @patch_dir)
@@ -173,9 +153,8 @@ RSpec.describe PatchBranches::Applier do
   end
 
   it "backdates commits to committed_at and reproduces the same sha" do
-    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
+    base, patch = patched
     after = fixture.commit(subject: "after", files: { "a.c" => "v3\n" })
-    patch = generate_patch(fixture.path, base, "a.c", "v2\n", @patch_dir)
     diff = generate_diff(fixture.path, base, after, @patch_dir)
     submitted = Time.utc(2021, 3, 4, 5, 6, 7)
 
@@ -202,8 +181,7 @@ RSpec.describe PatchBranches::Applier do
   # abort-safety it dies before removing anything, and older git also gives up
   # once HEAD has moved. So the state has to go whether git agrees or not.
   it "applies over a leftover am state directory that the abort cannot clear" do
-    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
-    patch = generate_patch(fixture.path, base, "a.c", "v2\n", @patch_dir)
+    base, patch = patched
     wt = worktree
     wedge_am_state(wt)
 
@@ -217,8 +195,7 @@ RSpec.describe PatchBranches::Applier do
   # looked at the patch, so this failure says nothing about whether the patch
   # applies and must not be stored as if it did
   it "marks a git-level refusal as infra rather than a patch failure" do
-    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
-    patch = generate_patch(fixture.path, base, "a.c", "v2\n", @patch_dir)
+    base, patch = patched
     wt = worktree
     allow(wt).to receive(:run).and_call_original
     allow(wt).to receive(:run).with(*described_class::IDENTITY, "am", any_args)
@@ -237,25 +214,7 @@ RSpec.describe PatchBranches::Applier do
   # result has to be the failure it is.
   it "fails a patch git applies cleanly without changing anything" do
     base = fixture.commit(subject: "base", files: { "a.c" => "line1\nline2\nline3\n" })
-    patch = File.join(@patch_dir, "context.patch")
-    File.write(patch, <<~PATCH)
-      diff --git a/a.c b/a.c
-      new file mode 100644
-      index 4c83a63..b5f4ccf
-      *** a/a.c
-      --- b/a.c
-      *************** context
-      *** 1,3 ****
-        line1
-      ! line2
-        line3
-      --- 1,3 ----
-        line1
-      ! CHANGED
-        line3
-    PATCH
-
-    result = described_class.new(worktree).apply(base, [ patch ], "t14_1")
+    result = described_class.new(worktree).apply(base, [ context_patch ], "t14_1")
 
     expect(result).not_to be_success
     expect(result).to be_empty_result
@@ -269,25 +228,7 @@ RSpec.describe PatchBranches::Applier do
   # cannot apply a context diff at all, whatever the base looks like.
   it "fails a context diff instead of creating the files it declares empty" do
     base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
-    patch = File.join(@patch_dir, "context-new.patch")
-    File.write(patch, <<~PATCH)
-      diff --git a/gone.c b/gone.c
-      new file mode 100644
-      index 4c83a63..b5f4ccf
-      *** a/gone.c
-      --- b/gone.c
-      *************** context
-      *** 1,3 ****
-        line1
-      ! line2
-        line3
-      --- 1,3 ----
-        line1
-      ! CHANGED
-        line3
-    PATCH
-
-    result = described_class.new(worktree).apply(base, [ patch ], "t16_1")
+    result = described_class.new(worktree).apply(base, [ context_patch("gone.c", name: "context-new.patch") ], "t16_1")
 
     expect(result).not_to be_success
     expect(result).to be_empty_result
@@ -311,9 +252,8 @@ RSpec.describe PatchBranches::Applier do
   end
 
   it "removes the stale branch when a re-apply fails, and the worktree stays usable" do
-    old = fixture.commit(subject: "old", files: { "a.c" => "v1\n" })
+    old, good = patched
     head = fixture.commit(subject: "head", files: { "a.c" => "conflicting\n" })
-    good = generate_patch(fixture.path, old, "a.c", "v2\n", @patch_dir)
 
     wt = worktree
     applier = described_class.new(wt)

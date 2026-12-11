@@ -20,6 +20,27 @@ RSpec.describe PatchBranch do
     expect(row.latest_run_summary).to be_nil
   end
 
+  describe ".retire_older!" do
+    let(:topic) { create(:topic) }
+
+    def row_at(at, **attrs)
+      create(:patch_branch, topic: topic, message: create(:message, topic: topic, created_at: at, is_patch_submission: true), **attrs)
+    end
+
+    it "lets the pushed newest patchset retire the other current rows only" do
+      old = row_at(3.days.ago, pushed_at: 3.days.ago)
+      lineage = row_at(2.days.ago, lineage_only: true)
+      newest = row_at(1.hour.ago)
+
+      expect(described_class.retire_older!(topic.id)).to eq(0)
+      expect(old.reload.superseded_by_id).to be_nil
+
+      newest.update!(pushed_at: Time.current)
+      expect(described_class.retire_older!(topic.id)).to eq(1)
+      expect([ old, lineage, newest ].map { |r| r.reload.superseded_by_id }).to eq([ newest.id, nil, nil ])
+    end
+  end
+
   describe "behind math" do
     it "behind_commits/behind_days against a repo state" do
       travel_to Time.current do

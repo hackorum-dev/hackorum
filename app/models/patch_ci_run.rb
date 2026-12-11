@@ -22,6 +22,30 @@ class PatchCiRun < ApplicationRecord
 
   scope :terminal, -> { where(status: TERMINAL_STATUSES) }
 
+  # [github_run_id, run_attempt] of the runs whose verdict is stored together
+  # with their payload and can never change: promote only fires on a matching
+  # pushed_head_sha, and that sha only moves on a new push, which means a new
+  # run id. ingest_error rows stay out: their payload never made it into the
+  # row, so a re-read is still worth something.
+  def self.settled_keys(run_ids)
+    terminal.where.not(payload: nil)
+            # qualified: the self-join below carries the column twice
+            .where("NOT (patch_ci_runs.payload ? 'ingest_error')")
+            # a stored verdict the branch never took is the self-healing path
+            # for a push interrupted between git push and the row update: the
+            # re-push is deterministic, so the same sha produces no new github
+            # run, and only a re-ingest can promote the verdict already there.
+            # matched on the promoted run's sha, not its id: a re-run gives one
+            # sha two run ids, the branch can only promote one of them, and the
+            # other would else be re-read every cycle forever
+            .joins(:patch_branch)
+            .joins("LEFT JOIN patch_ci_runs promoted ON promoted.id = patch_branches.latest_ci_run_id")
+            .where("promoted.head_sha IS NOT DISTINCT FROM patch_ci_runs.head_sha" \
+                   " OR patch_branches.pushed_head_sha IS DISTINCT FROM patch_ci_runs.head_sha")
+            .where(github_run_id: run_ids)
+            .pluck(:github_run_id, :run_attempt).to_set
+  end
+
   # payload is up to 256KB of github json per row - never haul it into a list.
   # Lazy, not a constant: column_names queries, and a class body that needs the
   # database cannot be eager-loaded with the database down - which is exactly
