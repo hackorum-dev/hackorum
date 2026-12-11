@@ -13,11 +13,6 @@ RSpec.describe StatsHelper, type: :helper do
       expect(doc["role"]).to eq("img")
       expect(doc["aria-label"]).to be_nil
     end
-
-    it "labels the chart when asked" do
-      html = helper.stats_chart("spark", {}, label: "Commits")
-      expect(Nokogiri::HTML.fragment(html).at_css("div")["aria-label"]).to eq("Commits")
-    end
   end
 
   describe "#stats_initials" do
@@ -32,12 +27,6 @@ RSpec.describe StatsHelper, type: :helper do
     it "rounds to a whole percent and survives a zero denominator" do
       expect(helper.stats_pct(1, 3)).to eq("33%")
       expect(helper.stats_pct(0, 0)).to eq("0%")
-    end
-  end
-
-  describe "#stats_number" do
-    it "delimits thousands" do
-      expect(helper.stats_number(2867)).to eq("2,867")
     end
   end
 

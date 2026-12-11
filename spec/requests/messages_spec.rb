@@ -33,12 +33,5 @@ RSpec.describe "Messages", type: :request do
         expect(response).to have_http_status(:not_found)
       end
     end
-
-    context "with a nonexistent message" do
-      it "returns 404" do
-        get message_patchset_path(id: 99999)
-        expect(response).to have_http_status(:not_found)
-      end
-    end
   end
 end

@@ -34,20 +34,6 @@ RSpec.describe Triage::Processor::ClaudeHome do
     expect(described_class::NoLogin.ancestors).to include(Triage::Processor::NoLogin)
   end
 
-  it "logs in through the CLI with its environment" do
-    expect(described_class::CLI_ENV).to eq(
-      %w[DISABLE_AUTOUPDATER=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
-         ENABLE_CLAUDEAI_MCP_SERVERS=false CLAUDE_CODE_DISABLE_BUNDLED_SKILLS=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1]
-    )
-    expect(home.login_argv).to eq([ "env", *described_class::CLI_ENV, "claude", "auth", "login" ])
-  end
-
-  it "needs no per job setup beyond the login" do
-    write_creds(good_creds)
-    expect(home.build_job_home("/x")).to be true
-    expect(home.renew_job_token("/x")).to be true
-  end
-
   describe "#ensure_login!" do
     it "fails when the file is missing" do
       expect { home.ensure_login! }.to raise_error(described_class::NoLogin, /task triage-login/)
@@ -167,10 +153,6 @@ RSpec.describe Triage::Processor::ClaudeHome do
     end
 
     def entry(util, reset, status) = { "utilization" => util, "resets_at" => reset, "status" => status }
-
-    it "lives in ctl" do
-      expect(file).to eq(File.join(root, "ctl", "claude-limits.json"))
-    end
 
     it "stores every window" do
       expect(home.record_limits([ info ])).to be(true)

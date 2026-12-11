@@ -14,21 +14,26 @@ RSpec.describe Stats::Period::Committers do
     series.to_h { |s| [ s[:label], labels.zip(s[:values]).reject { |_, v| v.zero? }.to_h ] }
   end
 
-  it "compares the committers" do
+  it "compares the committers and builds the chart inputs and monthly series", :aggregate_failures do
     expect(data[:rows].map { |r| r[:name] }).to eq(%w[Alice Dave])
     expect(row("Alice").except(:id, :email)).to eq(name: "Alice", since: nil, commits: 3, own: 1, for_others: 2, authors: 2, reverts: 1, lines: 130,
                                                    reviewed_for_others: 0, judged: 2, as_posted: 2, alone: 1, messages: 1, threads: 1, people: 1, backported: 1)
     expect(row("Dave").except(:id, :email)).to eq(name: "Dave", since: Time.zone.parse("2026-02-01 12:00"), commits: 1, own: 1, for_others: 0, authors: 0, reverts: 0, lines: 20,
                                                   reviewed_for_others: 0, judged: 0, as_posted: 0, alone: 0, messages: 0, threads: 0, people: 0, backported: 1)
-  end
 
-  it "builds the chart inputs" do
     expect(data[:change][:categories]).to eq(%w[Alice])
     expect(data[:change][:series].map { |s| [ s[:label], s[:values] ] }).to eq([ [ "as posted", [ 100 ] ], [ "split from a series", [ 0 ] ], [ "light", [ 0 ] ], [ "moderate", [ 0 ] ],
                                                                                  [ "significant", [ 0 ] ], [ "from discussion", [ 0 ] ] ])
     expect(data[:change][:series].last[:gray]).to be(true)
     expect(data[:lines_chart][:series].map { |s| s[:values] }).to eq([ [ 10, 20 ], [ 120, 0 ] ])
     expect(data[:reviews_chart][:categories]).to eq(%w[Alice Dave])
+
+    expect(nonzero(data[:monthly][:commits])).to eq("Alice" => { "Oct 2025" => 1, "Jan 2026" => 1, "Jul 2026" => 1 }, "Dave" => { "Feb 2026" => 1 }, "other committers" => {})
+    expect(nonzero(data[:monthly][:authored])).to eq("Alice" => { "Jan 2026" => 1 }, "Dave" => { "Feb 2026" => 1, "Jul 2026" => 1 }, "other committers" => {})
+    expect(nonzero(data[:monthly][:reviewed])).to eq("other committers" => {})
+    expect(data[:monthly][:authored].map { |s| s[:label] }).to eq([ "Dave", "Alice", "other committers" ])
+    expect(nonzero(data[:monthly][:messages])).to eq("Alice" => { "Dec 2025" => 1 }, "other committers" => {})
+    expect(data[:monthly][:commits].map { |s| s[:fold] }).to eq([ false, false, true ])
   end
 
   it "shows split and from-discussion verdicts as their own bars, committers without an assessed commit left out" do
@@ -51,15 +56,6 @@ RSpec.describe Stats::Period::Committers do
                             reviewers_final: 0, reviewers_earlier: 0, reviewers_none: 0, reviews: [])
     expect(row("Alice")[:judged]).to eq(3)
     expect(data[:change][:series].map { |s| s[:values].first }).to eq([ 33, 0, 33, 0, 0, 34 ])
-  end
-
-  it "builds the monthly series" do
-    expect(nonzero(data[:monthly][:commits])).to eq("Alice" => { "Oct 2025" => 1, "Jan 2026" => 1, "Jul 2026" => 1 }, "Dave" => { "Feb 2026" => 1 }, "other committers" => {})
-    expect(nonzero(data[:monthly][:authored])).to eq("Alice" => { "Jan 2026" => 1 }, "Dave" => { "Feb 2026" => 1, "Jul 2026" => 1 }, "other committers" => {})
-    expect(nonzero(data[:monthly][:reviewed])).to eq("other committers" => {})
-    expect(data[:monthly][:authored].map { |s| s[:label] }).to eq([ "Dave", "Alice", "other committers" ])
-    expect(nonzero(data[:monthly][:messages])).to eq("Alice" => { "Dec 2025" => 1 }, "other committers" => {})
-    expect(data[:monthly][:commits].map { |s| s[:fold] }).to eq([ false, false, true ])
   end
 
   it "does not credit the committer when only an llm author exists" do

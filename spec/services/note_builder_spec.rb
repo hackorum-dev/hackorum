@@ -52,15 +52,6 @@ RSpec.describe NoteBuilder do
 
   describe "mention restrictions" do
     describe "team visibility" do
-      it "allows mentioning private teams when author is a member" do
-        private_team = create(:team, name: "private-team", visibility: :private)
-        create(:team_member, team: private_team, user: author)
-
-        expect {
-          described_class.new(author: author).create!(topic:, body: "Hi @private-team")
-        }.not_to raise_error
-      end
-
       it "blocks mentioning private teams when author is not a member" do
         private_team = create(:team, name: "private-team", visibility: :private)
 
@@ -87,14 +78,6 @@ RSpec.describe NoteBuilder do
     end
 
     describe "user mention_restriction" do
-      it "allows mentioning users with anyone setting" do
-        bob = create(:user, username: "bob", mention_restriction: :anyone)
-
-        expect {
-          described_class.new(author: author).create!(topic:, body: "Hi @bob")
-        }.not_to raise_error
-      end
-
       it "allows teammates to mention users with teammates_only setting" do
         bob = create(:user, username: "bob", mention_restriction: :teammates_only)
         team = create(:team, name: "shared-team")

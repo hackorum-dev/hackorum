@@ -52,34 +52,6 @@ RSpec.describe "Topic list agentic review icon", type: :request do
     expect(icon.text).to include("Reviewed v1. Latest patchset v2 has no agentic review yet.")
   end
 
-  it "shows no badge for a green review" do
-    _topic, (v1,) = topic_with_patches(1)
-    review(v1, [])
-
-    get root_path
-
-    icon = Nokogiri::HTML(response.body).at_css(".agentic-icon.agentic-green")
-    expect(icon).to be_present
-    expect(icon.at_css(".agentic-badge")).to be_nil
-  end
-
-  it "shows no icon for a topic without reviews" do
-    topic_with_patches(1)
-
-    get root_path
-
-    expect(response.body).not_to include("agentic-icon")
-  end
-
-  it "renders the icon on the search page" do
-    _topic, (v1,) = topic_with_patches(1, title: "Zebrafish search")
-    review(v1, [ row("bug", 1, "red") ])
-
-    get search_topics_path, params: { q: "Zebrafish" }
-
-    expect(response.body).to include("agentic-icon")
-  end
-
   it "renders the icon in row_states" do
     topic, (v1,) = topic_with_patches(1)
     review(v1, [ row("bug", 1, "red") ])

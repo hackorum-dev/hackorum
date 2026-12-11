@@ -67,29 +67,19 @@ RSpec.describe PatchCi::ResultPayload do
     expect(result.error).to include("schema")
   end
 
-  it "rejects non-terminal statuses" do
-    result = described_class.parse(valid_json(status: "running"))
+  it "rejects non-terminal and unknown statuses" do
+    expect(described_class.parse(valid_json(status: "running"))).not_to be_valid
 
-    expect(result).not_to be_valid
-  end
-
-  it "rejects an unknown status" do
     result = described_class.parse(valid_json(status: "rm -rf"))
-
     expect(result).not_to be_valid
     expect(result.error).to include("status")
   end
 
-  it "caps the failed test list" do
+  it "caps the failed test list and truncates absurd test names" do
     many = (1..500).map { |i| "t#{i}" }
-    result = described_class.parse(valid_json(tests: { ok: false, failed: many }))
+    expect(described_class.parse(valid_json(tests: { ok: false, failed: many })).failed_tests.size).to eq(200)
 
-    expect(result.failed_tests.size).to eq(200)
-  end
-
-  it "truncates absurd test names" do
     result = described_class.parse(valid_json(tests: { ok: false, failed: [ "x" * 5_000 ] }))
-
     expect(result.failed_tests.first.length).to eq(200)
   end
 
@@ -125,17 +115,12 @@ RSpec.describe PatchCi::ResultPayload do
     expect(result.tests_total).to eq(2000)
   end
 
-  it "tests_total is nil when executed is absent" do
+  it "tests_total is nil when executed is absent, 0 when present but empty" do
     result = described_class.parse(valid_json)
-
     expect(result.executed_tests).to eq([])
     expect(result.tests_total).to be_nil
-  end
 
-  it "tests_total is 0 (not nil) when executed is present but empty" do
-    result = described_class.parse(valid_json(tests: { ok: true, executed: [] }))
-
-    expect(result.tests_total).to eq(0)
+    expect(described_class.parse(valid_json(tests: { ok: true, executed: [] })).tests_total).to eq(0)
   end
 
   it "strips NUL bytes from a test name so it can still be stored" do

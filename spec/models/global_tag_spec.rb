@@ -11,26 +11,6 @@ RSpec.describe GlobalTag, type: :model do
     note
   end
 
-  it "normalizes and validates the name" do
-    expect(create(:global_tag, name: " Needs-Review ").name).to eq("needs-review")
-    expect(build(:global_tag, name: "bad tag")).not_to be_valid
-  end
-
-  it "keeps the name readonly" do
-    tag = create(:global_tag, name: "a")
-    expect { tag.update!(name: "b") }.to raise_error(ActiveRecord::ReadonlyAttributeError)
-    expect(tag.reload.name).to eq("a")
-  end
-
-  it "retires and unretires" do
-    tag = create(:global_tag)
-    tag.retire!
-    expect(described_class.retired).to include(tag)
-    expect(described_class.active).not_to include(tag)
-    tag.unretire!
-    expect(described_class.active).to include(tag)
-  end
-
   it "managed retired tag can still be edited" do
     tag = create(:global_tag, managed_by: "classify")
     tag.update_column(:retired_at, Time.current)

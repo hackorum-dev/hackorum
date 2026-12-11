@@ -15,7 +15,7 @@ RSpec.describe Stats::Period::Phases do
 
   let(:release) { Stats::Period::Release.new(19) }
 
-  it "splits the cycle into three windows" do
+  it "splits the cycle into three windows, one early window in development", :aggregate_failures do
     phases = described_class.new(release, gran: "month")
     expect(phases.windows).to eq([
       [ release.start, release.previous_ga, :early ],
@@ -25,22 +25,18 @@ RSpec.describe Stats::Period::Phases do
     expect(phases.phase_at(Time.zone.parse("2025-06-01"))).to eq(:early)
     expect(phases.phase_at(Time.zone.parse("2026-03-01"))).to eq(:middle)
     expect(phases.phase_at(Time.zone.parse("2026-07-01"))).to eq(:late)
-  end
 
-  it "has one early window for the release in development" do
     phases = described_class.new(Stats::Period::Release.new(20), gran: "month")
     expect(phases.windows).to eq([ [ release.branch_point, now, :early ] ])
   end
 
-  it "buckets by month with labels and phases" do
+  it "buckets by month and by week", :aggregate_failures do
     buckets = described_class.new(release, gran: "month").buckets
     expect(buckets.size).to eq(19)
     expect(buckets.first).to eq(start: Time.zone.parse("2025-05-01"), label: "May 2025", phase: :early)
     expect(buckets.find { |b| b[:label] == "Oct 2025" }[:phase]).to eq(:middle)
     expect(buckets.last).to eq(start: Time.zone.parse("2026-11-01"), label: "Nov 2026", phase: :late)
-  end
 
-  it "buckets by week starting on Mondays" do
     buckets = described_class.new(release, gran: "week").buckets
     expect(buckets.first[:start]).to eq(Time.zone.parse("2025-05-05"))
     expect(buckets.first[:label]).to eq("2025-05-05")
@@ -48,12 +44,10 @@ RSpec.describe Stats::Period::Phases do
     expect(buckets.size).to eq(79)
   end
 
-  it "lists short commitfests inside the cycle as bands" do
+  it "lists short commitfests as bands and release events inside the cycle", :aggregate_failures do
     bands = described_class.new(release, gran: "week").bands
     expect(bands).to eq([ { from: Date.new(2025, 7, 1), to: Date.new(2025, 7, 31), label: "PG19-1" } ])
-  end
 
-  it "lists the release events inside the cycle" do
     events = described_class.new(release, gran: "week").events
     expect(events).to eq([
       { at: release.previous_ga, label: "18.0 GA" },

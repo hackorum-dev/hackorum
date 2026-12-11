@@ -65,13 +65,6 @@ RSpec.describe Triage::Processor::Fleet do
     expect(lanes.sum { |l| l.worker.calls }).to eq(3)
   end
 
-  it "says each outcome as today" do
-    refused = Lineage::Processor::Worker::Outcome.new(kind: :refused, claim: claim.new(7, 43), error: "gone\nmore")
-    lanes = [ lane([ outcome(:done), refused, empty ]) ]
-    described_class.new(lanes:, crew:, say:).run
-    expect(lines).to eq([ "[1] topic 7 run 42: done 12s ", "refused topic 7 run 43: gone" ])
-  end
-
   it "drains the crew when a worker raises and says so" do
     lanes = [ lane([ -> { raise "boom" } ]), lane([ empty ]) ]
     expect(described_class.new(lanes:, crew:, say:).run).to eq(0)

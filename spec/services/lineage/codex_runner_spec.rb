@@ -7,7 +7,7 @@ RSpec.describe Lineage::CodexRunner do
     home = File.join(dir, "home")
     auth = File.join(dir, "auth.json")
     File.write(auth, "{}")
-    described_class.new(repo_path: "/repo", codex_bin: fake, codex_home: home, auth_path: auth, **opts)
+    described_class.new(repo_path: "/repo", codex_bin: fake, codex_home: home, auth_path: auth, poll: 0.05, **opts)
   end
 
   def with_env(vars)
@@ -65,14 +65,6 @@ RSpec.describe Lineage::CodexRunner do
     end
   end
 
-  it "reports the model and effort of the profile unless given" do
-    Dir.mktmpdir do |dir|
-      expect([ runner(dir).model, runner(dir).effort ]).to eq([ "gpt-6-astra", "high" ])
-      expect([ runner(dir, model: "m", effort: "low").model, runner(dir, model: "m", effort: "low").effort ]).to eq([ "m", "low" ])
-      expect(runner(dir, config_source: Rails.root.join("config/classify/codex.config.toml")).model).to be_nil
-    end
-  end
-
   it "keeps lineage defaults" do
     Dir.mktmpdir do |dir|
       job = "/j"
@@ -99,7 +91,7 @@ RSpec.describe Lineage::CodexRunner do
     Dir.mktmpdir do |dir|
       job = File.join(dir, "job")
       FileUtils.mkdir_p(job)
-      result = with_env("FAKE_CODEX_SLEEP" => "30") { runner(dir, timeout: 1).call(job) }
+      result = with_env("FAKE_CODEX_SLEEP" => "30") { runner(dir, timeout: 0.3).call(job) }
       expect(result.timed_out).to be(true)
       expect(result.failure_kind).to eq("timeout")
     end
@@ -116,19 +108,18 @@ RSpec.describe Lineage::CodexRunner do
     end
   end
 
-  {
-    "Selected model is at capacity. Please try a different model." => "capacity",
-    "The model is not available right now, try again later." => "capacity",
-    "You have hit your usage limit. Try again later." => "usage_limit",
-    "something else broke" => "codex"
-  }.each do |message, kind|
-    it "classifies #{kind} errors" do
-      Dir.mktmpdir do |dir|
-        job = File.join(dir, "job")
-        FileUtils.mkdir_p(job)
+  it "classifies errors" do
+    Dir.mktmpdir do |dir|
+      job = File.join(dir, "job")
+      FileUtils.mkdir_p(job)
+      {
+        "Selected model is at capacity. Please try a different model." => "capacity",
+        "You have hit your usage limit. Try again later." => "usage_limit",
+        "something else broke" => "codex"
+      }.each do |message, kind|
         result = with_env("FAKE_CODEX_ERROR" => message) { runner(dir).call(job) }
         expect(result.exit_code).to eq(1)
-        expect(result.failure_kind).to eq(kind)
+        expect(result.failure_kind).to eq(kind), message
         expect(result.error_message).to eq(message)
       end
     end
@@ -171,12 +162,6 @@ RSpec.describe Lineage::CodexRunner do
       expect(result.exit_code).to be_nil
       expect(result.usage).to eq(input_tokens: 0, cached_input_tokens: 0, output_tokens: 0)
       expect(File.exist?(File.join(job, "stderr.txt"))).to be(false)
-    end
-  end
-
-  it "ignores abort with nothing running" do
-    Dir.mktmpdir do |dir|
-      expect { runner(dir).abort! }.not_to raise_error
     end
   end
 

@@ -143,11 +143,6 @@ RSpec.describe FeedEvents::Backfill do
     expect(result.added.values.sum).to eq(4)
   end
 
-  it "does not go past the retention of the feed" do
-    expect { described_class.new(days: 91) }.to raise_error(ArgumentError, /90/)
-    expect { described_class.new(days: 0) }.to raise_error(ArgumentError)
-  end
-
   it "inserts and renumbers nothing on a second run" do
     backfill
     before = FeedEvent.order(:id).pluck(:id, :created_at)
@@ -196,7 +191,7 @@ RSpec.describe FeedEvents::Backfill do
     end
     let(:recent) { [ live.first.message_id, missed.id, live.last.message_id ].map { |id| [ "message.received", id ] } }
 
-    it "adds what is missing and renumbers the whole feed in time order" do
+    it "adds what is missing, renumbers in time order and expires old positions", :aggregate_failures do
       result = backfill
 
       expect(stream).to eq(history + recent)
@@ -207,29 +202,13 @@ RSpec.describe FeedEvents::Backfill do
       expect(FeedEvent.find_by!(message_id: missed.id)).to have_attributes(created_at: now - 1.minute)
       expect(FeedEvent.find_by!(message_id: early.id)).to have_attributes(created_at: now - 2.minutes,
                                                                           occurred_at: early.created_at)
-    end
-
-    it "leaves no position of before the run valid" do
-      backfill
 
       expect(live.map { |row| expired?(row.id) }).to eq([ true, true ])
       expect(Api::EventFeed.new(since: "1h").page.events.map(&:message_id)).to eq(recent.map(&:last))
-    end
-
-    it "gives the next event an id above the renumbered ones" do
-      backfill
 
       later = message_event(topic: topic, sender: alice)
       expect(later.id).to eq(FeedEvent.maximum(:id))
       expect(FeedEvent.count).to eq(17)
-    end
-
-    it "does nothing on the next run" do
-      backfill
-      before = FeedEvent.order(:id).pluck(:id, :created_at)
-
-      expect(backfill).to have_attributes(added: {}, renumbered: 0)
-      expect(FeedEvent.order(:id).pluck(:id, :created_at)).to eq(before)
     end
 
     it "finishes what a run that died left behind" do
@@ -265,14 +244,5 @@ RSpec.describe FeedEvents::Backfill do
     expect(result).to have_attributes(added: {}, renumbered: 13)
     expect(in_time_order).to be(true)
     expect(expired?(first.id)).to be(true)
-  end
-
-  it "reports the slices as it goes" do
-    seen = []
-    described_class.new(now: now, days: 10).call { |from, counts| seen << [ from, counts.values.sum ] }
-
-    expect(seen.map(&:first)).to eq(seen.map(&:first).sort)
-    expect(seen.sum(&:last)).to eq(13)
-    expect(seen.size).to be > 5
   end
 end

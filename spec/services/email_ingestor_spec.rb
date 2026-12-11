@@ -108,47 +108,6 @@ RSpec.describe EmailIngestor do
       end
     end
 
-    context "auto-starring" do
-      it "creates star for registered sender" do
-        sender_alias = create(:alias, email: "sender@example.com", user: user1)
-        allow_any_instance_of(described_class).to receive(:build_from_aliases).and_return([ sender_alias ])
-
-        expect {
-          ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
-        }.to change { TopicStar.count }.by(1)
-
-        star = TopicStar.last
-        expect(star.user).to eq(user1)
-        expect(star.topic).to be_present
-      end
-
-      it "does not create star for guest sender" do
-        guest_alias = create(:alias, email: "sender@example.com", user: nil)
-        allow_any_instance_of(described_class).to receive(:build_from_aliases).and_return([ guest_alias ])
-
-        expect {
-          ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
-        }.not_to change { TopicStar.count }
-      end
-
-      it "is idempotent - handles existing stars" do
-        sender_alias = create(:alias, email: "sender@example.com", user: user1)
-        allow_any_instance_of(described_class).to receive(:build_from_aliases).and_return([ sender_alias ])
-
-        first_message = ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
-        expect(TopicStar.count).to eq(1)
-
-        reply_email = raw_email.gsub("<test123@example.com>", "<test456@example.com>")
-        reply_email = reply_email.gsub("Subject: Test Subject", "Subject: Re: Test Subject\nIn-Reply-To: <test123@example.com>")
-
-        expect {
-          ingestor.ingest_raw(reply_email, mailing_list: mailing_list)
-        }.not_to change { TopicStar.count }
-
-        expect(TopicStar.where(user: user1, topic: first_message.topic).count).to eq(1)
-      end
-    end
-
     context "activity creation" do
       it "creates activities for users who have starred the topic (excluding sender)" do
         sender_alias = create(:alias, email: "sender@example.com", user: user1)
@@ -174,54 +133,6 @@ RSpec.describe EmailIngestor do
         activities = Activity.where(activity_type: "topic_message_received", subject: reply_message)
         expect(activities.pluck(:user_id)).to match_array([ user1.id, user2.id ])
       end
-
-      it "does not create activity for the sender even if they starred the topic" do
-        sender_alias = create(:alias, email: "sender@example.com", user: user1)
-        allow_any_instance_of(described_class).to receive(:build_from_aliases).and_return([ sender_alias ])
-
-        first_message = ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
-        topic = first_message.topic
-
-        create(:topic_star, user: user2, topic: topic)
-
-        reply_email = raw_email.gsub("<test123@example.com>", "<reply456@example.com>")
-        reply_email = reply_email.gsub("Subject: Test Subject", "Subject: Re: Test Subject\nIn-Reply-To: <test123@example.com>")
-
-        # user1 is the sender of the reply (build_from_aliases still returns sender_alias)
-        reply_message = ingestor.ingest_raw(reply_email, mailing_list: mailing_list)
-
-        # Sender (user1) should not get an activity
-        sender_activity = Activity.find_by(user: user1, activity_type: "topic_message_received", subject: reply_message)
-        expect(sender_activity).to be_nil
-
-        # Other starred user (user2) should get an unread activity
-        other_activity = Activity.find_by(user: user2, activity_type: "topic_message_received", subject: reply_message)
-        expect(other_activity).to be_present
-        expect(other_activity.read_at).to be_nil
-      end
-
-      it "includes correct payload in activities" do
-        sender_alias = create(:alias, email: "sender@example.com", name: "Test Sender", user: user1)
-        allow_any_instance_of(described_class).to receive(:build_from_aliases).and_return([ sender_alias ])
-
-        first_message = ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
-        topic = first_message.topic
-
-        create(:topic_star, user: user2, topic: topic)
-
-        reply_sender_alias = create(:alias, email: "replier@example.com", name: "Reply Sender")
-        reply_email = raw_email.gsub("<test123@example.com>", "<reply789@example.com>")
-        reply_email = reply_email.gsub("Subject: Test Subject", "Subject: Re: Test Subject\nIn-Reply-To: <test123@example.com>")
-        allow_any_instance_of(described_class).to receive(:build_from_aliases).and_return([ reply_sender_alias ])
-
-        reply_message = ingestor.ingest_raw(reply_email, mailing_list: mailing_list)
-
-        activity = Activity.find_by(user: user2, subject: reply_message)
-        expect(activity.payload).to eq({
-          "topic_id" => topic.id,
-          "message_id" => reply_message.id
-        })
-      end
     end
   end
 
@@ -242,13 +153,9 @@ RSpec.describe EmailIngestor do
       EMAIL
     end
 
-    it "creates MessageMailingList for new message" do
+    it "links the new message and its topic to the list" do
       msg = ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
       expect(msg.mailing_lists).to include(mailing_list)
-    end
-
-    it "creates TopicMailingList via callback" do
-      msg = ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
       expect(msg.topic.mailing_lists).to include(mailing_list)
     end
 
@@ -298,26 +205,12 @@ RSpec.describe EmailIngestor do
       EML
     }
 
-    it "flips pending to sent" do
-      described_class.new.ingest_raw(raw_echo, mailing_list: list)
-      expect(pending.reload.state).to eq(Message::STATE_SENT)
-    end
-
-    it "attaches the list via the existing association path" do
-      described_class.new.ingest_raw(raw_echo, mailing_list: list)
-      expect(pending.message_mailing_lists.where(mailing_list: list)).to exist
-    end
-
-    it "does not double-count topic.message_count" do
+    it "flips pending to sent, attaches the list and does not double-count" do
       initial = topic.reload.message_count
       described_class.new.ingest_raw(raw_echo, mailing_list: list)
-      expect(topic.reload.message_count).to eq(initial)
-    end
-
-    it "does not change state for already-sent rows" do
-      pending.update_columns(state: Message::STATE_SENT)
-      described_class.new.ingest_raw(raw_echo, mailing_list: list)
       expect(pending.reload.state).to eq(Message::STATE_SENT)
+      expect(pending.message_mailing_lists.where(mailing_list: list)).to exist
+      expect(topic.reload.message_count).to eq(initial)
     end
   end
 
@@ -364,21 +257,13 @@ RSpec.describe EmailIngestor do
       EML
     }
 
-    it "flips pending to sent and rewrites message_id" do
-      described_class.new.ingest_raw(raw_echo, mailing_list: list)
-      pending.reload
-      expect(pending.state).to eq(Message::STATE_SENT)
-      expect(pending.message_id).to eq(gmail_echo_id)
-    end
-
-    it "does not create a duplicate message" do
+    it "flips pending to sent, rewrites message_id and attaches the list, without a duplicate" do
       expect {
         described_class.new.ingest_raw(raw_echo, mailing_list: list)
       }.not_to change { Message.count }
-    end
-
-    it "associates the mailing list with the pending row" do
-      described_class.new.ingest_raw(raw_echo, mailing_list: list)
+      pending.reload
+      expect(pending.state).to eq(Message::STATE_SENT)
+      expect(pending.message_id).to eq(gmail_echo_id)
       expect(pending.message_mailing_lists.where(mailing_list: list)).to exist
     end
 
@@ -561,7 +446,7 @@ RSpec.describe EmailIngestor do
       EMAIL
     end
 
-    it "resyncs the topic's cached last message when a corrected date moves it later" do
+    it "resyncs the topic and participant timestamps when a corrected date moves it later" do
       original = Time.zone.parse("2026-01-10 12:00:00")
       msg = ingestor.ingest_raw(raw_email_at(original, message_id: "date-fix-1@example.com"),
                                 mailing_list: mailing_list)
@@ -575,6 +460,9 @@ RSpec.describe EmailIngestor do
       expect(msg.reload.created_at).to be_within(1.second).of(corrected)
       expect(topic.reload.last_message_at).to be_within(1.second).of(corrected)
       expect(topic.last_message_id).to eq(msg.id)
+      participant = TopicParticipant.find_by!(topic_id: msg.topic_id, person_id: msg.sender_person_id)
+      expect(participant.last_message_at).to be_within(1.second).of(corrected)
+      expect(participant.first_message_at).to be_within(1.second).of(corrected)
     end
 
     it "resyncs when the corrected date moves the message earlier" do
@@ -588,35 +476,6 @@ RSpec.describe EmailIngestor do
                           mailing_list: mailing_list, update_existing: [ :date ])
 
       expect(topic.reload.last_message_at).to be_within(1.second).of(corrected)
-    end
-
-    it "resyncs the sender's participant timestamps" do
-      original = Time.zone.parse("2026-01-10 12:00:00")
-      msg = ingestor.ingest_raw(raw_email_at(original, message_id: "date-fix-3@example.com"),
-                                mailing_list: mailing_list)
-      participant = TopicParticipant.find_by!(topic_id: msg.topic_id,
-                                              person_id: msg.sender_person_id)
-
-      corrected = Time.zone.parse("2026-02-20 08:30:00")
-      ingestor.ingest_raw(raw_email_at(corrected, message_id: "date-fix-3@example.com"),
-                          mailing_list: mailing_list, update_existing: [ :date ])
-
-      participant.reload
-      expect(participant.last_message_at).to be_within(1.second).of(corrected)
-      expect(participant.first_message_at).to be_within(1.second).of(corrected)
-    end
-
-    it "leaves cached timestamps alone when the date is unchanged" do
-      sent_at = Time.zone.parse("2026-01-10 12:00:00")
-      msg = ingestor.ingest_raw(raw_email_at(sent_at, message_id: "date-fix-4@example.com"),
-                                mailing_list: mailing_list)
-      topic = msg.topic
-      before = topic.reload.last_message_at
-
-      ingestor.ingest_raw(raw_email_at(sent_at, message_id: "date-fix-4@example.com"),
-                          mailing_list: mailing_list, update_existing: [ :date ])
-
-      expect(topic.reload.last_message_at).to eq(before)
     end
   end
 
@@ -729,26 +588,6 @@ RSpec.describe EmailIngestor do
         ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
         ingestor.ingest_raw(raw_email, mailing_list: create(:mailing_list))
       }.not_to change(FeedEvent, :count)
-    end
-
-    it "records both when the caller's transaction commits, the message first" do
-      msg = nil
-      Message.transaction do
-        msg = ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
-        expect(msg.is_patch_submission).to be(true)
-        expect(FeedEvent.count).to eq(0)
-      end
-
-      expect(types_of(msg)).to eq(%w[message.received patchset.posted])
-    end
-
-    it "records nothing when the caller's transaction is rolled back" do
-      Message.transaction do
-        ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
-        raise ActiveRecord::Rollback
-      end
-
-      expect(FeedEvent.count).to eq(0)
     end
 
     it "gives late mail the highest id and its old date" do

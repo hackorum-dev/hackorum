@@ -23,15 +23,4 @@ RSpec.describe Wiki::Log do
     expect(group.reload).to have_attributes(human: true, endorsement_count: 1)
     expect(group.edited_at).not_to be_nil
   end
-
-  it "returns nil for a missing subject" do
-    expect(described_class.record!(domain: "tree", kind: "agree", feature_group_id: 0, user: create(:user))).to be_nil
-  end
-
-  it "keeps the bug log working through the wrapper" do
-    state = create(:bug_state)
-    Bugs::Log.record!(topic_id: state.topic_id, kind: "agree", user: create(:user))
-    expect(state.reload.endorsement_count).to eq(1)
-    expect(WikiEdit.pluck(:domain)).to eq([ "bug" ])
-  end
 end

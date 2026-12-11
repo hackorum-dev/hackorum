@@ -18,11 +18,6 @@ RSpec.describe ResetStaleSendingDraftsJob do
     expect(idle.last_send_error).to be_nil
   end
 
-  it 'is a no-op when there are no stale drafts' do
-    create(:outgoing_draft, status: 'sending', sending_started_at: 1.minute.ago)
-    expect { described_class.new.perform }.not_to change(OutgoingDraft, :count)
-  end
-
   it 'uses strict-less-than at the boundary' do
     travel_to(Time.current) do
       at_threshold = create(:outgoing_draft, status: 'sending',

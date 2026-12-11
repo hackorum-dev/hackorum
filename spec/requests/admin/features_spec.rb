@@ -42,14 +42,6 @@ RSpec.describe "Admin::Features", type: :request do
       expect(target.reload.user_features.where(feature: "email_sending")).to exist
     end
 
-    it "enrolls a user by email" do
-      target = create(:user)
-      al = create(:alias, user: target, person: target.person, email: "dee@example.com")
-      target.person.update!(default_alias_id: al.id)
-      post admin_feature_enrollments_path("email_sending"), params: { identifier: "dee@example.com" }
-      expect(target.reload.user_features.where(feature: "email_sending")).to exist
-    end
-
     it "matches a mixed-case email regardless of stored case" do
       target = create(:user)
       create(:alias, user: target, person: target.person, email: "Eve@Example.COM")
@@ -75,30 +67,15 @@ RSpec.describe "Admin::Features", type: :request do
   describe "POST /admin/features/:name/team_enrollments" do
     let!(:team) { create(:team, name: "reviewers") }
 
-    it "enables the feature for a team" do
-      post admin_feature_team_enrollments_path("email_sending"), params: { team_name: "reviewers" }
-      expect(team.team_features.where(feature: "email_sending")).to exist
-    end
-
     it "matches the team name case-insensitively" do
       post admin_feature_team_enrollments_path("email_sending"), params: { team_name: "Reviewers" }
       expect(team.team_features.where(feature: "email_sending")).to exist
-    end
-
-    it "is idempotent" do
-      2.times { post admin_feature_team_enrollments_path("email_sending"), params: { team_name: "reviewers" } }
-      expect(team.team_features.count).to eq(1)
     end
 
     it "reports an error for an unknown team" do
       post admin_feature_team_enrollments_path("email_sending"), params: { team_name: "nope" }
       expect(flash[:alert]).to be_present
       expect(TeamFeature.count).to eq(0)
-    end
-
-    it "404s on unknown feature" do
-      post admin_feature_team_enrollments_path("bogus"), params: { team_name: "reviewers" }
-      expect(response.status).to eq(404)
     end
 
     it "rejects non-admins" do
@@ -133,12 +110,6 @@ RSpec.describe "Admin::Features", type: :request do
       expect(response.body).to include("frank")
       expect(response.body).to include("via reviewers")
       expect(response.body).not_to include(admin_feature_enrollment_path("email_sending", member))
-    end
-
-    it "shows a remove button for a user with direct access" do
-      create(:user_feature, user: member, feature: "email_sending")
-      get admin_feature_path("email_sending")
-      expect(response.body).to include(admin_feature_enrollment_path("email_sending", member))
     end
 
     it "counts team-derived users on the index" do

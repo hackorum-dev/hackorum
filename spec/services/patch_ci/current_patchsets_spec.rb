@@ -15,17 +15,14 @@ RSpec.describe PatchCi::CurrentPatchsets do
     described_class.new(repo_state: repo_state).load(ids)
   end
 
-  it "keys the current patchset by topic id" do
+  it "keys the current patchset by topic id, leaving out a topic with none" do
+    other = create(:topic)
     row = patchset(1)
 
-    expect(load([ topic.id ])[topic.id].id).to eq(row.id)
-  end
+    result = load([ topic.id, other.id ])
 
-  it "leaves out a topic with no patchset" do
-    other = create(:topic)
-    patchset(1)
-
-    expect(load([ topic.id, other.id ]).keys).to eq([ topic.id ])
+    expect(result.keys).to eq([ topic.id ])
+    expect(result[topic.id].id).to eq(row.id)
   end
 
   # the superseded row deliberately carries the HIGHER id: without

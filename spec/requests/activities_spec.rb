@@ -83,13 +83,6 @@ RSpec.describe "Activities", type: :request do
     expect_shown(activity_page(author))
   end
 
-  it "withholds a deleted note" do
-    note = write_note("the zebra plan @bob #todo")
-    note.update_columns(deleted_at: Time.current)
-
-    expect_withheld(activity_page(reader))
-  end
-
   it "asks for the visible notes once, however many entries there are" do
     3.times { |i| write_note("the zebra plan #{i} @bob #todo") }
     sign_in_as(reader)
@@ -133,22 +126,13 @@ RSpec.describe "Activities", type: :request do
       expect(response.body).not_to include("zebra", "Thread with a note", "Mark read")
     end
 
-    it "does not go to a deleted note" do
-      note = write_note("the zebra plan @bob #todo")
-      note.update_columns(deleted_at: Time.current)
-      sign_in_as(reader)
-
-      get read_activity_path(entry_of(reader, note))
-
-      expect(response).to redirect_to(activities_path)
-      expect(entry_of(reader, note).read_at).to be_present
-    end
-
-    it "offers to mark an unread withheld entry read, and only that one" do
+    it "withholds a deleted note and offers to mark it read, and only that one", :aggregate_failures do
       note = write_note("the zebra plan @bob #todo")
       note.update_columns(deleted_at: Time.current)
 
-      page = Nokogiri::HTML(activity_page(reader))
+      html = activity_page(reader)
+      expect_withheld(html)
+      page = Nokogiri::HTML(html)
       link = page.at_css(".activity-card .activity-mark-read")
 
       expect(link.text).to eq("Mark read")

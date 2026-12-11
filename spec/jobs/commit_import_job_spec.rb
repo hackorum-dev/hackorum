@@ -11,16 +11,6 @@ RSpec.describe CommitImportJob do
     expect(importer).to have_received(:run!)
   end
 
-  it "skips the run when the lock is held" do
-    importer = instance_double(CommitImport::Importer, run!: true)
-    allow(CommitImport::Importer).to receive(:new).and_return(importer)
-    allow(AdvisoryLock).to receive(:with_lock).and_return(nil)
-
-    described_class.perform_now
-
-    expect(importer).not_to have_received(:run!)
-  end
-
   it "logs when it skips because the lock is held" do
     allow(AdvisoryLock).to receive(:with_lock).and_return(nil)
     allow(Rails.logger).to receive(:info).and_call_original

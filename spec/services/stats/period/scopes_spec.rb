@@ -7,11 +7,13 @@ RSpec.describe Stats::Period::Scopes do
 
   before { travel_to(now) }
 
-  it "collapses backports and applies the branch rule" do
+  it "collapses backports, applies the branch rule and counts backported groups", :aggregate_failures do
     shas = scopes.commits.pluck(:sha)
     expect(shas).to contain_exactly(fx.commits[:c1].sha, fx.commits[:c2].sha, fx.commits[:c3].sha, fx.commits[:c4b].sha)
     expect(scopes.commits.count).to eq(4)
     expect(shas).not_to include(fx.commits[:c4d].sha)
+
+    expect(scopes.backported).to eq(2)
   end
 
   it "leaves out a group that shipped on the previous branch before its GA" do
@@ -22,10 +24,6 @@ RSpec.describe Stats::Period::Scopes do
     shas = described_class.new(Stats::Period::Release.new(19)).commits.pluck(:sha)
     expect(shas).not_to include(fix.sha)
     expect(shas).to include(late.sha)
-  end
-
-  it "counts groups backported to earlier branches" do
-    expect(scopes.backported).to eq(2)
   end
 
   it "scopes the release in development to master, without what already shipped in 19" do
@@ -40,12 +38,10 @@ RSpec.describe Stats::Period::Scopes do
     expect(Stats::Period::Release.new(19).scopes.commits.pluck(:sha)).to contain_exactly(fx.commits[:c1].sha, fx.commits[:c2].sha, fx.commits[:c3].sha)
   end
 
-  it "scopes threads through commit links" do
+  it "scopes threads, applies the phase rule and knows committers", :aggregate_failures do
     expect(scopes.threads.pluck(:id)).to contain_exactly(fx.topics[:t1].id, fx.topics[:t2].id, fx.topics[:t4].id)
     expect(scopes.thread_messages.count).to eq(7)
-  end
 
-  it "applies the phase rule to messages" do
     early = scopes.messages_between(Time.zone.parse("2025-05-05"), Time.zone.parse("2025-09-22 20:00"))
     expect(early.pluck(:id)).to contain_exactly(fx.messages[:t1_v1].id, fx.messages[:t1_rev].id)
 
@@ -54,6 +50,13 @@ RSpec.describe Stats::Period::Scopes do
 
     late = scopes.messages_between(Time.zone.parse("2026-06-01 20:00"), now)
     expect(late.count).to eq(0)
+
+    expect(scopes.committer_ids).to contain_exactly(fx.people["alice"].id, fx.people["dave"].id)
+    expect(scopes.committer_since).to eq(fx.people["dave"].id => Time.zone.parse("2026-02-01 12:00"))
+    expect(scopes.committer_at?(fx.people["dave"].id, Time.zone.parse("2026-01-31"))).to be(false)
+    expect(scopes.committer_at?(fx.people["dave"].id, Time.zone.parse("2026-02-02"))).to be(true)
+    expect(scopes.committer_at?(fx.people["bob"].id, Time.zone.parse("2026-02-02"))).to be(false)
+    expect(scopes.committer_at?(nil, Time.zone.parse("2026-02-02"))).to be(false)
   end
 
   it "leaves commit notification threads out of the middle phase" do
@@ -63,15 +66,6 @@ RSpec.describe Stats::Period::Scopes do
     create(:message, topic: notice, sender_alias: fx.people["alice"].default_alias, created_at: Time.zone.parse("2026-02-10 10:00"))
     middle = scopes.messages_between(Time.zone.parse("2025-09-22 20:00"), Time.zone.parse("2026-06-01 20:00"))
     expect(middle.count).to eq(6)
-  end
-
-  it "knows who has committed, and since when" do
-    expect(scopes.committer_ids).to contain_exactly(fx.people["alice"].id, fx.people["dave"].id)
-    expect(scopes.committer_since).to eq(fx.people["dave"].id => Time.zone.parse("2026-02-01 12:00"))
-    expect(scopes.committer_at?(fx.people["dave"].id, Time.zone.parse("2026-01-31"))).to be(false)
-    expect(scopes.committer_at?(fx.people["dave"].id, Time.zone.parse("2026-02-02"))).to be(true)
-    expect(scopes.committer_at?(fx.people["bob"].id, Time.zone.parse("2026-02-02"))).to be(false)
-    expect(scopes.committer_at?(nil, Time.zone.parse("2026-02-02"))).to be(false)
   end
 
   it "measures LLM coverage over the commits with a thread" do

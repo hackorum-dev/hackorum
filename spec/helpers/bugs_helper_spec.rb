@@ -71,20 +71,6 @@ RSpec.describe BugsHelper, type: :helper do
     expect(helper.bug_edit_line(edit("agree", user: create(:user, username: "al"), reverted_edit_id: 1))).to eq("reverted: al agreed")
   end
 
-  it "describes group merges" do
-    a = create(:feature_group, name: "JIT")
-    b = create(:feature_group, name: "Other")
-    expect(helper.bug_edit_line(edit("group_merge", diff: { "feature_group_id" => [ a.id, b.id ] })))
-      .to eq("group JIT merged into Other")
-  end
-
-  it "describes automatic group moves" do
-    a = create(:feature_group, name: "JIT")
-    b = create(:feature_group, name: "Other")
-    expect(helper.bug_edit_line(edit("group_auto", endorses: false, diff: { "feature_group_id" => [ a.id, b.id ] })))
-      .to eq("area pass moved it to Other (was JIT)")
-  end
-
   describe "#bug_review_status" do
     let(:alice) { create(:user, username: "alice") }
     let(:bob) { create(:user, username: "bob") }

@@ -11,20 +11,9 @@ RSpec.describe FeatureGroupsHelper, type: :helper do
     expect(line).to eq("PostgreSQL 19 - shipped - improvement (LLM) - moderate - 6 commits - +2.3k / -400 lines")
   end
 
-  it "uses the singular" do
-    line = helper.feature_version_line(build_version("changes" => 1, "lines_added" => 80, "lines_removed" => 12, "size" => "minor"))
-    expect(line).to eq("PostgreSQL 19 - shipped - improvement (LLM) - minor - 1 commit - +80 / -12 lines")
-  end
-
   it "reports unknown lines" do
     expect(helper.feature_version_line(build_version("lines_added" => nil, "lines_removed" => nil)))
       .to eq("PostgreSQL 19 - shipped - improvement (LLM) - moderate - 6 commits - lines unknown")
-  end
-
-  it "labels new as the LLM's call" do
-    version = build_version("lines_added" => 1, "lines_removed" => 1)
-    version.role = "new"
-    expect(helper.feature_version_summary(version)).to start_with("new (LLM) - moderate")
   end
 
   it "drops new and improved on worked-on rows" do

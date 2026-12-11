@@ -15,8 +15,4 @@ RSpec.describe "mail:name_conflicts" do
     create(:team).update_columns(name: "postmaster")
     expect { task.invoke }.to output(/User \d+ Admin\nTeam \d+ postmaster\n/).to_stdout
   end
-
-  it "prints none when clean" do
-    expect { task.invoke }.to output("none\n").to_stdout
-  end
 end

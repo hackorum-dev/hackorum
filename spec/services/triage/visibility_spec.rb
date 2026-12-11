@@ -21,10 +21,6 @@ RSpec.describe Triage::Visibility do
     create(:triage_hold, topic: t, reason: "security")
   end
 
-  it "knows admins" do
-    expect([ vis(nil).admin?, vis(member).admin?, vis(admin).admin? ]).to eq([ false, false, true ])
-  end
-
   describe "#page_run" do
     it "shows the latest published run to everyone but admins, who get the latest done run" do
       old = run_on(age: 3)

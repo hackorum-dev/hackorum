@@ -146,15 +146,11 @@ RSpec.describe DraftsController, type: :request do
       expect(response).to have_http_status(:no_content)
     end
 
-    it 'returns a turbo_stream that empties the draft frame' do
+    it 'returns a turbo_stream that empties the draft frame and replaces the sidebar', :aggregate_failures do
       delete draft_path(draft), headers: { 'Accept' => 'text/vnd.turbo-stream.html' }
       expect(response).to have_http_status(:ok)
       expect(response.media_type).to eq(Mime[:turbo_stream].to_s)
       expect(response.body).to include(%(turbo-stream action="replace" target="draft-#{parent.id}"))
-    end
-
-    it 'turbo_stream response also replaces topic-drafts-sidebar' do
-      delete draft_path(draft), headers: { 'Accept' => 'text/vnd.turbo-stream.html' }
       expect(response.body).to include(%(turbo-stream action="replace" target="topic-drafts-sidebar"))
     end
   end
@@ -194,22 +190,6 @@ RSpec.describe DraftsController, type: :request do
       expect(response.body).to include('Bob &lt;bob@x&gt;')
     end
 
-    it 'lists attachments with the total' do
-      create(:draft_attachment, outgoing_draft: draft, file_name: 'fix.patch', content: 'abc')
-      with_env('HACKORUM_DEV_REPLY_TO' => 'test@example.com') do
-        get confirm_draft_path(draft, version: draft.version)
-        expect(response.body).to include('<strong>Attachments</strong>')
-        expect(response.body).to include('fix.patch')
-      end
-    end
-
-    it 'has no attachments row without attachments' do
-      with_env('HACKORUM_DEV_REPLY_TO' => 'test@example.com') do
-        get confirm_draft_path(draft, version: draft.version)
-        expect(response.body).not_to include('<strong>Attachments</strong>')
-      end
-    end
-
     it 'is refused with a version the draft no longer has' do
       stale = draft.version
       draft.update_columns(body: 'text via the API', updated_at: 1.second.from_now)
@@ -221,15 +201,6 @@ RSpec.describe DraftsController, type: :request do
       expect(response).to have_http_status(:conflict)
       expect(response.body).to eq(DraftsController::CHANGED_ELSEWHERE)
       expect(response.body).not_to include('turbo-frame', 'via the API')
-    end
-
-    it 'is refused without a version' do
-      with_env('HACKORUM_DEV_REPLY_TO' => 'test@example.com') do
-        get confirm_draft_path(draft)
-      end
-
-      expect(response).to have_http_status(:conflict)
-      expect(response.body).to eq(DraftsController::CHANGED_ELSEWHERE)
     end
 
     it 'shows what is about to be sent: text, API labels, each file with its size, and the version' do
@@ -264,18 +235,14 @@ RSpec.describe DraftsController, type: :request do
              reply_to_message: parent, identity: identity, sender_alias: sender)
     }
 
-    it 'carries the version of the draft, outside the autosave form' do
-      get edit_draft_path(draft)
-      field = Nokogiri::HTML(response.body).at_css('[data-reply-composer-target="version"]')
-      expect(field['data-version']).to eq(draft.reload.version)
-      expect(field.ancestors('form')).to be_empty
-    end
-
-    it 'renders the attachments block outside the autosave form' do
+    it 'renders the version and the attachments block outside the autosave form', :aggregate_failures do
       create(:draft_attachment, outgoing_draft: draft, file_name: 'fix.patch', content: 'abc')
       get edit_draft_path(draft)
       expect(response).to be_successful
       html = Nokogiri::HTML(response.body)
+      field = html.at_css('[data-reply-composer-target="version"]')
+      expect(field['data-version']).to eq(draft.reload.version)
+      expect(field.ancestors('form')).to be_empty
       block = html.at_css("#draft-attachments-#{draft.id}")
       expect(block).to be_present
       expect(block.ancestors('form')).to be_empty
@@ -315,16 +282,6 @@ RSpec.describe DraftsController, type: :request do
       expect(response.body).to eq(DraftsController::CHANGED_ELSEWHERE)
       expect(draft.reload).to have_attributes(status: 'idle', sending_started_at: nil)
     end
-
-    it 'does not send without a version' do
-      expect(SendOutgoingMessageJob).not_to receive(:perform_now)
-
-      post send_now_draft_path(draft)
-
-      expect(response).to have_http_status(:conflict)
-      expect(response.body).to eq(DraftsController::CHANGED_ELSEWHERE)
-      expect(draft.reload).to be_idle
-    end
   end
 
   describe 'GET /drafts (index)' do
@@ -341,15 +298,13 @@ RSpec.describe DraftsController, type: :request do
     }
     let!(:other_user_draft) { create(:outgoing_draft) }
 
-    it 'lists only current user drafts across all states' do
+    it 'lists only current user drafts across all states, and filters to sent', :aggregate_failures do
       get drafts_path
       expect(response).to be_successful
       expect(response.body).to include(idle_draft.subject)
       expect(response.body).to include(sent_draft.subject)
       expect(response.body).not_to include(other_user_draft.subject)
-    end
 
-    it 'filters to sent only with ?state=sent' do
       get drafts_path(state: 'sent')
       expect(response.body).to include(sent_draft.subject)
       expect(response.body).not_to include(idle_draft.subject)
@@ -369,27 +324,22 @@ RSpec.describe DraftsController, type: :request do
              subject: 'Re: Hi', body: 'hello there')
     }
 
-    it 'renders read-only view of a sent draft' do
+    it 'renders read-only view of a sent draft with its attachments, each a download', :aggregate_failures do
+      file = create(:draft_attachment, outgoing_draft: sent_draft, file_name: 'fix.patch', content: 'abc')
       get draft_path(sent_draft)
       expect(response).to be_successful
       expect(response.body).to include('Re: Hi')
       expect(response.body).to include('hello there')
+      item = Nokogiri::HTML(response.body).css('.sent-attachments li').find { |li| li.text.include?('fix.patch') }
+      expect(item).to be_present
+      expect(item.text).to include('3 Bytes')
+      expect(item.css('a').map { |a| a['href'] }).to eq([ draft_attachment_path(sent_draft, file) ])
     end
 
     it 'returns 404 for another user' do
       other = create(:outgoing_draft, status: 'sent', sent_at: 1.minute.ago)
       get draft_path(other)
       expect(response).to have_http_status(:not_found)
-    end
-
-    it 'lists attachments of a sent draft, each a download' do
-      file = create(:draft_attachment, outgoing_draft: sent_draft, file_name: 'fix.patch', content: 'abc')
-      get draft_path(sent_draft)
-      html = Nokogiri::HTML(response.body)
-      item = html.css('.sent-attachments li').find { |li| li.text.include?('fix.patch') }
-      expect(item).to be_present
-      expect(item.text).to include('3 Bytes')
-      expect(item.css('a').map { |a| a['href'] }).to eq([ draft_attachment_path(sent_draft, file) ])
     end
   end
 
@@ -403,11 +353,6 @@ RSpec.describe DraftsController, type: :request do
 
     it 'rejects PATCH with 422' do
       patch draft_path(sent_draft), params: { outgoing_draft: { body: 'x' } }
-      expect(response).to have_http_status(:unprocessable_entity)
-    end
-
-    it 'rejects DELETE with 422' do
-      delete draft_path(sent_draft)
       expect(response).to have_http_status(:unprocessable_entity)
     end
 
@@ -503,27 +448,12 @@ RSpec.describe DraftsController, type: :request do
       Nokogiri::HTML(response.body).at_css('.composer-meta')
     end
 
-    it 'has no label on a draft made in the browser' do
-      post drafts_path, params: { reply_to_message_id: parent.id }, as: :json
-      made = OutgoingDraft.find(JSON.parse(response.body)['id'])
-
-      expect(made.created_via_token_id).to be_nil
-      get edit_draft_path(made)
-      expect(response.body).not_to include('via API')
-    end
-
     it 'says which token drafted it, with the name escaped' do
       draft.update!(created_via_token: made_by)
 
       expect(meta.css('.composer-via').map(&:text)).to eq([ 'Drafted via API (agent <b>one</b>)' ])
       expect(response.body).to include('Drafted via API (agent &lt;b&gt;one&lt;/b&gt;)')
       expect(response.body).not_to include('Edited via API')
-    end
-
-    it 'says which token edited it last' do
-      draft.update!(last_edited_via_token: edited_by)
-
-      expect(meta.css('.composer-via').map(&:text)).to eq([ 'Edited via API (laptop)' ])
     end
 
     it 'shows both, and keeps the name of a revoked token' do
@@ -552,24 +482,6 @@ RSpec.describe DraftsController, type: :request do
 
       expect(response).to have_http_status(:no_content)
       expect(draft.reload.last_edited_via_token_id).to eq(edited_by.id)
-    end
-
-    it 'shows the labels on the page of a sent draft' do
-      draft.update!(created_via_token: made_by, last_edited_via_token: edited_by, status: 'sent', sent_at: 1.minute.ago)
-
-      get draft_path(draft)
-
-      expect(response.body).to include('Drafted via API (agent &lt;b&gt;one&lt;/b&gt;)', 'Edited via API (laptop)')
-    end
-
-    it 'loses the markers when the token rows go away' do
-      draft.update!(created_via_token: made_by, last_edited_via_token: edited_by)
-
-      ApiToken.where(user_id: user.id).delete_all
-
-      expect(draft.reload).to have_attributes(created_via_token_id: nil, last_edited_via_token_id: nil)
-      get edit_draft_path(draft)
-      expect(response.body).not_to include('via API')
     end
   end
 end

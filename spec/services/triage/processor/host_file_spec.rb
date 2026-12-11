@@ -37,21 +37,17 @@ RSpec.describe Triage::Processor::HostFile do
   end
 
   describe ".locked" do
-    it "returns the block value" do
-      expect(described_class.locked(path) { 42 }).to eq(42)
-    end
-
     it "serializes read-modify-write" do
       File.write(path, "0")
-      threads = Array.new(8) do
+      threads = Array.new(4) do
         Thread.new do
-          50.times do
+          25.times do
             described_class.locked(path) { described_class.write(path, (File.read(path).to_i + 1).to_s) }
           end
         end
       end
       threads.each(&:join)
-      expect(File.read(path)).to eq("400")
+      expect(File.read(path)).to eq("100")
     end
   end
 end

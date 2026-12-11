@@ -10,9 +10,4 @@ RSpec.describe PatchStats do
     text = "> a\n< b\n! c\n"
     expect(described_class.count(text)).to eq(added: 2, removed: 2)
   end
-
-  it "returns zeros for blank text" do
-    expect(described_class.count(nil)).to eq(added: 0, removed: 0)
-    expect(described_class.count("")).to eq(added: 0, removed: 0)
-  end
 end

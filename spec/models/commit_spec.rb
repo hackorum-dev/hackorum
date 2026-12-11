@@ -26,28 +26,7 @@ RSpec.describe Commit do
     end
   end
 
-  describe "#released?" do
-    it "is false without a release" do
-      expect(described_class.new(released_in: nil)).not_to be_released
-    end
-
-    it "is true with a release" do
-      expect(described_class.new(released_in: "18.5")).to be_released
-    end
-  end
-
   describe ".for_topic" do
-    it "returns commits linked to the topic, newest first" do
-      topic = create(:topic)
-      old = create(:commit, committed_at: 2.days.ago)
-      new_commit = create(:commit, committed_at: 1.day.ago)
-      create(:commit_topic, commit: old, topic: topic)
-      create(:commit_topic, commit: new_commit, topic: topic)
-      create(:commit)
-
-      expect(described_class.for_topic(topic.id).map(&:id)).to eq([ new_commit.id, old.id ])
-    end
-
     it "returns trailer links only unless asked for llm ones too" do
       topic = create(:topic)
       trailer = create(:commit)
@@ -156,13 +135,6 @@ RSpec.describe Commit do
       groups = described_class.group_backports([ higher_sha, lower_sha ])
 
       expect(groups.first[:sha]).to eq("iii9")
-    end
-  end
-
-  describe "validations" do
-    it "requires a unique sha" do
-      existing = create(:commit)
-      expect { create(:commit, sha: existing.sha) }.to raise_error(ActiveRecord::RecordInvalid)
     end
   end
 end

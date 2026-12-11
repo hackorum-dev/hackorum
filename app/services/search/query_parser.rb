@@ -307,13 +307,6 @@ module Search
       normalize_ast(ast)
     end
 
-    def valid?(query_string)
-      parse(query_string)
-      true
-    rescue Parslet::ParseFailed
-      false
-    end
-
     private
 
     def nesting_depth(query_string)

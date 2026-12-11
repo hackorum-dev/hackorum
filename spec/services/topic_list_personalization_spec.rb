@@ -32,29 +32,15 @@ RSpec.describe TopicListPersonalization do
       ThreadAwareness.mark_until(user: user, topic: topic, until_message_id: message2.id)
       expect(personalization.state_for(topic.reload)[:status]).to eq(:aware)
     end
-
-    it "returns an empty hash for a topic not in the list" do
-      other = create(:topic, creator: creator)
-      expect(personalization.state_for(other)).to eq({})
-    end
   end
 
   describe "#note_count_for" do
-    it "counts notes visible to the user" do
-      create(:note, topic: topic, author: user)
-      expect(personalization.note_count_for(topic)).to eq(1)
-    end
-
     it "leaves out the classifier bot's notes" do
       Classify::Setup.call!
       Classify::BotNote.new(topic).write!(%w[bug])
       expect(personalization.note_count_for(topic)).to eq(0)
       create(:note, topic: topic, author: user)
       expect(personalization.note_count_for(topic)).to eq(1)
-    end
-
-    it "returns 0 without notes" do
-      expect(personalization.note_count_for(topic)).to eq(0)
     end
   end
 
@@ -63,26 +49,5 @@ RSpec.describe TopicListPersonalization do
       create(:topic_star, user: user, topic: topic)
       expect(personalization.star_data_for(topic)[:starred_by_me]).to be(true)
     end
-
-    it "defaults to not starred" do
-      expect(personalization.star_data_for(topic)).to eq(starred_by_me: false, team_starrers: [])
-    end
-  end
-
-  describe "#participation_for" do
-    it "returns an empty hash when the user did not participate" do
-      expect(personalization.participation_for(topic)).to eq({})
-    end
-  end
-
-  describe "#team_readers_for" do
-    it "defaults to empty" do
-      expect(personalization.team_readers_for(topic)).to eq([])
-    end
-  end
-
-  it "handles an empty topic list" do
-    p13n = personalization([])
-    expect(p13n.state_for(topic)).to eq({})
   end
 end

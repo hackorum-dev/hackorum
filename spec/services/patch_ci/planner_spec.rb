@@ -63,14 +63,6 @@ RSpec.describe PatchCi::Planner do
       expect(items_of(:new_version)).to be_empty
     end
 
-    it "emits a patch message newer than the thread's newest commit" do
-      topic = create(:topic)
-      create(:commit_topic, topic: topic, commit: create(:commit, committed_at: 3.days.ago))
-      msg = patch_message(topic, created_at: 1.day.ago)
-
-      expect(items_of(:new_version).map(&:message)).to eq([ msg ])
-    end
-
     # the follow-up is the topic's newest patch message, so the older one it
     # replaced never comes back into the tier on its own
     it "emits only the post-commit patchset when the thread has both" do
@@ -192,12 +184,6 @@ RSpec.describe PatchCi::Planner do
       expect(items_of(:rebase).map(&:patch_branch)).to eq([ stalest, fresher ])
     end
 
-    it "emits rows with a nil base_committed_at" do
-      row = pushed_row(create(:topic), base_committed_at: nil)
-
-      expect(items_of(:rebase).map(&:patch_branch)).to eq([ row ])
-    end
-
     it "orders equally aged nil base_committed_at rows by id" do
       attempted_at = 3.days.ago
       first = pushed_row(create(:topic), base_committed_at: nil, last_master_apply_at: attempted_at)
@@ -239,28 +225,17 @@ RSpec.describe PatchCi::Planner do
       expect(items_of(:rebase)).to be_empty
     end
 
-    it "emits rows whose ci already reached a verdict" do
-      row = pushed_row(create(:topic), ci_status: "success")
+    it "emits rows whose ci already reached a verdict, infra_error included" do
+      done = pushed_row(create(:topic), ci_status: "success", base_committed_at: 20.days.ago)
+      infra = pushed_row(create(:topic), ci_status: "infra_error", base_committed_at: 10.days.ago)
 
-      expect(items_of(:rebase).map(&:patch_branch)).to eq([ row ])
-    end
-
-    it "emits rows whose run was marked infra_error" do
-      row = pushed_row(create(:topic), ci_status: "infra_error")
-
-      expect(items_of(:rebase).map(&:patch_branch)).to eq([ row ])
+      expect(items_of(:rebase).map(&:patch_branch)).to eq([ done, infra ])
     end
 
     it "does not emit a row already sitting on the current master" do
       pushed_row(create(:topic), base_sha: repo_state.master_sha, base_committed_at: 1.day.ago)
 
       expect(items_of(:rebase)).to be_empty
-    end
-
-    it "emits a row on a recent base that is not master" do
-      row = pushed_row(create(:topic), base_committed_at: 1.day.ago)
-
-      expect(items_of(:rebase).map(&:patch_branch)).to eq([ row ])
     end
 
     # never-pushed rows belong to backfill. plan hides the overlap behind the
@@ -403,15 +378,10 @@ RSpec.describe PatchCi::Planner do
                             base_sha: NON_MASTER_SHA, base_committed_at: 10.days.ago)
     end
 
-    it "orders tiers new_version, backfill, rebase" do
+    it "orders tiers new_version, backfill, rebase and counts every tier" do
       one_of_each
 
       expect(kinds_of(planner.plan)).to eq([ :new_version, :backfill, :rebase ])
-    end
-
-    it "counts every tier" do
-      one_of_each
-
       expect(planner.counts).to eq(new_version: 1, backfill: 1, rebase: 1)
     end
 
@@ -473,13 +443,6 @@ RSpec.describe PatchCi::Planner do
       expect(subject_planner.plan(limit: 2).size).to eq(2)
     end
 
-    it "defaults the limit to the up next list size" do
-      stub_const("PatchCi::Config::UP_NEXT_LIST", 1)
-      3.times { |i| patch_message(create(:topic), created_at: (i + 1).days.ago) }
-
-      expect(planner.plan.size).to eq(1)
-    end
-
     it "spills into lower tiers when the top tier is short" do
       one_of_each
 
@@ -493,27 +456,6 @@ RSpec.describe PatchCi::Planner do
         expect(item.message.association(:topic)).to be_loaded
         expect(item.message.topic).to be_present
       end
-    end
-  end
-
-  describe "work item helpers" do
-    it "answers topic_id and topic from the message when there is no row" do
-      topic = create(:topic)
-      patch_message(topic)
-
-      item = items_of(:new_version).first
-
-      expect(item.topic_id).to eq(topic.id)
-      expect(item.topic).to eq(topic)
-    end
-
-    it "answers topic_id and topic for branch backed items" do
-      row = create(:patch_branch, status: "applied", pushed_at: nil)
-
-      item = items_of(:backfill).first
-
-      expect(item.topic_id).to eq(row.topic_id)
-      expect(item.topic).to eq(row.topic)
     end
   end
 

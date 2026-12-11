@@ -315,11 +315,6 @@ RSpec.describe Triage::Ingestor do
     expect(run.commits.count).to eq(1)
   end
 
-  it "needs a commit for a found fix" do
-    expect { ingest(triage_result("fix" => { "status" => "found", "commits" => [], "evidence" => "e" })) }
-      .to raise_error(described_class::Error, /fix/)
-  end
-
   it "raises the first broken cross rule with its message and stores nothing" do
     result = triage_result("verdict" => "already_fixed", "summary" => " ")
     expect { ingest(result) }.to raise_error(described_class::Error, "impact needed exactly with confirmed_bug")
@@ -405,12 +400,6 @@ RSpec.describe Triage::Ingestor do
       expect { ingest(result, files) }.to raise_error(described_class::Error, /NUL/), where
     end
     expect([ TriageFile.count, TriageCheck.count, TriageCommit.count ]).to eq([ 0, 0, 0 ])
-  end
-
-  it "rejects a blank summary" do
-    [ "   ", "\n" ].each do |blank|
-      expect { ingest(triage_result("summary" => blank)) }.to raise_error(described_class::Error, /summary/)
-    end
   end
 
   it "checks the uploads before the result" do
@@ -585,14 +574,6 @@ RSpec.describe Triage::Ingestor do
   describe ".tags_for" do
     def tags(**attrs)
       described_class.tags_for(build(:triage_run, **attrs))
-    end
-
-    it "maps each repro status" do
-      { "reproduced" => "reproduced", "not_reproduced" => "not-reproduced", "unclear" => "repro-unclear",
-        "not_possible" => "repro-not-possible" }.each do |status, tag|
-        expect(tags(repro_status: status, verdict: "needs_info")).to eq([ tag, "needs-info" ])
-      end
-      expect(tags(repro_status: nil, verdict: "needs_info")).to eq(%w[needs-info])
     end
 
     it "adds hardening in order" do

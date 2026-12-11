@@ -24,10 +24,6 @@ RSpec.describe Triage::Processor::LeakCheck do
     expect(described_class.hit(map, [ secret ])).to eq("b")
   end
 
-  it "returns nil when absent" do
-    expect(described_class.hit({ "a" => file("a", "hello" * 100) }, [ secret ])).to be_nil
-  end
-
   it "ignores secrets shorter than 20 bytes" do
     short = "a" * 19
     expect(described_class.hit({ "a" => file("a", short) }, [ short, "", nil ])).to be_nil

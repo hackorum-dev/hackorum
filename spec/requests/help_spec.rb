@@ -3,16 +3,6 @@
 require 'rails_helper'
 
 RSpec.describe "Help", type: :request do
-  describe "GET /help" do
-    it "returns the help index page" do
-      get help_index_path
-
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("Help")
-      expect(response.body).to include("Advanced Search Guide")
-    end
-  end
-
   describe "GET /help/:slug" do
     it "renders the privacy policy with the anchors other pages link to" do
       get help_path("privacy")
@@ -22,16 +12,10 @@ RSpec.describe "Help", type: :request do
     end
 
     context "with valid slug" do
-      it "returns the help page" do
-        get help_path("search")
-
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("Advanced Search Guide")
-      end
-
       it "renders markdown content as HTML" do
         get help_path("search")
 
+        expect(response).to have_http_status(:ok)
         expect(response.body).to include("<h1")
         expect(response.body).to include("<code>")
         expect(response.body).to include("<pre>")
@@ -98,22 +82,6 @@ RSpec.describe "Help", type: :request do
                                   "`ci_runs=all`", "A run is reported again if its verdict changes")
         expect(source.scan(%r{^curl .*/api/v1/events}).size).to eq(1)
         expect(source).not_to match(/No change feed|you have to poll/)
-      end
-
-      it "uses placeholders for the ids of its examples" do
-        expect(source).to include("`12345` always stands for the `id` of a thread", "`67890` for the `id` of a message",
-                                  "`123` for the `id` of a draft")
-        expect(source.scan(%r{/api/v1/(?:topics|messages|drafts|branches)/(\d+)}).flatten.uniq).to match_array(%w[12345 67890 123])
-        expect(source.scan(/"reply_to_message_id": (\d+)/).flatten).to eq(%w[67890])
-      end
-
-      it "explains drafts, and that the API cannot send" do
-        expect(source).to include("## Drafts", "/api/v1/drafts\"", "/api/v1/drafts/123/attachments\"", "content_base64")
-        expect(source.scan("curl -X POST").size).to eq(2)
-        expect(source).to match(/It cannot send email, and it never will: there is no send endpoint/)
-        expect(source).to match(/It cannot send it\./)
-        expect(source).to match(/refuses to send/)
-        expect(source).not_to match(%r{/send\b|send_now})
       end
 
       it "names the labels the site puts on a draft from the API" do

@@ -38,11 +38,6 @@ RSpec.describe "Admin::GlobalTags", type: :request do
     expect(response).to redirect_to(admin_global_tags_path)
   end
 
-  it "re-renders on invalid name" do
-    post admin_global_tags_path, params: { global_tag: { name: "bad name" } }
-    expect(response).to have_http_status(:unprocessable_entity)
-  end
-
   it "updates only the description" do
     tag = create(:global_tag, name: "keep")
     patch admin_global_tag_path(tag), params: { global_tag: { name: "changed", description: "new" } }

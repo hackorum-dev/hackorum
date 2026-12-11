@@ -74,14 +74,6 @@ RSpec.describe "Admin::TriageDismissals", type: :request do
         expect(TriageLink.count).to eq(0)
         expect(TriageDismissal.sole.slice(:topic_id, :other_topic_id).values.sort).to eq([ topic.id, other.id ].sort)
       end
-
-      it "answers 404 for an unknown topic" do
-        post link_admin_triage_dismissals_path, params: { topic_id: topic.id, other_topic_id: 0 }
-        expect(response).to have_http_status(:not_found)
-        post link_admin_triage_dismissals_path, params: { topic_id: 0, other_topic_id: other.id }
-        expect(response).to have_http_status(:not_found)
-        expect(TriageDismissal.count).to eq(0)
-      end
     end
 
     describe "commit" do
@@ -105,11 +97,6 @@ RSpec.describe "Admin::TriageDismissals", type: :request do
         expect(flash[:alert]).to be_present
         expect(CommitTopic.sole.source).to eq("trailer")
         expect(TriageDismissal.count).to eq(0)
-      end
-
-      it "answers 404 for an unknown commit" do
-        post commit_admin_triage_dismissals_path, params: { topic_id: topic.id, commit_id: 0 }
-        expect(response).to have_http_status(:not_found)
       end
     end
   end

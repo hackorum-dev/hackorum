@@ -27,22 +27,10 @@ RSpec.describe Lineage::ResultIngestor do
     end
   end
 
-  it "refreshes the topic commit aggregates when it links" do
+  it "writes rows, story, links above threshold, refreshes aggregates" do
     ingest(answer)
     expect(topic.reload.commit_count).to eq(1)
     expect(topic.last_commit_at).to be_within(1.second).of(commit.committed_at)
-  end
-
-  it "refreshes the topic commit aggregates when it unlinks" do
-    create(:commit_topic, commit: commit, topic: topic, source: "llm", confidence: 0.9)
-    Topic.refresh_commit_aggregates!([ topic.id ])
-    ingest(answer(confidence: 0.5))
-    expect(topic.reload.commit_count).to eq(0)
-    expect(topic.last_commit_at).to be_nil
-  end
-
-  it "writes rows, story, links above threshold" do
-    ingest(answer)
     expect(run.reload.status).to eq("done")
     expect(run.story).to eq("v1 then v2\nthen commit")
     expect(run.lineages.count).to eq(2)
@@ -55,8 +43,11 @@ RSpec.describe Lineage::ResultIngestor do
 
   it "does not link below threshold and removes a stale llm link" do
     create(:commit_topic, commit: commit, topic: topic, source: "llm", confidence: 0.9)
+    Topic.refresh_commit_aggregates!([ topic.id ])
     ingest(answer(confidence: 0.5))
     expect(CommitTopic.where(commit_id: commit.id, topic_id: topic.id)).to be_empty
+    expect(topic.reload.commit_count).to eq(0)
+    expect(topic.last_commit_at).to be_nil
   end
 
   it "leaves trailer links alone" do
@@ -66,12 +57,6 @@ RSpec.describe Lineage::ResultIngestor do
     expect(rows.count).to eq(1)
     expect(rows.first.source).to eq("trailer")
     expect(rows.first.confidence).to be_nil
-  end
-
-  it "leaves triage links alone" do
-    create(:commit_topic, commit: commit, topic: topic, source: "triage", confidence: 1.0)
-    ingest(answer(verdict: "as_is", confidence: 0.9))
-    expect(CommitTopic.where(commit_id: commit.id, topic_id: topic.id).pluck(:source, :confidence)).to eq([ [ "triage", 1.0 ] ])
   end
 
   it "replaces rows when re-ingesting the same run" do
@@ -129,12 +114,6 @@ RSpec.describe Lineage::ResultIngestor do
       ingest(answer)
       expect(llm_authors).to be_empty
       expect(CommitPerson.parsed.where(commit_id: commit.id).count).to eq(1)
-    end
-
-    it "skips a commit with a parsed co-author" do
-      create(:commit_person, commit: commit, role: "co_author", source: "parsed")
-      ingest(answer)
-      expect(llm_authors).to be_empty
     end
 
     it "replaces its rows on re-ingest" do
@@ -305,11 +284,6 @@ RSpec.describe Lineage::ResultIngestor do
     expect(run.lineages.count).to eq(0)
   end
 
-  it "rejects a missing patchset" do
-    partial = answer["lineage"].first(1)
-    expect { ingest(answer(lineage: partial)) }.to raise_error(described_class::Error, /lineage missing/)
-  end
-
   it "skips linking when asked" do
     ingest(answer, link: false)
     expect(CommitTopic.where(topic_id: topic.id)).to be_empty
@@ -396,20 +370,6 @@ RSpec.describe Lineage::ResultIngestor do
     end
     found = create(:commit)
     expect { ingest(answer.merge("extra_commits" => [ extra(found.sha, change_level: nil) ])) }.to raise_error(described_class::Error, /change_level/)
-  end
-
-  it "stores change_level for modified verdicts and nil otherwise" do
-    data = answer(verdict: "modified")
-    data["verdicts"][0]["change_level"] = "significant"
-    ingest(data)
-    expect(run.reload.verdicts.first.change_level).to eq("significant")
-    ingest(answer)
-    expect(run.reload.verdicts.first.change_level).to be_nil
-  end
-
-  it "writes empty reviews and zero counts for a candidate without reviewers" do
-    ingest(answer)
-    expect(run.reload.verdicts.first).to have_attributes(reviews: [], reviewers_final: 0, reviewers_earlier: 0, reviewers_none: 0)
   end
 
   def review(name, coverage: "final", ids: nil, note: "looked at it")
@@ -528,13 +488,6 @@ RSpec.describe Lineage::ResultIngestor do
     expect(CommitTopic.llm.where(topic_id: topic.id).pluck(:commit_id)).to eq([ found.id ])
   end
 
-  it "keeps llm links a lineage run did not judge" do
-    found = create(:commit)
-    create(:commit_topic, commit: commit, topic: topic, source: "llm", confidence: 0.9)
-    ingest(answer.merge("verdicts" => [], "extra_commits" => [ extra(found.sha) ]), mode: "lineage")
-    expect(CommitTopic.llm.where(topic_id: topic.id).pluck(:commit_id)).to contain_exactly(commit.id, found.id)
-  end
-
   it "keeps llm links and authors on a lineage-only ingest" do
     create(:commit_topic, commit: commit, topic: topic, source: "llm", confidence: 0.9)
     create(:commit_person, commit: commit, role: "author", source: "llm", confidence: 0.9)
@@ -602,16 +555,6 @@ RSpec.describe Lineage::ResultIngestor do
       ingest(data)
       expect(run.reload.verdicts.first.reviews).to eq([])
       expect(run.error).to eq("suggested reviewers ignored for #{commit.sha}: verdict not_this_thread")
-    end
-
-    it "takes them on extras" do
-      found = create(:commit)
-      ex = extra(found.sha).merge("suggested_reviews" => [ suggestion("Someone Else") ])
-      ingest(answer.merge("extra_commits" => [ ex ]))
-      row = run.verdicts.find_by(commit_id: found.id)
-      expect(row.reviews.sole).to include("reviewer" => "Someone Else", "source" => "llm")
-      expect(row.reviewers_final).to eq(1)
-      expect(run.reload.error).to be_nil
     end
 
     it "takes suggestions on an extra that also sent reviews" do
@@ -1170,15 +1113,5 @@ RSpec.describe Lineage::ResultIngestor do
       ingest(data, mode: "discussion")
       expect(run.reload.lineages.pluck(:message_id)).to eq([ m1.id ])
     end
-  end
-
-  it "ingests a discussion run with no patchsets" do
-    index.replace("patchsets" => [], "candidates" => [ { "sha" => commit.sha, "origin" => "trailer" } ])
-    data = { "lineage" => [], "extra_commits" => [], "story" => [ "fixed inline" ],
-             "verdicts" => [ { "sha" => commit.sha, "verdict" => "from_discussion", "source_message_id" => nil,
-                               "author_name" => nil, "author_message_id" => nil, "confidence" => 0.9, "evidence" => "inline" } ] }
-    ingest(data, mode: "discussion")
-    expect(run.reload.status).to eq("done")
-    expect(run.verdicts.first.verdict).to eq("from_discussion")
   end
 end

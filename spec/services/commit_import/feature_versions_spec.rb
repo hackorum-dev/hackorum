@@ -38,15 +38,6 @@ RSpec.describe CommitImport::Importer, "feature versions" do
     group.feature_group_versions.order(:major).pluck(:major, :status)
   end
 
-  it "computes versions for imported commits" do
-    feature_thread
-    fixture_repo.commit(subject: "Add the feature", body: trailer)
-
-    importer.run!
-
-    expect(versions).to eq([ [ 19, "in-development" ] ])
-  end
-
   it "computes versions when a message id resolves later" do
     fixture_repo.commit(subject: "Add the feature", body: "Discussion: https://postgr.es/m/late@example.com\n")
     importer.run!
@@ -61,6 +52,7 @@ RSpec.describe CommitImport::Importer, "feature versions" do
     feature_thread
     fixture_repo.commit(subject: "Add the feature", body: trailer)
     importer.run!
+    expect(versions).to eq([ [ 19, "in-development" ] ])
 
     fixture_repo.tag("REL_19_0")
     importer.run!

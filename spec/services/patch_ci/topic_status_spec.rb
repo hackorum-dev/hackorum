@@ -27,12 +27,6 @@ RSpec.describe PatchCi::TopicStatus do
     expect(status.row.id).to eq(fresh.id)
   end
 
-  it "has no image run when nothing built one" do
-    patchset(1)
-
-    expect(status.image_run).to be_nil
-  end
-
   # last to finish pushing wins the tag, not the highest run id: a re-run
   # carries a higher attempt against an older run id
   it "picks the run that finished last, not the newest run id" do

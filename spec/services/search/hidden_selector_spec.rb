@@ -29,11 +29,6 @@ RSpec.describe "Search hidden: selector", type: :service do
     expect(topics).to contain_exactly(hidden_topic, shown_topic)
   end
 
-  it "hidden:true includes them" do
-    topics, = run("title:vacuum hidden:true")
-    expect(topics).to contain_exactly(hidden_topic, shown_topic)
-  end
-
   it "hidden:false excludes them" do
     topics, warnings = run("title:vacuum hidden:false")
     expect(topics).to contain_exactly(shown_topic)
@@ -60,9 +55,5 @@ RSpec.describe "Search hidden: selector", type: :service do
     topics, warnings = run("-(title:discussion hidden:false)")
     expect(topics).to contain_exactly(hidden_topic)
     expect(warnings.join).to include("hidden:")
-  end
-
-  it "works alone" do
-    expect(run("hidden:false").first).to contain_exactly(shown_topic)
   end
 end

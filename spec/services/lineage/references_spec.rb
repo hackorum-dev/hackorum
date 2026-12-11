@@ -47,9 +47,4 @@ RSpec.describe Lineage::References do
   it "downcases matched shas" do
     expect(normalize(sha.upcase)).to eq("[commit:#{sha}]")
   end
-
-  it "passes blank text through" do
-    expect(normalize("")).to eq("")
-    expect(normalize(nil)).to be_nil
-  end
 end

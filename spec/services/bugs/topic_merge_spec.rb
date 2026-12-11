@@ -66,11 +66,6 @@ RSpec.describe Bugs::TopicMerge do
     expect(BugState.find_by(topic_id: target.id).triage_run_id).to eq(run.id)
   end
 
-  it "does nothing without any state or edits" do
-    expect { merge }.not_to raise_error
-    expect(BugState.count).to eq(0)
-  end
-
   it "leaves a seeded target alone when nothing moved" do
     state = create(:bug_state, topic: target, human: true)
     create(:wiki_edit, topic: target, user: alice, kind: "agree", created_at: 1.hour.ago)

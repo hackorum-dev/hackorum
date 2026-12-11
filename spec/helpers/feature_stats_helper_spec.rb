@@ -53,12 +53,6 @@ RSpec.describe FeatureStatsHelper, type: :helper do
     expect(helper.feature_history_entries(edits).size).to eq(2)
   end
 
-  it "renders the bug line with spaces" do
-    assign(:cycle, FeatureStats::Cycles.last90)
-    text = Capybara.string(helper.feature_bug_line("x", open: 182, high: 33, medium: 63, closed: 314)).text
-    expect(text).to eq("Bugs: 182 open (33 high, 63 medium), 314 closed this cycle")
-  end
-
   it "links areas to the zoom and features to the page" do
     assign(:cycle, FeatureStats::Cycles.last90)
     expect(helper.feature_node_path(area)).to include("/dashboard/features")

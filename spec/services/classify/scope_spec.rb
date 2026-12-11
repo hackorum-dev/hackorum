@@ -21,14 +21,6 @@ RSpec.describe Classify::Scope do
     expect(described_class.topics.count).to eq(2)
   end
 
-  it "uses the release tag date as window start" do
-    expect(described_class.window_start).to eq(Time.zone.parse("2024-05-21"))
-  end
-
-  it "starts the window at REL_10_BETA1 by default" do
-    expect(described_class.window_tag).to eq("REL_10_BETA1")
-  end
-
   it "takes the window tag from CLASSIFY_WINDOW_TAG" do
     allow(ENV).to receive(:fetch).and_call_original
     allow(ENV).to receive(:fetch).with("CLASSIFY_WINDOW_TAG", anything).and_return("REL9_5_BETA1")

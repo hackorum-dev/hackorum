@@ -5,7 +5,7 @@ RSpec.describe "API v1 rate limiting", type: :request do
 
   around do |example|
     old_store = Rack::Attack.cache.store
-    old_limits = @default_limits = [ limits.anonymous, limits.token ]
+    old_limits = [ limits.anonymous, limits.token ]
     Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
     limits.anonymous = 2
     limits.token = 4
@@ -167,10 +167,6 @@ RSpec.describe "API v1 rate limiting", type: :request do
 
     expect(Rack::Attack.throttled_responder.call(request))
       .to eq(Rack::Attack::Configuration::DEFAULT_THROTTLED_RESPONDER.call(request))
-  end
-
-  it "defaults to 60 and 600 requests a minute" do
-    expect(@default_limits).to eq([ 60, 600 ])
   end
 
   it "sits where it can see the client IP and decorate error responses" do

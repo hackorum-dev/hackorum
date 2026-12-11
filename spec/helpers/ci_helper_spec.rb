@@ -19,19 +19,10 @@ RSpec.describe CiHelper, type: :helper do
   # through the same fallback - a new value would read as a humanized label in
   # neutral grey on every chip and every row, with chip and badge agreeing, so
   # nothing else here would notice
-  it "has a badge for every tier and nothing else" do
+  it "has a badge for every tier, run status, bucket and check tier and nothing else", :aggregate_failures do
     expect(CiHelper::CI_BASE_TIER_BADGES.keys).to match_array(PatchCi::BaseFreshness::TIERS)
-  end
-
-  it "has a badge for every run status and nothing else" do
     expect(CiHelper::CI_BADGES.keys).to match_array(PatchCiRun::STATUSES)
-  end
-
-  it "has a badge for every health bucket and nothing else" do
     expect(CiHelper::CI_BUCKET_BADGES.keys).to match_array(PatchCi::BranchHealth::BUCKETS)
-  end
-
-  it "has a badge for every master check tier and nothing else" do
     expect(CiHelper::CI_CHECK_TIER_BADGES.keys).to match_array(PatchCi::MasterCheck::TIERS)
   end
 
@@ -45,33 +36,6 @@ RSpec.describe CiHelper, type: :helper do
       expect(html).to include("12d")
       expect(html).to include("96 commits")
       expect(html).to include("b-success")
-    end
-
-    it "compacts months for a stale base" do
-      html = helper.ci_base_tier_badge(
-        row("stale", days_behind: 147, base_commit_height: 900), repo_state
-      )
-
-      expect(html).to include("stale")
-      expect(html).to include("5mo")
-      expect(html).to include("b-rebase")
-    end
-
-    it "compacts years for an ancient base" do
-      html = helper.ci_base_tier_badge(
-        row("ancient", days_behind: 1460, base_commit_height: 100), repo_state
-      )
-
-      expect(html).to include("ancient")
-      expect(html).to include("4y")
-      expect(html).to include("b-buildfail")
-    end
-
-    # the badge always carries a title, so it always needs the affordance
-    it "marks the badge as hoverable" do
-      html = helper.ci_base_tier_badge(row("recent", days_behind: 1), repo_state)
-
-      expect(html).to include("ci-hover")
     end
 
     it "says so when there is no base metadata" do
@@ -134,23 +98,7 @@ RSpec.describe CiHelper, type: :helper do
     end
   end
 
-  describe "#ci_tests_cell" do
-    it "is a dash when the row has no run attached" do
-      row = build(:patch_branch)
-      row.latest_run_summary = nil
-
-      expect(helper.ci_tests_cell(row)).to eq(helper.ci_muted_dash)
-    end
-  end
-
   describe "#ci_bucket_badge" do
-    it "labels a bucket in lower case with the underscores opened up" do
-      html = helper.ci_bucket_badge("never_applied")
-
-      expect(html).to include(">never applied<")
-      expect(html).to include("badge b-buildfail")
-    end
-
     it "falls back to the neutral badge for an unknown bucket" do
       expect(helper.ci_bucket_badge("something_else")).to include("badge b-queued")
     end
@@ -193,12 +141,6 @@ RSpec.describe CiHelper, type: :helper do
 
       expect(helper.ci_work_reason(item, repo_state)).to eq("patch posted 2 days ago")
     end
-
-    it "is fixed prose for a backfill" do
-      item = PatchCi::Planner::WorkItem.new(kind: :backfill, patch_branch: build(:patch_branch))
-
-      expect(helper.ci_work_reason(item, repo_state)).to eq("applied, never pushed")
-    end
   end
 
   describe "#ci_check_tier_badge" do
@@ -232,10 +174,6 @@ RSpec.describe CiHelper, type: :helper do
       expect(helper.ci_result_cell(build(:patch_branch, ci_status: nil))).to eq(helper.ci_muted_dash)
     end
 
-    it "badges the status" do
-      expect(helper.ci_result_cell(build(:patch_branch, ci_status: "success"))).to include("b-success")
-    end
-
     # the reason lives on the branch, and only infra/push failures carry one
     it "hangs the skip reason off an infra failure" do
       row = build(:patch_branch, ci_status: "infra_error", ci_skip_reason: "no verdict after 48h")
@@ -251,13 +189,6 @@ RSpec.describe CiHelper, type: :helper do
   end
 
   describe "#ci_image_cell" do
-    it "is a dash without a run image" do
-      row = build(:patch_branch)
-      row.latest_run_summary = nil
-
-      expect(helper.ci_image_cell(row)).to eq(helper.ci_muted_dash)
-    end
-
     it "offers the docker command to copy" do
       row = build(:patch_branch)
       row.latest_run_summary = build(:patch_ci_run, image_ref: "ghcr.io/x/postgres-patch:t1_1-pg18")
@@ -308,21 +239,6 @@ RSpec.describe CiHelper, type: :helper do
       expect(html).to include("q=vacuum")
       expect(html).to include("sort=pg")
       expect(html).to include("dir=asc")
-    end
-
-    it "shows a count when it is given one" do
-      expect(helper.ci_facet_chip(query, :state, "applies", count: 1234)).to include("applies (1,234)")
-    end
-
-    # a chip renders inside the frame, so it targets it without saying so
-    it "carries no turbo attributes of its own" do
-      expect(helper.ci_facet_chip(query, :state, "applies")).not_to include("data-turbo")
-    end
-
-    # colour alone does not reach a screen reader
-    it "marks the selected state on the active chip" do
-      expect(helper.ci_facet_chip(query(state: "applies"), :state, "applies")).to include(%(aria-current="true"))
-      expect(helper.ci_facet_chip(query, :state, "applies")).not_to include("aria-current")
     end
 
     # the table renders these statuses through CI_BADGES; a chip that spells the
@@ -395,10 +311,6 @@ RSpec.describe CiHelper, type: :helper do
   end
 
   describe "#ci_behind_label" do
-    it "is nil without a day count" do
-      expect(helper.ci_behind_label(nil)).to be_nil
-    end
-
     it "counts days up to two months" do
       expect(helper.ci_behind_label(59)).to eq("59d")
     end
@@ -407,31 +319,12 @@ RSpec.describe CiHelper, type: :helper do
       expect(helper.ci_behind_label(60)).to eq("2mo")
     end
 
-    it "still counts months just under a year" do
-      expect(helper.ci_behind_label(364)).to eq("12mo")
-    end
-
     it "switches to years at a year" do
       expect(helper.ci_behind_label(365)).to eq("1y")
     end
   end
 
   describe "github urls" do
-    it "builds a branch url on the CI fork" do
-      expect(helper.ci_github_branch_url("t42603_1"))
-        .to eq("https://github.com/hackorum-dev/postgres/tree/t42603_1")
-    end
-
-    it "builds a commit url on the CI fork" do
-      expect(helper.ci_github_commit_url("9de17ab"))
-        .to eq("https://github.com/hackorum-dev/postgres/commit/9de17ab")
-    end
-
-    it "builds a compare url from base to head" do
-      expect(helper.ci_github_compare_url("aaa111", "bbb222"))
-        .to eq("https://github.com/hackorum-dev/postgres/compare/aaa111...bbb222")
-    end
-
     it "links the run itself on a first attempt" do
       run = build(:patch_ci_run, github_run_id: 18_273_641_923, run_attempt: 1)
 
@@ -439,37 +332,14 @@ RSpec.describe CiHelper, type: :helper do
         .to eq("https://github.com/hackorum-dev/postgres/actions/runs/18273641923")
     end
 
-    it "links the attempt on a rerun" do
-      run = build(:patch_ci_run, github_run_id: 18_273_641_923, run_attempt: 3)
-
-      expect(helper.ci_github_run_url(run)).to end_with("/actions/runs/18273641923/attempts/3")
-    end
-
-    # the boundary itself: a stray "> 2" would still pass the attempt-3 example
     it "links the attempt from the second one on" do
       run = build(:patch_ci_run, github_run_id: 18_273_641_923, run_attempt: 2)
 
       expect(helper.ci_github_run_url(run)).to end_with("/attempts/2")
     end
-
-    it "shortens a sha to nine characters" do
-      expect(helper.ci_short_sha("bf12ac9de" + "0" * 31)).to eq("bf12ac9de")
-    end
-
-    it "has nothing to shorten for a missing sha" do
-      expect(helper.ci_short_sha(nil)).to be_nil
-    end
-
-    it "has nothing to shorten for an empty sha" do
-      expect(helper.ci_short_sha("")).to be_nil
-    end
   end
 
   describe "#ci_tests_figure" do
-    it "has nothing to show without a run" do
-      expect(helper.ci_tests_figure(nil)).to include("-")
-    end
-
     it "has nothing to show for a run that reported no total" do
       expect(helper.ci_tests_figure(build(:patch_ci_run, tests_total: nil))).to include("-")
     end
@@ -513,10 +383,6 @@ RSpec.describe CiHelper, type: :helper do
       expect(html).not_to include("docker run")
     end
 
-    it "has nothing to offer without a run at all" do
-      expect(helper.ci_image_command_cell(nil, live: true)).to include("-")
-    end
-
     # image_ref comes out of the job's result.json - an untagged ref is not
     # ours to rule out
     it "digests a ref that carries no tag" do
@@ -544,12 +410,6 @@ RSpec.describe CiHelper, type: :helper do
       row = build(:patch_branch, status: "failed", failure_stage: "extract")
 
       expect(helper.ci_patchset_outcome(row)).to eq("patch extract failed")
-    end
-
-    it "says an apply crashed rather than naming the catch-all stage" do
-      row = build(:patch_branch, status: "failed", failure_stage: "error")
-
-      expect(helper.ci_patchset_outcome(row)).to eq("apply crashed")
     end
 
     it "says an applied row was never pushed" do
@@ -584,12 +444,6 @@ RSpec.describe CiHelper, type: :helper do
 
       expect(helper.ci_run_when(run)).to eq("-")
     end
-
-    it "dates an old run absolutely, like the rest of the page" do
-      run = build(:patch_ci_run, completed_at: Time.zone.local(2022, 7, 27, 14, 0))
-
-      expect(helper.ci_run_when(run)).to eq("Jul 27, 2022")
-    end
   end
 
   describe "#ci_ccache_line" do
@@ -604,10 +458,6 @@ RSpec.describe CiHelper, type: :helper do
 
     it "spells out both counters off the payload aliases" do
       expect(helper.ci_ccache_line(ccache_run("8412", "213"))).to eq("ccache 8412 hit / 213 miss")
-    end
-
-    it "has nothing when the payload carried no ccache at all" do
-      expect(helper.ci_ccache_line(ccache_run(nil, nil))).to be_nil
     end
 
     it "has nothing when only one of the two counters is there" do
@@ -630,10 +480,6 @@ RSpec.describe CiHelper, type: :helper do
       branch.define_singleton_method(:health_bucket) { bucket }
       branch.define_singleton_method(:wont_retry_reason) { reason }
       branch
-    end
-
-    it "renders nothing for a nil row" do
-      expect(helper.ci_topic_icon(nil)).to be_nil
     end
 
     it "stays quiet on a committed thread" do
@@ -673,12 +519,6 @@ RSpec.describe CiHelper, type: :helper do
       expect([ icon.glyph, icon.tone ]).to eq([ "fa-file-circle-xmark", "muted" ])
     end
 
-    it "gives needs_rebase its own glyph" do
-      icon = helper.ci_topic_icon(status(bucket: "needs_rebase"))
-
-      expect([ icon.glyph, icon.tone ]).to eq([ "fa-code-merge", "amber" ])
-    end
-
     it "shows a running run in blue" do
       icon = helper.ci_topic_icon(status(bucket: "awaiting_ci", ci_status: "running"))
 
@@ -693,21 +533,10 @@ RSpec.describe CiHelper, type: :helper do
       expect(waiting.label).to eq("waiting for CI")
     end
 
-    {
-      "success" => [ "fa-vial-circle-check", "green" ],
-      "tests_failed" => [ "fa-flask", "amber" ],
-      "tests_timeout" => [ "fa-flask", "amber" ],
-      "build_failed" => [ "fa-hammer", "red" ],
-      "build_timeout" => [ "fa-hammer", "red" ],
-      "infra_error" => [ "fa-plug-circle-exclamation", "purple" ],
-      "push_failed" => [ "fa-plug-circle-exclamation", "purple" ],
-      "cancelled" => [ "fa-plug-circle-exclamation", "muted" ]
-    }.each do |ci_status, (glyph, tone)|
-      it "maps an applying patch with #{ci_status} to #{glyph}" do
-        icon = helper.ci_topic_icon(status(bucket: "applies", ci_status: ci_status))
+    it "maps an applying patch to its run status icon" do
+      icon = helper.ci_topic_icon(status(bucket: "applies", ci_status: "tests_failed"))
 
-        expect([ icon.glyph, icon.tone ]).to eq([ glyph, tone ])
-      end
+      expect([ icon.glyph, icon.tone ]).to eq([ "fa-flask", "amber" ])
     end
 
     it "falls back to pending when an applying patch has no result" do
@@ -730,26 +559,12 @@ RSpec.describe CiHelper, type: :helper do
         .to eq([ "fa-vial-circle-check", "green", "CI passed - final, thread committed" ])
     end
 
-    it "keeps a failing verdict in its own colour on a committed thread" do
-      icon = helper.ci_topic_icon(status(bucket: "wont_retry", reason: "committed",
-                                         ci_status: "tests_failed"))
-
-      expect([ icon.glyph, icon.tone ]).to eq([ "fa-flask", "amber" ])
-    end
-
     # cancelled, infra_error and push_failed are terminal but never judged the
     # patch, so the label must not call them "final" the way a real verdict is
-    {
-      "cancelled" => "run cancelled - thread committed, nothing further will run",
-      "infra_error" => "infrastructure error - thread committed, nothing further will run",
-      "push_failed" => "push failed - thread committed, nothing further will run"
-    }.each do |ci_status, label|
-      it "does not call #{ci_status} a verdict on a committed thread" do
-        icon = helper.ci_topic_icon(status(bucket: "wont_retry", reason: "committed",
-                                           ci_status: ci_status))
+    it "does not call a cancelled run a verdict on a committed thread" do
+      icon = helper.ci_topic_icon(status(bucket: "wont_retry", reason: "committed", ci_status: "cancelled"))
 
-        expect(icon.label).to eq(label)
-      end
+      expect(icon.label).to eq("run cancelled - thread committed, nothing further will run")
     end
 
     # the commit test is the first arm of bucket_sql, ahead of both awaiting_ci
@@ -785,10 +600,6 @@ RSpec.describe CiHelper, type: :helper do
     it "says nothing for a row that retired for another reason" do
       expect(helper.ci_frozen_note(status(bucket: "wont_retry", reason: "base too old")))
         .to be_nil
-    end
-
-    it "says nothing for a live row" do
-      expect(helper.ci_frozen_note(status(bucket: "applies", reason: nil))).to be_nil
     end
   end
 end

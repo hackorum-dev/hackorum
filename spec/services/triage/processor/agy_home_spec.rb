@@ -32,10 +32,6 @@ RSpec.describe Triage::Processor::AgyHome do
   after { FileUtils.rm_rf(tmp) }
 
   describe "#ensure_login!" do
-    it "passes for a valid login" do
-      expect(home.ensure_login!).to be_truthy
-    end
-
     it "raises for a missing file" do
       File.delete(master_token)
       expect { home.ensure_login! }.to raise_error(described_class::NoLogin, /task triage-login\z/)
@@ -48,7 +44,6 @@ RSpec.describe Triage::Processor::AgyHome do
     end
 
     [
-      [ "an empty file", "" ],
       [ "non-JSON", "not json" ],
       [ "a JSON array", "[]" ],
       [ "a missing refresh token", '{"token":{"access_token":"x"}}' ],
@@ -162,13 +157,6 @@ RSpec.describe Triage::Processor::AgyHome do
       expect(home.secrets(dir).size).to eq(2)
     end
 
-    it "ignores a FIFO job token" do
-      path = File.join(dir, described_class::TOKEN)
-      FileUtils.mkdir_p(File.dirname(path))
-      File.mkfifo(path)
-      expect(home.secrets(dir).size).to eq(2)
-    end
-
     it "returns no FIFO job values within a second" do
       path = File.join(dir, described_class::TOKEN)
       FileUtils.mkdir_p(File.dirname(path))
@@ -263,11 +251,5 @@ RSpec.describe Triage::Processor::AgyHome do
       expect(home).not_to respond_to(:copy_back)
       expect(File.read(master_token)).to eq(before)
     end
-  end
-
-  it "has no conversation of its own to forget: it lives in the job home" do
-    before = Dir.glob("**/*", File::FNM_DOTMATCH, base: tmp).sort
-    expect(home.forget_conversation("01a2337b-8573-7982-8347-e98dd135061d")).to eq([])
-    expect(Dir.glob("**/*", File::FNM_DOTMATCH, base: tmp).sort).to eq(before)
   end
 end

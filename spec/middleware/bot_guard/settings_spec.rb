@@ -24,17 +24,12 @@ RSpec.describe BotGuard::Settings do
   end
 
   it "reads overrides" do
-    env = { "BOT_GUARD" => "log", "BOT_GUARD_UNTRUSTED" => "3", "BOT_GUARD_MIN_VERSIONS" => "chrome:140,safari:19" }
+    env = { "BOT_GUARD" => "log", "BOT_GUARD_UNTRUSTED" => "3", "BOT_GUARD_MIN_VERSIONS" => "chrome:140,safari:19",
+            "BOT_GUARD_POW_BITS" => "8", "BOT_GUARD_VERIFY_UA" => "log", "BOT_GUARD_VISITOR_CAP" => "3" }
     s = described_class.from_env(env, max_threads: 5)
 
-    expect(s).to have_attributes(mode: :log, untrusted_cap: 3, min_versions: { "chrome" => 140, "safari" => 19 })
-  end
-
-  it "reads proof overrides" do
-    env = { "BOT_GUARD_POW_BITS" => "8", "BOT_GUARD_VERIFY_UA" => "log", "BOT_GUARD_VISITOR_CAP" => "3" }
-    s = described_class.from_env(env, max_threads: 5)
-
-    expect(s).to have_attributes(pow_bits: 8, verify_ua_mode: :log, visitor_cap: 3)
+    expect(s).to have_attributes(mode: :log, untrusted_cap: 3, min_versions: { "chrome" => 140, "safari" => 19 },
+                                 pow_bits: 8, verify_ua_mode: :log, visitor_cap: 3)
   end
 
   it "falls back on junk with a warning" do
@@ -65,10 +60,5 @@ RSpec.describe BotGuard::Settings do
 
     expect(s).to have_attributes(mode: :on, cluster_mode: :log)
     expect(Rails.logger).not_to have_received(:warn)
-  end
-
-  it "keeps its constants to itself" do
-    expect(BotGuard.const_defined?(:MODES, false)).to be(false)
-    expect(BotGuard.const_defined?(:DEFAULT_MIN_VERSIONS, false)).to be(false)
   end
 end

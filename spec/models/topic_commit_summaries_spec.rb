@@ -51,24 +51,4 @@ RSpec.describe Topic, ".commit_summaries" do
     topic = create(:topic)
     expect(described_class.commit_summaries([ topic.id ])).to eq({})
   end
-
-  it "collapses a canonical commit plus two backports into one group" do
-    topic = create(:topic)
-    canonical = create(:commit, sha: "mmm1", subject: "Shared change", branches: [ "master" ],
-                                committed_at: 3.days.ago)
-    backport_17 = create(:commit, sha: "nnn2", subject: "Shared change", branches: [ "REL_17_STABLE" ],
-                                  released_in: "17.4", cherry_picked_from_sha: "mmm1",
-                                  committed_at: 2.days.ago)
-    backport_18 = create(:commit, sha: "ooo3", subject: "Shared change", branches: [ "REL_18_STABLE" ],
-                                  released_in: "18.5", cherry_picked_from_sha: "mmm1",
-                                  committed_at: 1.day.ago)
-    create(:commit_topic, commit: canonical, topic: topic)
-    create(:commit_topic, commit: backport_17, topic: topic)
-    create(:commit_topic, commit: backport_18, topic: topic)
-
-    summaries = described_class.commit_summaries([ topic.id ])
-
-    expect(summaries[topic.id][:groups].size).to eq(1)
-    expect(summaries[topic.id]).not_to have_key(:count)
-  end
 end

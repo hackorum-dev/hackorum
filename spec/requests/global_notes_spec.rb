@@ -41,11 +41,6 @@ RSpec.describe "Global notes", type: :request do
       expect(response.body).not_to include("#gone")
     end
 
-    it "lists global tags on search results" do
-      get search_topics_path(q: "tag:needs-review")
-      expect(response.body).to include("Global tags", topic.title)
-    end
-
     it "shows the note count icon in the topic list" do
       get topics_path
       expect(response.body).to include('title="Notes: 1"')

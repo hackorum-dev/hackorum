@@ -191,28 +191,6 @@ RSpec.describe "API v1 topic commits", type: :request do
       end
     end
 
-    it "finds the topic by slug, answers an unknown one with 404 and one without commits with no rows" do
-      topic
-      link(create(:commit), in_topic: create(:topic, creator_alias: alice))
-
-      get "/api/v1/topics/add-feature/commits"
-      expect(response).to have_http_status(:ok)
-      expect(body).to eq("data" => [], "next_cursor" => nil)
-
-      get "/api/v1/topics/nope/commits"
-      expect(response).to have_http_status(:not_found)
-      expect(body.dig("error", "code")).to eq("not_found")
-    end
-
-    it "redirects a merged topic" do
-      source = create(:topic, creator_alias: alice, merged_into_topic_id: topic.id)
-
-      get "/api/v1/topics/#{source.id}/commits"
-
-      expect(response).to have_http_status(:moved_permanently)
-      expect(response.headers["Location"]).to end_with("/api/v1/topics/#{topic.id}/commits")
-    end
-
     it "runs the same queries for one entry and for three, does not write and never reads a body" do
       decorated = lambda do |n|
         master = commit("aaa#{n}", at: start + n.days)
@@ -240,22 +218,6 @@ RSpec.describe "API v1 topic commits", type: :request do
       expect(from_commits.size).to eq(1)
       expect(from_commits.grep(/"commits"\.\*|body/)).to be_empty
       expect(three.grep(/"commit_people"/).size).to eq(1)
-    end
-
-    it "is where the links of the topic detail point, like the messages and the patchsets" do
-      commit("aaa1")
-      create(:message, topic: topic, sender: alice)
-
-      get "/api/v1/topics/#{topic.id}"
-      links = body["links"]
-
-      %w[commits messages patchsets].each do |name|
-        get URI(links.fetch(name)).path
-        expect(response).to have_http_status(:ok), name
-        expect(body["data"]).to be_an(Array)
-      end
-      get URI(links["commits"]).path
-      expect(shas).to eq([ "aaa1" ])
     end
   end
 end

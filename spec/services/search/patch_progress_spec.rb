@@ -44,13 +44,11 @@ RSpec.describe "Search has:patch progress conditions", type: :service do
   let!(:no_patch) { create(:topic).tap { |t| post(t, :alice, 4) } }
 
   describe "after:" do
-    it "finds patches newer than my last message" do
+    it "finds patches newer than my last message, also with from: on the same patch", :aggregate_failures do
       result = ids("has:patch[after:me]")
       expect(result).to include(new_since_me.id)
       expect(result).not_to include(old_patch.id, never_posted.id, my_own.id)
-    end
 
-    it "combines with from: on the same patch" do
       late_bob = create(:topic).tap { |t| post(t, :me, 5); post(t, :bob, 3, patch: true) }
       result = ids("has:patch[from:alice, after:me]")
       expect(result).to include(new_since_me.id)
@@ -67,19 +65,19 @@ RSpec.describe "Search has:patch progress conditions", type: :service do
   end
 
   describe "waiting:" do
-    it "finds unanswered patches" do
+    it "finds unanswered patches, honors the age cutoff and the sender, negates", :aggregate_failures do
       result = ids("has:patch[waiting:any]")
       expect(result).to include(waiting_self_followup.id, older_reply.id, newer_patch_other.id)
       expect(result).not_to include(answered.id, no_patch.id)
-    end
 
-    it "honors the age cutoff" do
       expect(ids("has:patch[waiting:1w]")).to include(waiting_self_followup.id)
       expect(ids("has:patch[waiting:2w]")).not_to include(waiting_self_followup.id)
-    end
 
-    it "only considers the newest patch of the given sender" do
       expect(ids("has:patch[from:me, waiting:any]")).not_to include(newer_patch_other.id)
+
+      result = ids("-has:patch[waiting:any]")
+      expect(result).to include(answered.id, no_patch.id)
+      expect(result).not_to include(waiting_self_followup.id)
     end
 
     it "is cleared by a later commit" do
@@ -90,12 +88,6 @@ RSpec.describe "Search has:patch progress conditions", type: :service do
     it "is not cleared by an earlier commit" do
       create(:commit_topic, topic: waiting_self_followup, commit: create(:commit, committed_at: 12.days.ago))
       expect(ids("has:patch[waiting:any]")).to include(waiting_self_followup.id)
-    end
-
-    it "negates" do
-      result = ids("-has:patch[waiting:any]")
-      expect(result).to include(answered.id, no_patch.id)
-      expect(result).not_to include(waiting_self_followup.id)
     end
 
     it "ands with attachment count" do

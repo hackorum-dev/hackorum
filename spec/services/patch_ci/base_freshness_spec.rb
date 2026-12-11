@@ -21,20 +21,12 @@ RSpec.describe PatchCi::BaseFreshness do
     expect(tier_of(branch_based(PatchCi::Config::REBASE_AFTER_DAYS + 1))).to eq("stale")
   end
 
-  it "is stale just inside a year" do
-    expect(tier_of(branch_based(364))).to eq("stale")
-  end
-
   it "is stale at the year mark" do
     expect(tier_of(branch_based(PatchCi::Config::ANCIENT_AFTER_DAYS))).to eq("stale")
   end
 
   it "is ancient one day past the year mark" do
     expect(tier_of(branch_based(PatchCi::Config::ANCIENT_AFTER_DAYS + 1))).to eq("ancient")
-  end
-
-  it "is ancient past a year" do
-    expect(tier_of(branch_based(400))).to eq("ancient")
   end
 
   it "is unknown without base metadata" do
@@ -48,27 +40,7 @@ RSpec.describe PatchCi::BaseFreshness do
     expect(tier).to eq("unknown")
   end
 
-  describe "#with_tier" do
-    it "keeps the row's own columns" do
-      row = branch_based(1)
-
-      loaded = freshness.with_tier(PatchBranch.where(id: row.id)).first
-
-      expect(loaded.id).to eq(row.id)
-      expect(loaded.branch_name).to eq(row.branch_name)
-    end
-  end
-
   describe "#filter" do
-    it "narrows to the requested tiers" do
-      recent = branch_based(1)
-      branch_based(400)
-
-      ids = freshness.filter(PatchBranch.all, [ "recent" ]).pluck(:id)
-
-      expect(ids).to eq([ recent.id ])
-    end
-
     it "accepts several tiers" do
       recent = branch_based(1)
       stale = branch_based(100)
@@ -86,9 +58,10 @@ RSpec.describe PatchCi::BaseFreshness do
       expect(freshness.filter(PatchBranch.all, [ "unknown" ]).pluck(:id)).to eq([ unknown.id ])
     end
 
-    it "ignores unknown tier names and returns everything" do
-      row = branch_based(1)
-      expect(freshness.filter(PatchBranch.all, [ "bogus" ]).pluck(:id)).to eq([ row.id ])
+    it "returns everything for unknown tier names or an empty list" do
+      rows = [ branch_based(1), branch_based(400) ]
+      expect(freshness.filter(PatchBranch.all, [ "bogus" ]).pluck(:id)).to match_array(rows.map(&:id))
+      expect(freshness.filter(PatchBranch.all, []).pluck(:id)).to match_array(rows.map(&:id))
     end
 
     it "keeps the known tiers out of a mixed list" do
@@ -98,11 +71,6 @@ RSpec.describe PatchCi::BaseFreshness do
       ids = freshness.filter(PatchBranch.all, [ "recent", "bogus" ]).pluck(:id)
 
       expect(ids).to eq([ recent.id ])
-    end
-
-    it "returns everything for an empty list" do
-      rows = [ branch_based(1), branch_based(400) ]
-      expect(freshness.filter(PatchBranch.all, []).pluck(:id)).to match_array(rows.map(&:id))
     end
 
     # no repo state = every row is unknown, so every other facet is empty

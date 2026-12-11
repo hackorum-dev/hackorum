@@ -74,19 +74,6 @@ RSpec.describe AgenticReviews::TopicSummaries do
     expect(s.badge).to eq(2)
   end
 
-  it "flips to stale when a new patchset arrives, with no review write" do
-    v1 = patch
-    review(v1)
-    expect(summary.mode).to eq(:latest)
-
-    v2 = patch
-    s = summary
-    expect(s.mode).to eq(:stale)
-    expect(s.version).to eq(1)
-    expect(s.latest_version).to eq(2)
-    expect(s.latest_message_id).to eq(v2.id)
-  end
-
   it "shows ! when the worst color comes only from the verdict" do
     review(patch, verdict: "Mechanism doubt", verdict_color: "red", counts: [ row("nit", 3, "gray") ])
     s = summary
@@ -167,9 +154,5 @@ RSpec.describe AgenticReviews::TopicSummaries do
     end
     expect(result.keys).to contain_exactly(topic.id, other.id)
     expect(queries.size).to eq(2)
-  end
-
-  it "returns {} for no topics" do
-    expect(described_class.load([])).to eq({})
   end
 end

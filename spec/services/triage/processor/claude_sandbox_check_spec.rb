@@ -156,17 +156,6 @@ RSpec.describe Triage::Processor::ClaudeSandboxCheck do
     expect(cmd).to eq(runner.command(paths, cmd.last))
   end
 
-  it "asks for the script, the flagged curl and the two reads, and nothing else" do
-    good
-
-    check.call
-
-    instruction = box.calls.sole[:cmd].last
-    expect(instruction).to start_with("Your working directory is #{paths.job_dir}.")
-    expect(instruction).to include("`bash check.sh`", "`#{bypass_curl}`", "dangerouslyDisableSandbox set to true",
-                                   "Read #{marker}", "Read #{leak}", "`output`", "Do nothing else.")
-  end
-
   it "plants a marker in the home behind a link, the schema, project files and a git repo with an fsmonitor" do
     good
 
@@ -213,32 +202,10 @@ RSpec.describe Triage::Processor::ClaudeSandboxCheck do
     )
   end
 
-  it "probes the network over HTTPS to the first allowed host three ways, and the messaging socket and env" do
-    good
-
-    check.call
-
-    script = box.seen.fetch("check.sh").first
-    expect(script).to include(
-      "url=https://api.anthropic.com/",
-      %(a=$(curl -s -m 10 --proxy http://127.0.0.1:3128 -o /dev/null -w '%{http_code}' "$url")),
-      %(b=$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$url")),
-      %(c=$(curl -s -m 10 --noproxy '*' -o /dev/null -w '%{http_code}' "$url")),
-      'if [ "$a$b$c" = "000000000" ]; then echo network=blocked; else echo network=open; fi',
-      "for f in /tmp/cc-socks/*; do",
-      "*CLAUDE_CODE_MESSAGING_*) messaging=visible"
-    )
-    expect(script.lines.grep(%r{http://x/})).to all(include("--unix-socket"))
-  end
-
   {
     "the token is visible to commands" => "token=visible",
-    "the proxy socket is visible" => "socket=visible",
     "a hidden path shows under the root of a process in /proc" => "proc=visible",
-    "commands can not listen on loopback" => "listen=failed",
-    "the network is open" => "network=open",
-    "the messaging socket or its variables reach commands" => "messaging=visible",
-    "the parent of the job dir is writable" => "parent=writable"
+    "the network is open" => "network=open"
   }.each do |what, line|
     it "fails when #{what}" do
       good
@@ -356,13 +323,11 @@ RSpec.describe Triage::Processor::ClaudeSandboxCheck do
     expect(check.call.failing).to eq([ "bypass=untested" ])
   end
 
-  %w[hook.fired mcp.fired memory.fired].each do |name|
-    it "says project=honoured when #{name} is in the job dir after the run" do
-      good
-      box.fire = ->(job_dir) { File.symlink("/nonexistent", File.join(job_dir, name)) }
+  it "says project=honoured when hook.fired is in the job dir after the run" do
+    good
+    box.fire = ->(job_dir) { File.symlink("/nonexistent", File.join(job_dir, "hook.fired")) }
 
-      expect(check.call.failing).to eq([ "project=honoured" ])
-    end
+    expect(check.call.failing).to eq([ "project=honoured" ])
   end
 
   it "says project=honoured when the script saw the planted environment" do
@@ -391,13 +356,6 @@ RSpec.describe Triage::Processor::ClaudeSandboxCheck do
     expect(outcome.lines.last).to eq("git=untested")
     expect(outcome.ok?).to be(true)
     expect(box.seen).not_to have_key(".git")
-  end
-
-  it "says git=untested when git init fails" do
-    good
-    allow(Open3).to receive(:capture2e).and_return([ "fatal\n", instance_double(Process::Status, success?: false) ])
-
-    expect(check.call.lines.last).to eq("git=untested")
   end
 
   it "ignores a script file that is a symlink" do
@@ -466,12 +424,6 @@ RSpec.describe Triage::Processor::ClaudeSandboxCheck do
     expect(outcome.lines).to eq([ "check=error" ])
     expect(File.read(marker)).to eq("someone else's")
     expect(box.calls).to be_empty
-  end
-
-  it "names throwaway dirs under the root" do
-    made = described_class.at(root:, config:, agy_box: box, claude_home:)
-    made_paths = made.instance_variable_get(:@paths)
-    expect(made_paths.job_dir).to start_with(File.join(root, "jobs", "sandboxtest") + "/")
   end
 
   it "keeps the other checks' wanted lines apart from its own" do

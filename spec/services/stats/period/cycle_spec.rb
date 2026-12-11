@@ -6,7 +6,7 @@ RSpec.describe Stats::Period::Cycle do
 
   before { travel_to(now) }
 
-  it "runs from one branch point to the next, newest first, the newest open" do
+  it "runs from one branch point to the next, one middle window with both branch points as events", :aggregate_failures do
     cycles = described_class.available
     expect(cycles.map(&:key)).to eq(%w[2026 2025])
     expect(cycles.map(&:label)).to eq([ "2026/27", "2025/26" ])
@@ -21,22 +21,7 @@ RSpec.describe Stats::Period::Cycle do
     expect(described_class.find("2025")).to be_a(described_class)
     expect(described_class.find("2024")).to be_nil
     expect(described_class.find("2026").neighbours.map(&:key)).to eq(%w[2025])
-  end
 
-  it "describes itself" do
-    cycle = described_class.find("2025")
-    expect(cycle.kind).to eq(:cycle)
-    expect(cycle.slug).to eq("2025-26")
-    expect(cycle.title).to eq("2025/26 cycle")
-    expect(cycle.long_label).to eq("the 2025/26 cycle")
-    expect(cycle.noun).to eq("cycle")
-    expect(cycle.pill_noun).to eq("cycle")
-    expect(cycle.range_text).to eq("Master: 2025-05-05 (18 branched) to 2026-06-01 (19 branched)")
-    expect(cycle.scope_description).to eq("committed between 2025-05-05 and 2026-06-01, one per change, backports collapsed")
-    expect(described_class.find("2026").range_text).to eq("Master: 2026-06-01 (19 branched) to today (20 not yet branched)")
-  end
-
-  it "is one middle window and shows both branch points as events" do
     cycle = described_class.find("2025")
     expect(cycle.windows).to eq([ [ cycle.start, cycle.end_at, :middle ] ])
     expect(cycle.events.map { |e| e[:label] }).to eq([ "18 branched (beta1)", "18.0 GA", "19 branched (beta1)" ])

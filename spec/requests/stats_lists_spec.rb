@@ -19,7 +19,7 @@ RSpec.describe "List statistics", type: :request do
       Stats::Lists::Builder.new.run!
     end
 
-    it "shows tiles, charts and the selection" do
+    it "shows tiles, charts and the selection", :aggregate_failures do
       get "/stats/lists", params: { from: "2024-01", to: "2024-03" }
       expect(response).to have_http_status(:ok)
       doc = Nokogiri::HTML(response.body)
@@ -27,26 +27,13 @@ RSpec.describe "List statistics", type: :request do
       kinds = doc.css("[data-release-chart-kind-value]").map { |c| c["data-release-chart-kind-value"] }
       expect(kinds).to eq(%w[stack stack trend trend stack])
       checked = doc.css("input[name='lists[]'][checked]").map { |i| i["value"] }
-      expect(checked).to eq(%w[pgsql-hackers pgsql-general])
-    end
-
-    it "renders the picker groups and presets" do
-      get "/stats/lists", params: { from: "2024-01", to: "2024-03" }
-      doc = Nokogiri::HTML(response.body)
-      expect(doc.css(".stats-picker-head h2").map(&:text)).to eq(%w[Lists Period Granularity])
-      expect(doc.css(".stats-picker-links a").map(&:text)).to include("last year", "3 years", "10 years", "all")
       expect(doc.at_css("input[name=gran][value=week]")["disabled"]).to be_nil
-      expect(doc.css(".stats-tab").map(&:text)).to include("Volume")
-    end
 
-    it "disables week for ranges over 3 years" do
       get "/stats/lists", params: { from: "2018-01", to: "2024-03" }
       week = Nokogiri::HTML(response.body).at_css("input[name=gran][value=week]")
       expect(week["disabled"]).not_to be_nil
       expect(week.parent["title"]).to be_present
-    end
 
-    it "drops the list share for one list" do
       get "/stats/lists", params: { lists: "pgsql-hackers", from: "2024-01", to: "2024-03" }
       expect(response.body).not_to include("Between the lists")
     end
@@ -92,13 +79,17 @@ RSpec.describe "List statistics", type: :request do
       Stats::Lists::Builder.new.run!
     end
 
-    it "shows heatmap, table, bump, concentration" do
+    it "shows heatmap, table, bump, concentration", :aggregate_failures do
       get "/stats/lists/regulars", params: { from: "2024-01", to: "2024-03", score: "messages", at: "2024-01" }
       doc = Nokogiri::HTML(response.body)
       kinds = doc.css("[data-release-chart-kind-value]").map { |c| c["data-release-chart-kind-value"] }
       expect(kinds).to include("heatmap", "bump", "stack")
       expect(doc.css("table.stats-table tbody tr").size).to be >= 4
       expect(doc.css(".stats-seg a.is-active").text).to eq("messages")
+
+      get "/stats/lists/regulars", params: { from: "2024-01", to: "2024-03", score: "days" }
+      hrefs = Nokogiri::HTML(response.body).css(".stats-picker-links a").map { |a| a["href"] }
+      expect(hrefs).to all(include("score=days"))
     end
 
     it "is not empty on the 1st before the nightly build" do
@@ -145,18 +136,6 @@ RSpec.describe "List statistics", type: :request do
       get "/stats/lists/regulars", params: { from: "2024-04", to: "2024-04", score: "messages" }
       expect(response).to have_http_status(:ok)
       expect(Nokogiri::HTML(response.body).text).to include("Top 20 in 2024-03")
-    end
-
-    it "shows the contributor footnote" do
-      get "/stats/lists/regulars"
-      expect(response.body).to include("from the current contributors list")
-    end
-
-    it "keeps score in preset links" do
-      get "/stats/lists/regulars", params: { from: "2024-01", to: "2024-03", score: "days" }
-      doc = Nokogiri::HTML(response.body)
-      hrefs = doc.css(".stats-picker-links a").map { |a| a["href"] }
-      expect(hrefs).to all(include("score=days"))
     end
   end
 end

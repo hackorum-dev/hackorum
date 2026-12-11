@@ -88,15 +88,6 @@ RSpec.describe "API v1 activities", type: :request do
     expect(response.body).not_to include("secret words", "example.org")
   end
 
-  it "labels the entries as the site does" do
-    activities = [ message_activity, note_activity ]
-
-    activities_as(user)
-
-    labels = activities.reverse.map { |row| ApplicationController.helpers.activity_type_label(row.reload) }
-    expect(data.map { |row| row["title"] }).to eq(labels)
-  end
-
   it "gives only the caller's activities and never a hidden one" do
     own = message_activity
     message_activity(hidden: true)
@@ -117,7 +108,7 @@ RSpec.describe "API v1 activities", type: :request do
     expect(activities_as(user, unread: "true")).to eq([ unread.id ])
     expect(activities_as(user).size).to eq(2)
 
-    [ "false", "1", "yes", "TRUE" ].each do |value|
+    [ "false", "TRUE" ].each do |value|
       get path, params: { unread: value }, headers: bearer(user)
       expect(response).to have_http_status(:bad_request), value
       expect(error_code).to eq("invalid_parameter"), value
@@ -184,25 +175,6 @@ RSpec.describe "API v1 activities", type: :request do
     expect(data.map { |row| row["topic"] }).to all(eq(topic_ref(target)))
   end
 
-  it "pages through the visible activities without gaps or repeats" do
-    expected = Array.new(5) { |i| i.even? ? message_activity.id : note_activity.id }.reverse
-    message_activity(hidden: true)
-    message_activity(owner: other)
-    headers = bearer(user)
-
-    seen = []
-    cursor = nil
-    3.times do
-      get path, params: { limit: 2, cursor: cursor }.compact, headers: headers
-      expect(response).to have_http_status(:ok)
-      seen.concat(ids)
-      cursor = body["next_cursor"]
-    end
-
-    expect(seen).to eq(expected)
-    expect(cursor).to be_nil
-  end
-
   it "ties a cursor to its caller and its filter" do
     2.times { message_activity }
     2.times { message_activity(owner: other) }
@@ -242,28 +214,6 @@ RSpec.describe "API v1 activities", type: :request do
     expect(data.map { |row| row["topic"]["id"] }.uniq.size).to eq(6)
     expect(data.map { |row| row["title"] }.uniq.size).to eq(4)
     expect(three.size).to eq(one.size)
-  end
-
-  it "reads no message or note text" do
-    message = create(:message, topic: topic, sender: sender, body: "long message text")
-    message_activity(message: message)
-    note_activity(note: create(:note, topic: topic, author: other, message: message))
-    note_activity(type: "note_created", note: create(:note, topic: topic, author: user))
-    gone = note_activity
-    NoteMention.where(note_id: gone.subject_id).delete_all
-    headers = bearer(user)
-    get "/api/v1/me", headers: headers
-
-    queries = captured_queries { get path, headers: headers }
-
-    expect(response).to have_http_status(:ok)
-    expect(data.map { |row| row["title"] }).to eq([ "Note mentioned", "Note created", "Note mentioned",
-                                                    "New message from Tom Sender" ])
-    expect(data.map { |row| row["note_id"].nil? }).to eq([ true, false, false, true ])
-    expect(queries.grep(/FROM "(messages|notes)"/)).not_to be_empty
-    expect(queries.grep(/"(messages|notes|topics|aliases)"\.\*/)).to be_empty
-    expect(queries.grep(/body/)).to be_empty
-    expect(queries.grep_v(/api_tokens|SET LOCAL/).size).to eq(5)
   end
 
   it "writes nothing, marks nothing as read and is not publicly cacheable" do

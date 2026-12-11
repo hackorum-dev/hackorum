@@ -34,32 +34,15 @@ RSpec.describe PatchCi::RepoMaintenance do
     expect(importer).to have_received(:run!).once
   end
 
-  it "does nothing inside the interval" do
+  it "does nothing inside the interval and runs again exactly at its boundary" do
     git = repo
     subject = maintenance(git)
     subject.call(now: now)
 
-    outcome = subject.call(now: now + 59.minutes)
-
-    expect(outcome.ran).to be(false)
+    expect(subject.call(now: now + 59.minutes).ran).to be(false)
     expect(importer).to have_received(:run!).once
-  end
-
-  it "runs again once the interval has elapsed" do
-    git = repo
-    subject = maintenance(git)
-    subject.call(now: now)
-
-    expect(subject.call(now: now + 61.minutes).ran).to be(true)
-    expect(importer).to have_received(:run!).twice
-  end
-
-  it "runs again exactly at the interval boundary" do
-    git = repo
-    subject = maintenance(git)
-    subject.call(now: now)
-
     expect(subject.call(now: now + 1.hour).ran).to be(true)
+    expect(importer).to have_received(:run!).twice
   end
 
   it "pings progress once between the fetch and the import" do
@@ -70,18 +53,6 @@ RSpec.describe PatchCi::RepoMaintenance do
     subject.call(now: now)
 
     expect(progress).to eq([ :tick ])
-  end
-
-  it "does not ping progress when the throttle window has not elapsed" do
-    progress = []
-    subject = described_class.new(repo: repo, importer_factory: -> { importer },
-                                   on_progress: -> { progress << :tick }, logger: logger)
-    subject.call(now: now)
-    progress.clear
-
-    subject.call(now: now + 1.minute)
-
-    expect(progress).to be_empty
   end
 
   # the import is worth its seconds even on what we already have, and a

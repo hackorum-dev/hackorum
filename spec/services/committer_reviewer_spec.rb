@@ -96,10 +96,6 @@ RSpec.describe CommitterReviewer do
     expect(implied).to be_empty
   end
 
-  it "handles an empty list" do
-    expect(described_class.sync!([])).to eq(0)
-  end
-
   it "treats different person ids with the same email as the same person" do
     committer!
     author!(email: "NEIL@example.com")

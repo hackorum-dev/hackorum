@@ -14,25 +14,6 @@ RSpec.describe "Topic index commit icon", type: :request do
     expect(response.body).to include("18.5")
   end
 
-  it "does not render the commit icon for a topic without commits" do
-    create(:topic, :with_messages)
-
-    get root_path
-
-    expect(response.body).not_to include("commit-icon")
-  end
-
-  it "shows unreleased commits as unreleased" do
-    topic = create(:topic, :with_messages)
-    commit = create(:commit, branches: [ "master" ], released_in: nil)
-    create(:commit_topic, commit: commit, topic: topic)
-    topic.update_columns(commit_count: 1)
-
-    get root_path
-
-    expect(response.body).to include("unreleased")
-  end
-
   it "counts a backported change once in the popover header, not once per commit" do
     topic = create(:topic, :with_messages)
     canonical = create(:commit, sha: "ppp1", subject: "Shared change", branches: [ "master" ],

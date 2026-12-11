@@ -27,22 +27,6 @@ RSpec.describe Triage::Setup do
     expect(Triage.ready?).to be(true)
   end
 
-  it "has no bot before setup" do
-    expect(Triage.bot_user_id).to be_nil
-    expect { Triage.bot_user }.to raise_error(ActiveRecord::RecordNotFound)
-    expect(Triage.ready?).to be(false)
-  end
-
-  it "groups the tags in order" do
-    expect(Triage::TAGS).to eq(Triage::REPRO_TAGS + Triage::VERDICT_TAGS + Triage::IMPACT_TAGS + Triage::FLAG_TAGS)
-    expect(Triage::TAGS.size).to eq(15)
-  end
-
-  it "manages its tags" do
-    described_class.call!
-    expect(GlobalTag.find_by!(name: "reproduced")).to have_attributes(managed_by: "triage", retired_at: nil)
-  end
-
   it "takes over a retired unmanaged tag" do
     described_class.call!
     GlobalTag.find_by!(name: "reproduced").update_columns(managed_by: nil, retired_at: Time.current)

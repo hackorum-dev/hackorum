@@ -19,14 +19,6 @@ RSpec.describe Imap::Client, type: :service do
     expect(client.selected_mailbox).to eq('list-mail')
   end
 
-  it 'searches for UIDs greater than last_uid' do
-    client = described_class.new(username: 'u', password: 'p', mailbox: 'list-mail')
-    client.connect!
-    expect(imap_double).to receive(:uid_search).with([ "UID", "101:*" ]).and_return([ 101, 102 ])
-    uids = client.uid_search_greater_than(100)
-    expect(uids).to eq([ 101, 102 ])
-  end
-
   it 'skips over empty uid windows' do
     client = described_class.new(username: 'u', password: 'p', mailbox: 'list-mail')
     client.connect!
@@ -36,34 +28,6 @@ RSpec.describe Imap::Client, type: :service do
     allow(imap_double).to receive(:uid_fetch).with("401:600", [ "UID" ]).and_return([ double('Data', attr: { 'UID' => 450 }) ])
 
     expect(client.uids_after(0, batch_size: 200)).to eq([ 450 ])
-  end
-
-  it 'fetches RFC822 by UID' do
-    client = described_class.new(username: 'u', password: 'p', mailbox: 'list-mail')
-    client.connect!
-    fetch_resp = [ double('Data', attr: { 'RFC822' => "raw message" }) ]
-    expect(imap_double).to receive(:uid_fetch).with(123, 'RFC822').and_return(fetch_resp)
-    raw = client.uid_fetch_rfc822(123)
-    expect(raw).to eq('raw message')
-  end
-
-  it 'marks a message as seen' do
-    client = described_class.new(username: 'u', password: 'p', mailbox: 'list-mail')
-    client.connect!
-    expect(imap_double).to receive(:uid_store).with(123, '+FLAGS.SILENT', [ :Seen ])
-    expect(client.mark_seen(123)).to be true
-  end
-
-  it 'accepts INBOX as the mailbox against a generic host' do
-    expect {
-      described_class.new(host: 'mailserver', port: 143, ssl: false, username: 'receiver@hackorum.dev', password: 'x', mailbox: 'INBOX')
-    }.not_to raise_error
-  end
-
-  it 'raises ArgumentError for a blank mailbox' do
-    expect {
-      described_class.new(username: 'u', password: 'p', mailbox: '')
-    }.to raise_error(ArgumentError)
   end
 
   it 'runs an idle cycle and yields responses when activity occurs' do

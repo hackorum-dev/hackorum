@@ -16,6 +16,7 @@ RSpec.describe PatchCi::EraSkipReset do
     record.reload
     expect(record.ci_status).to be_nil
     expect(record.ci_skip_reason).to be_nil
+    expect(described_class.new.call).to eq(0)
   end
 
   # the loop hazard: clearing a row the guard will only reject again burns a
@@ -39,13 +40,6 @@ RSpec.describe PatchCi::EraSkipReset do
 
     expect(described_class.new.call).to eq(0)
     expect(record.reload.ci_status).to eq("success")
-  end
-
-  it "is idempotent - a second run finds nothing left to clear" do
-    row(reason: PatchCi::PushGuard.no_era_image_reason(16))
-
-    expect(described_class.new.call).to eq(1)
-    expect(described_class.new.call).to eq(0)
   end
 
   it "follows eras.yml rather than a list of its own" do

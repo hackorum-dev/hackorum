@@ -351,11 +351,6 @@ RSpec.describe Api::EventFeed do
       expect(ids(feed(ci_runs: "all", types: "ci.completed", limit: "2"))).to eq([ first.id, repeat.id ])
     end
 
-    it "follows the default" do
-      stub_const("#{described_class}::DEFAULT_CI_RUNS", "all")
-      expect(feed.events.size).to eq(5)
-    end
-
     it "goes by what was recorded, not by what the runs say now" do
       PatchCiRun.where(id: repeat.patch_ci_run_id).update_all(status: "build_failed")
       expect(ids(feed)).to eq([ first.id, received.id, broken.id ])

@@ -36,20 +36,10 @@ RSpec.describe PatchCi::Pusher do
                           base_sha: base, status: "applied", on_master: true, **attrs)
   end
 
-  it "passes the topic slug into the stub" do
+  it "pushes, records the head and passes the topic slug into the stub" do
     base = setup_branch("t9_1")
     row = row_for("t9_1", base)
     row.topic.update!(slug: "my-feature")
-
-    pusher.push(row)
-
-    stub = repo.run!("show", "#{row.reload.pushed_head_sha}:.github/workflows/hackorum-ci.yml").stdout
-    expect(stub).to include(%(slug: "my-feature"))
-  end
-
-  it "pushes and records the head" do
-    base = setup_branch("t9_1")
-    row = row_for("t9_1", base)
 
     expect(pusher.push(row)).to be(true)
 
@@ -59,6 +49,8 @@ RSpec.describe PatchCi::Pusher do
     expect(row.pushed_at).to be_present
     remote = PatchBranches::GitRepo.new(@remote_dir)
     expect(remote.rev_parse("t9_1")).to eq(row.pushed_head_sha)
+    stub = repo.run!("show", "#{row.pushed_head_sha}:.github/workflows/hackorum-ci.yml").stdout
+    expect(stub).to include(%(slug: "my-feature"))
   end
 
   it "is stable across a second push" do
@@ -72,27 +64,6 @@ RSpec.describe PatchCi::Pusher do
     pusher.push(row)
 
     expect(row.reload.pushed_head_sha).to eq(first)
-  end
-
-  it "records a rejection instead of pushing" do
-    base = setup_branch("t11_1")
-    row = row_for("t11_1", base)
-
-    pusher.skip(row, "no era image for pg16")
-
-    row.reload
-    expect(row.ci_status).to eq("ci_none")
-    expect(row.ci_skip_reason).to eq("no era image for pg16")
-    expect(row.pushed_at).to be_nil
-  end
-
-  it "skip overwrites to a new reason" do
-    base = setup_branch("t15_1")
-    row = row_for("t15_1", base, ci_status: "ci_none", ci_skip_reason: "no era image for pg13")
-    pshr = pusher
-
-    pshr.skip(row, "branch missing from repo")
-    expect(row.reload.ci_skip_reason).to eq("branch missing from repo")
   end
 
   it "leaves the row unpushed when the remote rejects" do

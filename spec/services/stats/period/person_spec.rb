@@ -16,11 +16,9 @@ RSpec.describe Stats::Period::Person do
   context "a committer" do
     let(:data) { described_class.new(release, fx.people["alice"], overview: overview).to_h }
 
-    it "describes the person" do
+    it "describes the person and fills the code band and the pulse", :aggregate_failures do
       expect(data[:person]).to eq(id: fx.people["alice"].id, name: "Alice", email: "alice@example.com", committer: true, committer_since: nil, company: "Acme")
-    end
 
-    it "fills the code band" do
       code = data[:code]
       expect(code[:commits]).to eq(value: 3, rank: 1, of: 2)
       expect(code[:own]).to eq(value: 1, share: 33, release: 50, better: nil)
@@ -28,6 +26,11 @@ RSpec.describe Stats::Period::Person do
       expect(code[:reviewed_for_others]).to eq(0)
       expect(code[:reverts]).to eq(value: 1, share: 33, release: 25, better: "down")
       expect(code[:lines]).to eq(added: 112, removed: 18, rank: 1, of: 2)
+
+      expect(data[:pulse][:strips].map { |s| [ s[:key], s[:split] ] }).to eq([ [ "commits", false ], [ "messages", false ], [ "patch_mails", false ], [ "threads_active", false ] ])
+      expect(pick(data, "commits")).to eq("2025-10-06" => 1, "2026-01-12" => 1, "2026-06-29" => 1)
+      expect(pick(data, "messages")).to eq("2025-12-01" => 1)
+      expect(pick(data, "threads_active")).to eq("2025-12-01" => 1)
     end
 
     it "counts a commit whose only author row is an llm row naming the committer as own" do
@@ -46,13 +49,11 @@ RSpec.describe Stats::Period::Person do
       expect(data[:discussion][:threads_started]).to include(value: 2, landed: 2)
     end
 
-    it "does not count a thread merged into another one as started" do
+    it "does not count merged or commit notification threads as started", :aggregate_failures do
       merged = create(:topic, creator_alias: fx.people["alice"].default_alias, created_at: Time.zone.parse("2026-02-10 10:00"))
       merged.update_columns(merged_into_topic_id: fx.topics[:t4].id)
       expect(data[:discussion][:threads_started]).to include(value: 2)
-    end
 
-    it "does not count commit notification threads as started" do
       list = create(:mailing_list, identifier: "pgsql-committers", display_name: "committers", hidden_by_default: true)
       notice = create(:topic, title: "pgsql: Fix thing", creator_alias: fx.people["alice"].default_alias, created_at: Time.zone.parse("2026-02-10 10:00"))
       create(:topic_mailing_list, topic: notice, mailing_list: list)
@@ -60,7 +61,7 @@ RSpec.describe Stats::Period::Person do
       expect(data[:discussion][:threads_started]).to eq(value: 2, landed: 2, landed_share: 100, release: 75, better: nil)
     end
 
-    it "fills the discussion band" do
+    it "fills discussion, lineage, reviews and worked with", :aggregate_failures do
       d = data[:discussion]
       expect(d[:messages]).to eq(value: 1, rank: 2, of: 3)
       expect(d[:threads_started]).to eq(value: 2, landed: 2, landed_share: 100, release: 75, better: nil)
@@ -69,9 +70,7 @@ RSpec.describe Stats::Period::Person do
       expect(d[:thread_age]).to eq(value: 40, release: 40, better: nil)
       expect(d[:versions]).to eq(value: 3.0, release: 3.0, better: nil)
       expect(d[:cf_share]).to eq(value: 67, count: 2, of: 3, release: 50, better: nil)
-    end
 
-    it "fills lineage, reviews and worked with" do
       expect(data[:lineage][:verdicts]).to eq(as_is: 2, modified: 0, partial: 0, from_discussion: 0)
       expect(data[:lineage][:of]).to eq(2)
       expect(data[:lineage][:change_levels]).to eq(light: 0, moderate: 0, significant: 0)
@@ -85,13 +84,6 @@ RSpec.describe Stats::Period::Person do
       expect(w[:committed_for][:rest]).to eq(people: 0, count: 0, share: 0)
       expect(w[:reviewed_by][:top].map { |p| [ p[:name], p[:count] ] }).to eq([ [ "Carol", 1 ] ])
       expect(w[:reviewed][:top]).to eq([])
-    end
-
-    it "builds the pulse" do
-      expect(data[:pulse][:strips].map { |s| [ s[:key], s[:split] ] }).to eq([ [ "commits", false ], [ "messages", false ], [ "patch_mails", false ], [ "threads_active", false ] ])
-      expect(pick(data, "commits")).to eq("2025-10-06" => 1, "2026-01-12" => 1, "2026-06-29" => 1)
-      expect(pick(data, "messages")).to eq("2025-12-01" => 1)
-      expect(pick(data, "threads_active")).to eq("2025-12-01" => 1)
     end
   end
 

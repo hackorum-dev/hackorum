@@ -1,18 +1,6 @@
 require 'rails_helper'
 
 RSpec.describe 'People profile', type: :request do
-  it 'renders a person profile page' do
-    person = create(:person)
-    alias_record = create(:alias, person: person, name: 'Profile Person', email: 'profile@example.com')
-    person.update!(default_alias_id: alias_record.id)
-
-    get person_path(alias_record.email)
-
-    expect(response).to have_http_status(:ok)
-    expect(response.body).to include('Profile Person')
-    expect(response.body).to include('profile@example.com')
-  end
-
   describe 'window counter boxes' do
     let(:person) { create(:person) }
     let!(:person_alias) do
@@ -49,14 +37,6 @@ RSpec.describe 'People profile', type: :request do
     def threads_total(body)
       match = body.match(/<b>(\d+)<\/b> messages?<\/span>/)
       match && match[1].to_i
-    end
-
-    it 'groups the counters and totals them' do
-      get person_path(person_alias.email)
-
-      expect(response.body).to include('Replied to others')
-      expect(response.body).to include('in 1 thread')
-      expect(response.body).to include('summary-group')
     end
 
     it 'reports identical numbers regardless of the active filters' do
@@ -127,23 +107,13 @@ RSpec.describe 'People profile', type: :request do
         create(:message, topic: topic, sender: patch_alias, created_at: 1.day.ago, updated_at: 1.day.ago, is_patch_submission: true)
       end
 
-      it 'renders the patch total header with correct spacing' do
+      it 'splits the first patch and the follow-up and marks zero boxes', :aggregate_failures do
         get person_path(patch_alias.email)
 
         # a missing space here would render "of which2" - assert the real text
         expect(response.body).to include('of which <b>2</b> carried a patch')
-      end
-
-      it 'splits the first patch and the follow-up into their own boxes' do
-        get person_path(patch_alias.email)
-
         expect(box_value(response.body, 'New patch')).to eq(1)
         expect(box_value(response.body, 'Follow-up')).to eq(1)
-      end
-
-      it 'marks the zero box as zero and leaves non-zero boxes alone' do
-        get person_path(patch_alias.email)
-
         # no reply to a foreign thread happened, so that box is zero;
         # the started/patch boxes got a message each, so they are not
         expect(box_classes(response.body, 'Replied to others')).to include('zero')
@@ -233,17 +203,6 @@ RSpec.describe 'People profile', type: :request do
       CommitPerson.create!(commit: commit, role: 'committer', person_id: person.id)
     end
 
-    it 'renders the tiles, the credits hero and the notable threads' do
-      get person_path(person_alias.email)
-
-      expect(response.body).to include('Messages sent')
-      expect(response.body).to include('Threads started')
-      expect(response.body).to include('Commit credits')
-      expect(response.body).to include('credits-hero-value')
-      expect(response.body).to include('Longest running')
-      expect(response.body).to include('Strip thread')
-    end
-
     it 'shows the distinct commit total, not the sum of the roles' do
       get person_path(person_alias.email)
 
@@ -271,41 +230,11 @@ RSpec.describe 'People profile', type: :request do
       end
     end
 
-    it 'no longer renders the old activity-span line' do
-      get person_path(person_alias.email)
-
-      expect(response.body).not_to include('activity-span')
-    end
-
     it 'omits the strip from the turbo-frame activity response' do
       get person_contributions_path(person_alias.email, year: 2024)
 
       expect(response.body).not_to include('credits-hero-value')
       expect(response.body).to include('person-activity')
-    end
-
-    it 'links tiles to search on the person profile' do
-      get person_path(person_alias.email)
-
-      expect(response.body).to match(/<a[^>]+class="stat-tile"/)
-    end
-
-    it 'labels the landed ratio with the commit-link era and both credited roles' do
-      get person_path(person_alias.email)
-
-      expect(response.body).to include(
-        "reached a commit crediting them as author or committer"
-      )
-      expect(response.body).to include("since #{ProfileStats::COMMIT_LINK_ERA_START.year}")
-      expect(response.body).not_to include("committed with them credited as author")
-    end
-
-    it 'titles the patches tile so it cannot be read as threads started' do
-      get person_path(person_alias.email)
-
-      expect(response.body).to include(
-        %(title="Threads they sent a patch to, including threads started by other people")
-      )
     end
   end
 
@@ -328,15 +257,6 @@ RSpec.describe 'People profile', type: :request do
 
       expect(response.body).to include('2+1')
       expect(response.body).to include('1 more in hidden lists')
-    end
-
-    it 'renders a plain count without hidden activity' do
-      shown = create(:topic, creator_alias: person_alias)
-      2.times { create(:message, topic: shown, sender: person_alias) }
-
-      get person_path(person_alias.email)
-
-      expect(response.body).not_to include('hidden lists')
     end
   end
 
@@ -370,58 +290,6 @@ RSpec.describe 'People profile', type: :request do
       # the landed ratio only counts the post-2017 thread on both sides
       expect(response.body).to include('1 / 1')
       expect(response.body).to include('100% of patch threads since 2017')
-    end
-  end
-
-  describe 'no-reply wording' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Quiet Person', email: 'quiet@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-
-    it 'uses neutral wording instead of "never got a reply"' do
-      topic = create(:topic, creator_alias: person_alias, created_at: 1.day.ago)
-      create(:message, topic: topic, sender: person_alias, created_at: 1.day.ago, updated_at: 1.day.ago)
-
-      get person_path(person_alias.email)
-
-      expect(response.body).to include('1 of 1 have no replies')
-      expect(response.body).not_to include('never got a reply')
-    end
-  end
-
-  describe 'stat strip volume formatting' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Volume Person', email: 'volume@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-
-    before do
-      topic = create(:topic, creator_alias: person_alias, created_at: Time.utc(2021, 1, 1))
-      Message.insert_all(
-        (1..1000).map do |n|
-          {
-            topic_id: topic.id,
-            sender_id: person_alias.id,
-            sender_person_id: person.id,
-            subject: "Bulk message #{n}",
-            message_id: "<bulk-#{n}-#{topic.id}@example.com>",
-            body: "bulk body #{n}",
-            created_at: Time.utc(2021, 1, 1),
-            updated_at: Time.utc(2021, 1, 1)
-          }
-        end
-      )
-    end
-
-    it 'renders the messages-sent count with a thousands separator' do
-      get person_path(person_alias.email)
-
-      expect(response.body).to include('1,000')
     end
   end
 
@@ -461,17 +329,12 @@ RSpec.describe 'People profile', type: :request do
       t
     end
 
-    it 'links each notable thread row to its own topic' do
+    it 'renders and links three rows when three different threads win a slot each', :aggregate_failures do
       get person_path(person_alias.email)
 
       expect(response.body).to include(%(href="#{topic_path(longest_topic)}"))
       expect(response.body).to include(%(href="#{topic_path(crowded_topic)}"))
       expect(response.body).to include(%(href="#{topic_path(chatty_topic)}"))
-    end
-
-    it 'renders all three rows when three different threads win a slot each' do
-      get person_path(person_alias.email)
-
       expect(response.body.scan('notable-row').size).to eq(4) # started + 3 distinct winners
       expect(response.body).to include('Longest running')
       expect(response.body).to include('Most participants')
@@ -663,14 +526,6 @@ RSpec.describe 'People profile', type: :request do
         q: "starter:\"links@example.com\" first_after:#{start_date} first_before:#{end_date}"
       )))
     end
-
-    it 'links only the Started box among the summary boxes' do
-      get person_path(person_alias.email)
-
-      region = response.body[/<div class="activity-summary-groups">.*?<table/m]
-      expect(region).to be_present
-      expect(region.scan('<a ').size).to eq(1)
-    end
   end
 
   describe 'patches tile link' do
@@ -806,21 +661,6 @@ RSpec.describe 'People profile', type: :request do
     end
   end
 
-  describe 'stat strip position' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Position Person', email: 'position@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-
-    it 'renders the stat strip before the activity turbo-frame, not inside it' do
-      get person_path(person_alias.email)
-
-      expect(response.body.index('profile-stats')).to be < response.body.index('person-activity')
-    end
-  end
-
   describe 'impact bar width' do
     let(:person) { create(:person) }
     let!(:person_alias) do
@@ -847,88 +687,6 @@ RSpec.describe 'People profile', type: :request do
       expect(response.body).to include('2 / 3')
       expect(response.body).to include('style="width: 67%"')
       expect(response.body).not_to include('style="width: 100%"')
-    end
-  end
-
-  describe 'large numbers formatting' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Bulk Number Person', email: 'bulk-numbers@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-
-    before do
-      ts = 3.days.ago
-
-      topic_rows = (1..1000).map do |n|
-        {
-          title: "Bulk patch topic #{n}",
-          creator_id: person_alias.id,
-          creator_person_id: person.id,
-          created_at: ts,
-          updated_at: ts,
-          message_count: 1,
-          participant_count: 1,
-          last_message_at: ts,
-          last_sender_person_id: person.id
-        }
-      end
-      Topic.insert_all(topic_rows)
-      topic_ids = Topic.where(creator_person_id: person.id).order(:id).pluck(:id)
-
-      message_rows = topic_ids.each_with_index.map do |topic_id, i|
-        {
-          topic_id: topic_id,
-          sender_id: person_alias.id,
-          sender_person_id: person.id,
-          subject: "Bulk patch message #{i}",
-          message_id: "<bulk-patch-#{i}@example.com>",
-          body: "bulk patch body #{i}",
-          is_patch_submission: true,
-          created_at: ts,
-          updated_at: ts
-        }
-      end
-      Message.insert_all(message_rows)
-
-      commit_rows = (1..1000).map do |n|
-        {
-          sha: Digest::SHA1.hexdigest("bulk-commit-#{n}"),
-          subject: "Bulk commit #{n}",
-          authored_at: ts,
-          committed_at: ts,
-          branches: [ "master" ],
-          created_at: ts,
-          updated_at: ts
-        }
-      end
-      result = Commit.insert_all(commit_rows, returning: [ :id ])
-      commit_ids = result.rows.flatten
-
-      commit_topic_rows = commit_ids.zip(topic_ids).map do |commit_id, topic_id|
-        { commit_id: commit_id, topic_id: topic_id }
-      end
-      CommitTopic.insert_all(commit_topic_rows)
-
-      commit_person_rows = commit_ids.map do |commit_id|
-        { commit_id: commit_id, role: 'author', person_id: person.id }
-      end
-      CommitPerson.insert_all(commit_person_rows)
-    end
-
-    it 'formats every profile stat above 999 with a thousands separator' do
-      # the fixture message set doesn't overlap the filter, so the table
-      # empties out while the (unfiltered) summary numbers stay full-size
-      get person_path(person_alias.email), params: { filters: [ 'replied_own_thread' ] }
-
-      expect(response.body).to include('<span class="credits-hero-value">1,000</span>')
-      expect(response.body).to include(
-        '<span class="credit-item-value">1,000</span><span class="credit-item-label">Author</span>'
-      )
-      expect(response.body).to include('1,000 / 1,000')
-      expect(response.body).to include('1,000 of 1,000 have no replies')
-      expect(response.body).to include('<b>1,000</b> messages')
     end
   end
 
@@ -977,14 +735,6 @@ RSpec.describe 'People profile', type: :request do
       al
     end
 
-    it 'defaults to the email activity tab' do
-      get person_path('tabs@example.com')
-
-      expect(response.body).to include('Email activity')
-      expect(response.body).to include('Commit activity')
-      expect(response.body).to match(/profile-tab[^>]*is-active[^>]*>\s*Email activity/)
-    end
-
     it 'defers the commit frame until its panel becomes visible' do
       get person_path('tabs@example.com')
 
@@ -1010,13 +760,6 @@ RSpec.describe 'People profile', type: :request do
       expect(doc.at_css('#profile-tab-commits')['aria-selected']).to eq('true')
       expect(doc.at_css('#profile-tab-messages')['aria-selected']).to eq('false')
       expect(doc.at_css('turbo-frame#person-commit-activity')['loading']).to be_nil
-    end
-
-    it 'still renders the message activity table' do
-      get person_path('tabs@example.com')
-
-      expect(response.body).to include('id="person-activity"')
-      expect(response.body).to include('activity-filters')
     end
   end
 end

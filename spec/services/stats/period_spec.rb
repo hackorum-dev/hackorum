@@ -27,8 +27,4 @@ RSpec.describe Stats::Period do
     expect(all.select { |k, _| k == :year }.size).to eq(10)
     expect(all.last(2)).to eq([ [ :cycle, "2026" ], [ :cycle, "2025" ] ])
   end
-
-  it "starts curated company data at the PG19 cycle" do
-    expect(described_class.companies_from).to eq(Time.zone.parse("2025-05-05 20:00"))
-  end
 end

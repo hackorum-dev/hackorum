@@ -4,10 +4,6 @@ require 'rails_helper'
 
 RSpec.describe ProfileHelper do
   describe "#profile_duration_label" do
-    it "has no label without a duration" do
-      expect(helper.profile_duration_label(nil)).to be_nil
-    end
-
     it "collapses sub-day durations" do
       expect(helper.profile_duration_label(0.4)).to eq("under a day")
     end

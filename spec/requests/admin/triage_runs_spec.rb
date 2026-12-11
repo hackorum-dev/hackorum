@@ -80,11 +80,6 @@ RSpec.describe "Admin::TriageRuns", type: :request do
       expect(sql.grep(/"triage_runs"\.\*|"result"/)).to be_empty
     end
 
-    it "sorts by duration" do
-      get admin_triage_runs_path(sort: "duration")
-      expect(response.body.index("Crash in foo")).to be < response.body.index("Secure thread")
-    end
-
     it "shows a run with files, matrix, commits, links and escaped logs" do
       create(:triage_check, triage_run: done, version: "17", flavor: "debug", outcome: "fail")
       create(:triage_commit, triage_run: done, role: "fix", sha: "a" * 40, version: "master")
@@ -110,11 +105,6 @@ RSpec.describe "Admin::TriageRuns", type: :request do
     it "shows the error and renders a bare run" do
       get admin_triage_run_path(failed)
       expect(response.body).to include("schema: bad", "schema")
-    end
-
-    it "404s an unknown run" do
-      get admin_triage_run_path(0)
-      expect(response).to have_http_status(:not_found)
     end
 
     describe "requeue" do

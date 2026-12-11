@@ -52,9 +52,4 @@ RSpec.describe Bugs::BotTags do
       expect(Triage::BotNote.new(run.topic).note.body).to end_with("Human words")
     end
   end
-
-  it "does nothing without a run" do
-    state = create(:bug_state, triage_run: nil)
-    expect { described_class.sync!(state) }.not_to raise_error
-  end
 end

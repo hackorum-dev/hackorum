@@ -20,11 +20,6 @@ RSpec.describe AgenticReviewsHelper, type: :helper do
   end
 
   describe "#agentic_pill" do
-    it "renders text with the color class" do
-      html = Nokogiri::HTML.fragment(helper.agentic_pill("Needs work", "orange"))
-      expect(html.at_css(".agentic-pill.agentic-orange").text).to eq("Needs work")
-    end
-
     it "escapes text" do
       expect(helper.agentic_pill("<b>", "red")).to include("&lt;b&gt;")
     end

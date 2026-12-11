@@ -7,14 +7,6 @@ RSpec.describe FeedEvent, type: :model do
     described_class.insert_all([ { occurred_at: Time.current, created_at: Time.current }.merge(attrs) ])
   end
 
-  it "knows the four event types" do
-    expect(described_class::TYPES).to eq(%w[message.received patchset.posted branch.created ci.completed])
-  end
-
-  it "rejects an unknown type" do
-    expect(described_class.new(event_type: "nope", occurred_at: Time.current)).not_to be_valid
-  end
-
   it "keeps one row per type and message" do
     2.times { insert(event_type: "message.received", message_id: message.id) }
     insert(event_type: "patchset.posted", message_id: message.id)

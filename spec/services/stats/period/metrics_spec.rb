@@ -7,7 +7,7 @@ RSpec.describe Stats::Period::Metrics do
 
   before { travel_to(now) }
 
-  it "computes the whole scope like Overview does" do
+  it "computes the whole scope like Overview does, with backported group keys", :aggregate_failures do
     m = described_class.new(scopes, scopes.commit_ids.pluck(:id))
     expect(m.count).to eq(4)
     expect(m.reverts).to eq(1)
@@ -19,9 +19,11 @@ RSpec.describe Stats::Period::Metrics do
     expect(m.trailer_coverage).to eq(final: 1, earlier: 0, none: 0)
     expect(m.by_others_ids).to contain_exactly(fx.commits[:c1].id, fx.commits[:c4b].id)
     expect(m.alone_ids).to eq([ fx.commits[:c4b].id ])
+
+    expect(scopes.backported_keys).to contain_exactly(fx.commits[:c3].sha, fx.commits[:c4].sha)
   end
 
-  it "restricts to a subset" do
+  it "restricts to a subset and to own and others' commits", :aggregate_failures do
     m = described_class.new(scopes, [ fx.commits[:c1].id, fx.commits[:c4b].id ])
     expect(m.count).to eq(2)
     expect(m.reverts).to eq(0)
@@ -29,9 +31,7 @@ RSpec.describe Stats::Period::Metrics do
     expect(m.thread_ages_days.map(&:round)).to contain_exactly(40, 12)
     expect(m.credited_counts).to eq(fx.commits[:c1].id => 1)
     expect(m.judged_ids).to contain_exactly(fx.commits[:c1].id, fx.commits[:c4b].id)
-  end
 
-  it "restricts to own and others' commits" do
     m = described_class.new(scopes, [ fx.commits[:c1].id, fx.commits[:c2].id ])
     expect(m.judged_ids).to eq([ fx.commits[:c1].id ])
     expect(m.alone_ids).to eq([])
@@ -57,9 +57,5 @@ RSpec.describe Stats::Period::Metrics do
     m = described_class.new(scopes, [ commit.id ])
     expect(m.judged_ids).to eq([ commit.id ])
     expect(m.alone_ids).to eq([ commit.id ])
-  end
-
-  it "knows the backported group keys" do
-    expect(scopes.backported_keys).to contain_exactly(fx.commits[:c3].sha, fx.commits[:c4].sha)
   end
 end

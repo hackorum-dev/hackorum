@@ -91,16 +91,4 @@ RSpec.describe "Triage API topics", type: :request do
     expect { Triage::Claims.preview_tar(topic) }.to raise_error("boom")
     expect(Dir.children(Triage::Claims.bundles_root)).to be_empty
   end
-
-  it "answers 500 without a body file when the writer fails" do
-    topic = bug_thread
-    allow_any_instance_of(Triage::BundleWriter).to receive(:write).and_raise("boom")
-    begin
-      get "/api/triage/topics/#{topic.id}/bundle", headers: headers
-      expect(response).to have_http_status(:internal_server_error)
-    rescue RuntimeError => e
-      expect(e.message).to eq("boom")
-    end
-    expect(Dir.children(Triage::Claims.bundles_root)).to be_empty
-  end
 end

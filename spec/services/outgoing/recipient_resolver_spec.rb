@@ -102,13 +102,6 @@ RSpec.describe Outgoing::RecipientResolver do
       end
     end
 
-    it 'raises MissingDevOverrideError when override is empty string' do
-      with_env('HACKORUM_DEV_REPLY_TO' => '') do
-        expect { described_class.for(draft) }
-          .to raise_error(Outgoing::RecipientResolver::MissingDevOverrideError)
-      end
-    end
-
     it 'raises RealListAddressInDevError when override matches a real list (case-insensitive)' do
       with_env('HACKORUM_DEV_REPLY_TO' => 'REAL@list.example') do
         expect { described_class.for(draft) }

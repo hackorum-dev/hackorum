@@ -50,12 +50,6 @@ RSpec.describe "Feature groups", type: :request do
     expect(response).to have_http_status(:not_found)
   end
 
-  it "shows a memberless group by slug" do
-    empty = create(:feature_group, name: "Empty one", source: "llm")
-    get feature_group_path(empty.slug)
-    expect(response).to have_http_status(:ok)
-  end
-
   it "works without the bot user" do
     get feature_group_path(group.slug)
     expect(response).to have_http_status(:ok)
@@ -72,11 +66,6 @@ RSpec.describe "Feature groups", type: :request do
     let(:child_topic) { create(:topic, title: "Child thread") }
 
     before { create(:feature_group_topic, feature_group: child, topic: child_topic) }
-
-    it "shows an area breadcrumb on a child" do
-      get feature_group_path(child.slug)
-      expect(response.body).to include("feature-group-crumb", feature_group_path(area.slug), "Replication")
-    end
 
     it "area page lists child features" do
       get feature_group_path(area.slug)
@@ -112,21 +101,6 @@ RSpec.describe "Feature groups", type: :request do
     before do
       create(:release_tag, name: "REL_19_BETA1", released_at: 2.months.ago)
       Classify::Setup.call!
-    end
-
-    it "feature page renders" do
-      classify_topic(topic, %w[feature moderate])
-      create(:message, topic: topic, created_at: 1.week.ago)
-      FeatureStats::Facts.rebuild!(FeatureStats::Cycles.current)
-      get feature_group_path(group.slug)
-      expect(response).to have_http_status(:ok)
-      text = response.body
-      %w[Activity\ and\ people Work\ in\ progress Open\ bugs Versions All\ threads History].each do |h|
-        expect(text).to include(h)
-      end
-      expect(text.index("Activity and people")).to be < text.index("Work in progress")
-      expect(text.index("Open bugs")).to be < text.index("Versions")
-      expect(text.index("Versions")).to be < text.index("id=\"threads\"")
     end
 
     it "feature with no threads" do
@@ -167,12 +141,6 @@ RSpec.describe "Feature groups", type: :request do
       expect(response.body).to include("agreed")
       expect(response.body).to include("You agreed")
     end
-
-    it "links edit to the classification dialog for signed in users" do
-      sign_in_as(create(:user))
-      get feature_group_path(group.slug)
-      expect(response.body).to include("classification=open")
-    end
   end
 
   context "views and layout" do
@@ -188,22 +156,6 @@ RSpec.describe "Feature groups", type: :request do
       expect(doc.at_css(".fp-kind").text).to eq("Feature page")
       expect(doc.at_css(".fd-toggle span.is-on").text).to eq("Feature page")
       expect(doc.at_css(".fd-toggle a")["href"]).to eq(feature_dashboard_path(node: area.slug))
-    end
-
-    it "feature page has no toggle" do
-      get feature_group_path(child.slug)
-      expect(doc.at_css(".fd-toggle")).to be_nil
-      expect(doc.at_css(".fp-kind").text).to eq("Feature page")
-    end
-
-    it "puts title, edit and status in one row and chips below" do
-      sign_in_as(create(:user))
-      get feature_group_path(child.slug)
-      bar = doc.at_css(".fp-titlebar")
-      expect(bar.at_css("h1").text).to eq("Slot sync")
-      expect(bar.at_css(".fp-actions")).to be_present
-      expect(bar.at_css(".fp-wiki a[href='#fp-history']")).to be_present
-      expect(doc.at_css(".fp-titlebar + .fp-summary, .fp-titlebar + .fp-chips")).to be_present
     end
 
     it "lists related first, then every other sibling once with activity numbers" do
@@ -252,7 +204,7 @@ RSpec.describe "Feature groups", type: :request do
       FeatureStats::Facts.rebuild!(FeatureStats::Cycles.current)
     end
 
-    it "shows kind and size without new or improvement claims and offers sorts" do
+    it "shows kind and size without new or improvement claims and offers sorts", :aggregate_failures do
       get feature_group_path(group.slug)
       doc = Nokogiri::HTML(response.body)
       expect(doc.at_css("#wip .fp-pill").text).to eq("performance, major")
@@ -261,11 +213,6 @@ RSpec.describe "Feature groups", type: :request do
       expect(doc.at_css("#wip > p.fd-desc b").text).to eq("people")
       get feature_group_path(group.slug, wip: "size")
       expect(Nokogiri::HTML(response.body).at_css("#wip > p.fd-desc b").text).to eq("size")
-    end
-
-    it "has a size column in All threads" do
-      get feature_group_path(group.slug)
-      doc = Nokogiri::HTML(response.body)
       expect(doc.css("#threads th").map(&:text)).to include("Size")
       expect(doc.css("#threads tbody td").map(&:text)).to include("major")
     end

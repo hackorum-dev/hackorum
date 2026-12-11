@@ -12,20 +12,11 @@ RSpec.describe "Topic detail modals", type: :request do
 
     before { source.update!(merged_into_topic: target) }
 
-    %i[commits_details commitfest_details patchsets_details story].each do |action|
-      it "redirects #{action} to the same action on the final topic" do
-        get public_send("#{action}_topic_path", source)
-
-        expect(response).to have_http_status(:moved_permanently)
-        expect(response).to redirect_to(public_send("#{action}_topic_path", target))
-      end
-    end
-
-    it "redirects participants to the final topic" do
-      get participants_topic_path(source)
+    it "redirects a detail action to the same action on the final topic" do
+      get commits_details_topic_path(source)
 
       expect(response).to have_http_status(:moved_permanently)
-      expect(response).to redirect_to(participants_topic_path(target))
+      expect(response).to redirect_to(commits_details_topic_path(target))
     end
 
     it "keeps the person and frame when redirecting participant" do

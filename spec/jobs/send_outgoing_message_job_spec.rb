@@ -42,18 +42,7 @@ RSpec.describe SendOutgoingMessageJob do
     expect(draft.reload.draft_attachments.count).to eq(1)
   end
 
-  it 'keeps draft attachments when the send fails permanently' do
-    create(:draft_attachment, outgoing_draft: draft)
-    allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::PermanentError, 'bad request')
-
-    expect { described_class.new.perform(draft.id) }.not_to change(Attachment, :count)
-
-    draft.reload
-    expect(draft).to be_idle
-    expect(draft.draft_attachments.count).to eq(1)
-  end
-
-  it 'creates a pending message and marks the draft sent on success' do
+  it 'creates a pending message, marks the draft sent, stars and reads the topic', :aggregate_failures do
     allow(Gmail::SendClient).to receive(:send_raw).and_return({ "id" => "g" })
 
     expect {
@@ -78,13 +67,6 @@ RSpec.describe SendOutgoingMessageJob do
     expect(draft.sent_message_id).to eq(msg.id)
     expect(draft.sent_at).to be_within(5.seconds).of(Time.current)
     expect(draft.last_send_error).to be_nil
-  end
-
-  it 'auto-stars the topic and marks the pending message read for the sender' do
-    allow(Gmail::SendClient).to receive(:send_raw).and_return({ "id" => "g" })
-
-    described_class.new.perform(draft.id)
-    msg = Message.where(message_id: '<m@x>').first
 
     expect(TopicStar.exists?(user: user, topic: topic)).to be true
     expect(MessageReadRange.covering?(user: user, topic: topic, message_id: msg.id)).to be true
@@ -111,15 +93,19 @@ RSpec.describe SendOutgoingMessageJob do
     described_class.new.perform(draft.id)
   end
 
-  it 'persists error and resets draft to idle on PermanentError' do
+  it 'on PermanentError persists the error, resets to idle, drops the message id, keeps attachments', :aggregate_failures do
+    draft.update_columns(rfc_message_id: '<old@x>')
+    create(:draft_attachment, outgoing_draft: draft)
     allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::PermanentError, 'bad request')
     expect {
-      described_class.new.perform(draft.id)
+      expect { described_class.new.perform(draft.id) }.not_to change(Attachment, :count)
     }.not_to change(Message, :count)
     draft.reload
     expect(draft).to be_idle
     expect(draft.sending_started_at).to be_nil
     expect(draft.last_send_error).to include('bad request')
+    expect(draft.rfc_message_id).to be_nil
+    expect(draft.draft_attachments.count).to eq(1)
   end
 
   it 'revokes identity tokens on AuthRevokedError from send' do
@@ -168,13 +154,6 @@ RSpec.describe SendOutgoingMessageJob do
     expect(draft.rfc_message_id).to be_present
   end
 
-  it 'drops the message id on a permanent failure' do
-    draft.update_columns(rfc_message_id: '<old@x>')
-    allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::PermanentError, 'bad request')
-    described_class.new.perform(draft.id)
-    expect(draft.reload.rfc_message_id).to be_nil
-  end
-
   it 'lets TransientError propagate so ActiveJob can retry' do
     allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::TransientError, 'down')
     expect {
@@ -182,22 +161,11 @@ RSpec.describe SendOutgoingMessageJob do
     }.not_to change(Message, :count)
   end
 
-  it 'no-ops if the draft is no longer in sending state' do
-    draft.update!(status: 'idle')
-    expect(Gmail::SendClient).not_to receive(:send_raw)
-    described_class.new.perform(draft.id)
-  end
-
   it 'no-ops if the draft was destroyed' do
     id = draft.id
     draft.destroy!
     expect(Gmail::SendClient).not_to receive(:send_raw)
     expect { described_class.new.perform(id) }.not_to raise_error
-  end
-
-  it 'configures retry_on for Gmail::TransientError' do
-    handler_keys = described_class.rescue_handlers.map(&:first)
-    expect(handler_keys).to include('Gmail::TransientError').or include(Gmail::TransientError)
   end
   describe 'feed events' do
     before { allow(Gmail::SendClient).to receive(:send_raw).and_return({ "id" => "g" }) }

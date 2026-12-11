@@ -66,17 +66,9 @@ RSpec.describe AccountDeletionService do
     expect(Net::HTTP).to have_received(:post_form).with(URI("https://oauth2.googleapis.com/revoke"), token: "r-tok")
   end
 
-  it "deletes drafts and their attachments" do
+  it "deletes drafts, their attachments and tokens, and unlinks others' drafts from the tokens" do
     draft = create(:outgoing_draft, user: user)
     create(:draft_attachment, outgoing_draft: draft)
-
-    call
-
-    expect(OutgoingDraft.where(user_id: user.id)).to be_empty
-    expect(DraftAttachment.where(outgoing_draft_id: draft.id)).to be_empty
-  end
-
-  it "deletes drafts made and edited through tokens, and the tokens" do
     token = ApiToken.issue!(user: user, name: "laptop").first
     other = create(:outgoing_draft, created_via_token: token, last_edited_via_token: token)
     create(:outgoing_draft, user: user, created_via_token: token, last_edited_via_token: token)
@@ -84,26 +76,21 @@ RSpec.describe AccountDeletionService do
     call
 
     expect(OutgoingDraft.where(user_id: user.id)).to be_empty
+    expect(DraftAttachment.where(outgoing_draft_id: draft.id)).to be_empty
     expect(ApiToken.where(user_id: user.id)).to be_empty
     expect(other.reload).to have_attributes(created_via_token_id: nil, last_edited_via_token_id: nil)
   end
 
-  it "disables the mailbox and keeps its names" do
+  it "disables the mailbox, keeps its names and replaces the mail password hash" do
     user = create(:user, username: "dutow")
     mailbox = Mailbox.grant!(user: user, login: "dutow")
     mailbox.add_alias("zsolt.parragi")
-    described_class.new(user).call
-    expect(mailbox.reload).to be_disabled
-    expect(NameReservation.where(name: %w[dutow zsolt.parragi]).count).to eq(2)
-  end
-
-  it "replaces the mail password hash" do
-    user = create(:user, username: "dutow")
-    mailbox = Mailbox.grant!(user: user, login: "dutow")
     mailbox.change_password("a long mail password")
     old = mailbox.reload.password_hash
     described_class.new(user).call
-    expect(mailbox.reload.password_hash).not_to eq(old)
+    expect(mailbox.reload).to be_disabled
+    expect(NameReservation.where(name: %w[dutow zsolt.parragi]).count).to eq(2)
+    expect(mailbox.password_hash).not_to eq(old)
     expect(MailPasswordHash.matches?(mailbox.password_hash, "a long mail password")).to be(false)
     expect(mailbox.password_hash).to start_with(MailPasswordHash::PREFIX)
   end

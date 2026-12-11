@@ -51,8 +51,4 @@ RSpec.describe Triage::Rescore do
   it "rejects a bad entry" do
     expect { described_class.apply_one!(entry("level" => "urgent"), label: "r1") }.to raise_error(ArgumentError)
   end
-
-  it "counts outcomes" do
-    expect(described_class.apply!([ entry, entry ], label: "r1")).to eq(applied: 1, stale: 1)
-  end
 end

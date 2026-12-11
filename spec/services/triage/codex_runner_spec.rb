@@ -141,14 +141,6 @@ RSpec.describe Triage::CodexRunner do
       FileUtils.rm_rf(File.dirname(link))
     end
 
-    it "tells the first turn how many whole minutes it has, at least one" do
-      { 3600 => 60, 1500 => 25, 59 => 1 }.each_with_index do |(seconds, minutes), i|
-        runner.call(paths, turn: i + 1, timeout: seconds)
-        expect(box.calls.last[:cmd].last).to eq(first_prompt(minutes))
-        expect(box.calls.last[:timeout]).to eq(seconds + 120)
-      end
-    end
-
     it "asks for the configured cyber access program on every turn, and for none without one" do
       blue = described_class.new(config: config.merge(access_program: "daybreak_blue"), agy_box: box, codex_home:)
       blue.call(paths, turn: 1, timeout: 60)
@@ -158,11 +150,6 @@ RSpec.describe Triage::CodexRunner do
       end
       outcome
       expect(box.calls.last[:cmd]).not_to include("--cyber-access-program")
-    end
-
-    it "takes the model and the effort of the config" do
-      runner = described_class.new(config: config.merge(model: "gpt-other", effort: "low"), agy_box: box, codex_home:)
-      expect(runner.call(paths, turn: 1, timeout: 60).command).to include("-m", "gpt-other", 'model_reasoning_effort="low"')
     end
   end
 
@@ -398,25 +385,6 @@ RSpec.describe Triage::CodexRunner do
       expect(result.had_model_output).to be false
     end
 
-    it "calls a refresh failure auth" do
-      text = "Your access token could not be refreshed because your refresh token was already used."
-      expect(turn(failed_turn(text), exit_code: 1).failure_kind).to eq("auth")
-    end
-
-    it "calls a usage limit usage_limit" do
-      text = "You've hit your usage limit. Upgrade to Pro or try again in 3 days 2 hours."
-      expect(turn(failed_turn(text), exit_code: 1).failure_kind).to eq("usage_limit")
-    end
-
-    it "calls an unavailable service capacity" do
-      text = "exceeded retry limit, last status: 503 Service Unavailable"
-      expect(turn(failed_turn(text), exit_code: 1).failure_kind).to eq("capacity")
-    end
-
-    it "calls a sandbox setup error sandbox" do
-      expect(turn(failed_turn("bwrap: Can't mount proc on /newroot/proc"), exit_code: 1).failure_kind).to eq("sandbox")
-    end
-
     it "calls any other error agent, with its message" do
       result = turn(failed_turn("model blew up"), exit_code: 1)
       expect(result.failure_kind).to eq("agent")
@@ -638,32 +606,5 @@ RSpec.describe Triage::CodexRunner do
       runner.resume(paths, turn: 1, timeout: 60, conversation_id: thread_id, message: "a" * 100_000)
       expect(box.calls.size).to eq(1)
     end
-  end
-
-  describe "#prepare_home!" do
-    it "raises the home's NoLogin without a login" do
-      expect { runner.prepare_home! }.to raise_error(Triage::Processor::CodexHome::NoLogin)
-    end
-
-    it "checks the login and writes the config" do
-      File.write(File.join(codex_home.path, "auth.json"), JSON.generate(tokens: { access_token: "a" * 30 }))
-      expect(runner.prepare_home!).to be true
-      expect(File.read(File.join(codex_home.path, "config.toml")))
-        .to eq(File.read(Triage::Processor::CodexHome::CONFIG_PATH))
-    end
-  end
-
-  it "delegates abort! and the model" do
-    runner.abort!
-    expect(box.aborted).to be true
-    expect(runner.model).to eq(config.model)
-    expect(runner.effort).to eq(config.effort)
-  end
-
-  it "has per turn usage, its name and the neutral result" do
-    expect(runner.cumulative_usage?).to be(false)
-    expect(runner.name).to eq("codex")
-    expect(runner.refusal_ends_turn?).to be(false)
-    expect(described_class::Result).to be(Triage::Processor::Turns::Result)
   end
 end

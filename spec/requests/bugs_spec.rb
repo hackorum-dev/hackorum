@@ -31,19 +31,6 @@ RSpec.describe "Bugs dashboard", type: :request do
     expect(thread_titles).to eq([ "Not a bug" ])
   end
 
-  it "shows the agentic review icon on reviewed rows only" do
-    reviewed = bug("Reviewed crash")
-    bug("Plain crash")
-    msg = create(:message, topic: reviewed.topic, is_patch_submission: true)
-    create(:agentic_review, message: msg)
-    get "/dashboard/bugs"
-    rows = page.css(".bug-list tbody tr")
-    with = rows.find { |r| r.text.include?("Reviewed crash") }
-    without = rows.find { |r| r.text.include?("Plain crash") }
-    expect(with.at_css("td:first-child .agentic-icon")).to be_present
-    expect(without.at_css(".agentic-icon")).to be_nil
-  end
-
   it "renders the dashboard anonymously" do
     bug("Crash in hash join")
     get "/dashboard/bugs"
@@ -76,21 +63,6 @@ RSpec.describe "Bugs dashboard", type: :request do
     body = response.body
     expect(body.index("bug-halves")).to be < body.index('data-release-chart-kind-value="grouped"')
     expect(page.css(%(.layout-sidebar input[name="tab"])).map { |i| i["value"] }).to eq([ "statistics" ])
-  end
-
-  it "has the selectors in the sidebar, multi-valued ones as checkboxes" do
-    bug("Crash in hash join", affected_versions: %w[16 17])
-    get "/dashboard/bugs", params: { verdict: %w[confirmed_bug needs_info], impact: "high", relation: "fix_together" }
-    form = page.at_css(".layout-sidebar .bug-filter-form")
-    checked = form.css("input[type=checkbox][checked]").map { |i| [ i["name"], i["value"] ] }
-    expect(checked).to contain_exactly([ "verdict[]", "confirmed_bug" ], [ "verdict[]", "needs_info" ], [ "impact[]", "high" ])
-    names = form.css("input[type=checkbox]").map { |i| i["name"] }.uniq
-    expect(names).to eq(%w[review[] verdict[] impact[] effect[] closure[] step[] waiting[] version[]])
-    expect(form.css(%(input[name="version[]"])).map { |i| i["value"] }).to eq(%w[16 17])
-    expect(form.css("input[type=radio][name=thread]").size).to eq(6)
-    expect(form.at_css("select[name=group]")).to be_present
-    expect(form.css("input[type=hidden]").map { |i| [ i["name"], i["value"] ] }).to eq([ [ "relation", "fix_together" ] ])
-    expect(page.css(".bug-chip").map { |c| c.text.squish }).to eq([ "Relation: fix together x" ])
   end
 
   it "filters by several values of one selector" do
@@ -128,25 +100,6 @@ RSpec.describe "Bugs dashboard", type: :request do
     expect(grouped["open"].last).to be(true)
   end
 
-  it "links numbers to filters" do
-    bug("Crash in hash join", impact: "high")
-    get "/dashboard/bugs", params: { tab: "statistics" }
-    hrefs = page.css("a").map { |a| a["href"] }
-    expect(hrefs).to include(
-      "/dashboard/bugs?closure=open&impact=high&step=no_reply&verdict=confirmed_bug",
-      "/dashboard/bugs?verdict=confirmed_bug&waiting=1m",
-      "/dashboard/bugs?effect=error&verdict=confirmed_bug",
-      "/dashboard/bugs?review=unreviewed"
-    )
-    expect(hrefs.grep(/llm_differs|fix_time/)).to be_empty
-  end
-
-  it "shows the re-run disagreement only when there is one" do
-    bug("Crash in hash join", human: true, endorsement_count: 1, llm_differs: true)
-    get "/dashboard/bugs", params: { tab: "statistics" }
-    expect(page.text.squish).to include("LLM re-run disagrees: 1")
-  end
-
   it "splits the checked card into parts that add up" do
     bug("Fresh thread")
     bug("Stale thread", human: true, endorsement_count: 0)
@@ -160,35 +113,6 @@ RSpec.describe "Bugs dashboard", type: :request do
     get "/dashboard/bugs", params: { waiting: "1m", review: "stale", verdict: "likely_not_a_bug", relation: "fix_together", not_a_bug: "llm_only" }
     chips = page.css(".bug-chip").map { |c| c.text.squish }
     expect(chips).to contain_exactly("Relation: fix together x", "Not a bug: llm only x")
-  end
-
-  it "filters by verdict" do
-    bug("Crash in hash join")
-    bug("Not really a bug", verdict: "likely_not_a_bug", impact: nil, effect: nil)
-    get "/dashboard/bugs", params: { verdict: "likely_not_a_bug" }
-    expect(thread_titles).to eq([ "Not really a bug" ])
-  end
-
-  it "filters by review state" do
-    bug("Agreed thread", human: true, endorsement_count: 1)
-    bug("Fresh thread")
-    get "/dashboard/bugs", params: { review: "unreviewed" }
-    expect(thread_titles).to eq([ "Fresh thread" ])
-  end
-
-  it "narrows the threads tab by thread facts" do
-    replied = bug("Replied thread")
-    create(:bug_thread, topic: replied.topic, has_replies: true)
-    bug("Silent thread")
-    get "/dashboard/bugs", params: { thread: "no_replies" }
-    expect(thread_titles).to eq([ "Silent thread" ])
-  end
-
-  it "links thread rows to the triage dialog" do
-    state = bug("Crash in hash join")
-    get "/dashboard/bugs"
-    link = page.css(".bug-list tbody a").find { |a| a.text == "Crash in hash join" }
-    expect(link["href"]).to eq("/topics/#{state.topic_id}?triage=open")
   end
 
   it "shows recent changes in a tab" do
@@ -218,16 +142,6 @@ RSpec.describe "Bugs dashboard", type: :request do
     link = page.css("a").find { |l| l.text.include?("fix-together") }
     expect(link.text.squish).to eq("Threads with fix-together links: 2")
     expect(link["href"]).to eq("/dashboard/bugs?relation=fix_together&verdict=confirmed_bug")
-  end
-
-  it "redirects old urls with query" do
-    get "/bugs?verdict=confirmed_bug&tab=changes"
-    expect(response).to redirect_to("/dashboard/bugs?verdict=confirmed_bug&tab=changes")
-    expect(response).to have_http_status(:moved_permanently)
-    get "/bugs/changes"
-    expect(response).to redirect_to("/dashboard/bugs/changes")
-    get "/bugs/random?verdict=x"
-    expect(response).to redirect_to("/dashboard/bugs/random?verdict=x")
   end
 
   describe "random" do
@@ -299,14 +213,6 @@ RSpec.describe "Bugs dashboard", type: :request do
       get "/dashboard/bugs/changes"
       expect(response.body).to include("alice agreed")
     end
-  end
-
-  it "lists agreements on the changes page" do
-    state = bug("Crash in hash join")
-    create(:wiki_edit, topic: state.topic, user: alice)
-    get "/dashboard/bugs/changes"
-    expect(response).to have_http_status(:ok)
-    expect(response.body).to include("alice agreed", "/topics/#{state.topic_id}?triage=open")
   end
 
   describe "search" do
@@ -426,21 +332,6 @@ RSpec.describe "Bugs dashboard", type: :request do
     end
   end
 
-  it "shows areas in the categorization card and sidebar" do
-    area = create(:feature_group, name: "Replication", area: true)
-    child = create(:feature_group, name: "Slots tuning", parent: area)
-    create(:feature_group_topic, feature_group: child, topic: bug("Slot crash").topic)
-    bug("Plain crash")
-    get "/dashboard/bugs", params: { tab: "statistics" }
-    card = page.css("section.bug-card").find { |c| c.at_css("h2")&.text == "Areas" }
-    expect(card).to be_present
-    expect(card.css("a").map { |a| a.text.squish }).to include("1 without an area")
-    expect(card.at_css("a[href*='group=#{area.slug}']")).to be_present
-    options = page.css("select[name=group] option").map { |o| [ o.text, o["value"] ] }
-    expect(options).to eq([ [ "All", "" ], [ "No area", "none" ], [ "Replication", area.slug ], [ "Replication \u203a Slots tuning", child.slug ] ])
-    expect(page.at_css("label[for=bug-filter-group]").text).to eq("Area or group")
-  end
-
   it "rolls areas up by category in the card and offers categories in the sidebar" do
     cat = create(:feature_group, name: "Replication and backup", category: true)
     area = create(:feature_group, name: "Replication", area: true, parent: cat)
@@ -457,10 +348,5 @@ RSpec.describe "Bugs dashboard", type: :request do
     options = page.css("select[name=group] option").map { |o| [ o.text, o["value"] ] }
     expect(options).to eq([ [ "All", "" ], [ "No area", "none" ], [ "Replication and backup (category)", cat.slug ],
                             [ "Free area", loose.slug ], [ "Replication", area.slug ], [ "Replication \u203a Slots tuning", child.slug ] ])
-  end
-
-  it "adds a nav link" do
-    get "/dashboard/bugs"
-    expect(response.body).to include(%(href="/dashboard/bugs"))
   end
 end

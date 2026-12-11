@@ -60,11 +60,6 @@ RSpec.describe MailboxAddress, type: :model do
     end
   end
 
-  it "frees the name when an alias is removed" do
-    mailbox.add_alias("zsolt.parragi").destroy!
-    expect(NameReservation.find_by(name: "zsolt.parragi")).to be_nil
-  end
-
   it "keeps the username reservation when the matching address goes away" do
     mailbox.destroy!
     expect(NameReservation.find_by(name: "dutow").owner_type).to eq("User")

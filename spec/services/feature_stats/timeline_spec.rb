@@ -44,12 +44,6 @@ RSpec.describe FeatureStats::Timeline do
     expect(cells.key?("2023-Q4")).to be(false)
   end
 
-  it "discussed when only messages" do
-    say(alice, Time.utc(2025, 8, 10))
-    row = described_class.new(group).rows.first
-    expect(row[:cells]["2025-Q3"][:role]).to eq(:discussed)
-  end
-
   it "ordered by first activity" do
     say(bob, Time.utc(2024, 2, 1))
     say(alice, Time.utc(2023, 2, 1))

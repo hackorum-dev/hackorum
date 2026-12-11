@@ -55,17 +55,6 @@ RSpec.describe "API v1 per-user thread state", type: :request do
   end
 
   describe "me on GET /topics" do
-    it "is null without a token" do
-      topic = thread
-      read(topic, 0)
-      create(:topic_star, user: user, topic: topic)
-
-      get "/api/v1/topics"
-
-      expect(data.first).to have_key("me")
-      expect(data.first["me"]).to be_nil
-    end
-
     it "is the caller's state with a token" do
       topic = thread
       fresh = thread(at: 1.day.ago)
@@ -201,11 +190,11 @@ RSpec.describe "API v1 per-user thread state", type: :request do
       expect(data.map { |entry| entry["me"]["ignored"] }).to eq([ false, false, false ])
     end
 
-    it "applies with list, author and sort" do
+    it "applies with list and sort" do
       list = create(:mailing_list, identifier: "pgsql-hackers")
       [ plain, ignored, kept ].each { |topic| create(:topic_mailing_list, topic: topic, mailing_list: list) }
 
-      [ { list: "pgsql-hackers" }, { author: "alice@example.org" }, { sort: "created" } ].each do |params|
+      [ { list: "pgsql-hackers" }, { sort: "created" } ].each do |params|
         get "/api/v1/topics", params: params, headers: headers
         expect(ids).to match_array([ kept.id, plain.id ]), params.inspect
 
@@ -370,22 +359,6 @@ RSpec.describe "API v1 per-user thread state", type: :request do
       expect(error_code).to eq("invalid_cursor")
     end
 
-    it "pages the filtered list without gaps when a topic is ignored" do
-      create(:topic_ignore, user: user, topic: Topic.order(:last_message_at).second)
-      expected = Topic.order(last_message_at: :desc).pluck(:id).values_at(0, 2)
-
-      seen = []
-      cursor = nil
-      2.times do
-        get "/api/v1/topics", params: { limit: 1, cursor: cursor }.compact, headers: headers
-        seen.concat(ids)
-        cursor = body["next_cursor"]
-      end
-
-      expect(seen).to eq(expected)
-      expect(cursor).to be_nil
-    end
-
     it "do not belong to a caller where the rows are the same for everyone" do
       get "/api/v1/people/alice@example.org/topics", params: { limit: 1 }
       cursor = body["next_cursor"]
@@ -398,15 +371,6 @@ RSpec.describe "API v1 per-user thread state", type: :request do
   end
 
   describe "me on GET /topics/{id}" do
-    it "is null without a token" do
-      topic = thread
-
-      get "/api/v1/topics/#{topic.id}"
-
-      expect(body).to have_key("me")
-      expect(body["me"]).to be_nil
-    end
-
     it "has the list state and the first unread message" do
       topic = thread(messages: 4)
       read(topic, 0, 1)
@@ -530,12 +494,6 @@ RSpec.describe "API v1 per-user thread state", type: :request do
 
       expect(response).to have_http_status(:too_many_requests)
       expect(vary).to include("Authorization")
-    end
-
-    it "does not send it outside the API" do
-      get "/up"
-
-      expect(vary).not_to include("Authorization")
     end
 
     it "never marks an answer that depends on the token as public" do

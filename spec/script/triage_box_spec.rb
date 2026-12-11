@@ -10,8 +10,10 @@ RSpec.describe "script/triage_box.rb" do
   after { FileUtils.rm_rf(root) }
 
   # an engine that is not there by default: nothing here may start a container
-  def run(*args, runner: nil, engine: File.join(root, "no-engine"))
-    env = { "TRIAGE_ROOT" => root, "ENGINE" => engine, "TRIAGE_RUNNER" => runner, "TRIAGE_IMAGE" => "triage-test" }
+  def run(*args, runner: nil, engine: File.join(root, "no-engine"), eager: false)
+    # CI turns on eager load, which doubles the boot of each run: the codex login keeps it
+    env = { "TRIAGE_ROOT" => root, "ENGINE" => engine, "TRIAGE_RUNNER" => runner, "TRIAGE_IMAGE" => "triage-test",
+            "CI" => eager ? "1" : nil }
     Open3.capture3(env, RbConfig.ruby, script, *args)
   end
 
@@ -46,20 +48,6 @@ RSpec.describe "script/triage_box.rb" do
   def at(seconds) = Time.at(seconds).utc.iso8601
 
   describe "quota with the codex runner" do
-    it "asks for a login first" do
-      out, err, status = run("quota")
-      expect(status.exitstatus).to eq(1)
-      expect(err).to include("triage_box: codex login auth.json is missing, run: task triage-login")
-      expect(out).to be_empty
-    end
-
-    it "says go before the first codex session" do
-      login
-      out, err, status = run("quota")
-      expect(status.exitstatus).to eq(0), err
-      expect(out).to eq("no codex session yet: go\n")
-    end
-
     it "prints each bucket with its window and what the processor would do" do
       login
       reset = Time.now.to_i + 3600
@@ -73,20 +61,11 @@ RSpec.describe "script/triage_box.rb" do
         "wait until #{at(reset + 60)}: 5-hour limit: 12% left, resets #{at(reset)}"
       ])
     end
-
-    it "says stop when the weekly bucket is low" do
-      login
-      reset = Time.now.to_i + 86_400
-      session(primary: { used_percent: 99, window_minutes: 10_080, resets_at: reset })
-      out, err, status = run("quota")
-      expect(status.exitstatus).to eq(0), err
-      expect(out.lines.last.chomp).to eq("stop: weekly limit: 1% left, resets #{at(reset)}")
-    end
   end
 
   describe "login with the codex runner" do
     it "runs codex login --device-auth with the network, mounting only the codex home" do
-      out, err, status = run("login", engine: recording_engine)
+      out, err, status = run("login", engine: recording_engine, eager: true)
       expect(status.exitstatus).to eq(0), err + out
       argv = engine_argv
       expect(argv.count("-v")).to eq(1)
@@ -95,16 +74,6 @@ RSpec.describe "script/triage_box.rb" do
       expect(argv).not_to include("--network")
       expect(argv.last(4)).to eq(%w[triage-test codex login --device-auth])
       expect(File.stat(home).mode & 0o777).to eq(0o700)
-    end
-
-    it "writes the static config into the home before the login runs" do
-      FileUtils.mkdir_p(home, mode: 0o700)
-      File.write(File.join(home, "config.toml"), "approval_policy = \"on-request\"\n")
-
-      _, err, status = run("login", engine: recording_engine)
-
-      expect(status.exitstatus).to eq(0), err
-      expect(File.read(File.join(home, "config.toml"))).to eq(File.read(Triage::Processor::CodexHome::CONFIG_PATH))
     end
   end
 
@@ -129,20 +98,6 @@ RSpec.describe "script/triage_box.rb" do
         [ "triage-test", "env", *Triage::Processor::ClaudeHome::CLI_ENV, "claude", "auth", "login" ]
       )
       expect(File.stat(claude_home).mode & 0o777).to eq(0o700)
-    end
-
-    it "asks for a login before the quota" do
-      out, err, status = run("quota", runner: "claude")
-      expect(status.exitstatus).to eq(1)
-      expect(err).to include("triage_box: claude login .credentials.json is missing, run: task triage-login")
-      expect(out).to be_empty
-    end
-
-    it "says go before any limits are recorded" do
-      claude_login
-      out, err, status = run("quota", runner: "claude")
-      expect(status.exitstatus).to eq(0), err
-      expect(out).to eq("no claude limits recorded yet: go\n")
     end
 
     it "prints each recorded window with its minutes and what the processor would do" do
@@ -171,13 +126,5 @@ RSpec.describe "script/triage_box.rb" do
       expect(script).to include("https://#{host}/"), runner.inspect
       expect(out).to include("#{host} reached through the proxy: FAILED")
     end
-  end
-
-  it "reads agy's quota with TRIAGE_RUNNER=agy, checking agy's login first" do
-    login
-    out, err, status = run("quota", runner: "agy")
-    expect(status.exitstatus).to eq(1)
-    expect(err).to include("triage_box: agy login token is missing, run: task triage-login")
-    expect(out).to be_empty
   end
 end

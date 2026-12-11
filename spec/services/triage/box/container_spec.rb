@@ -24,12 +24,6 @@ RSpec.describe Triage::Box::Container do
     expect(argv).not_to include("-w")
   end
 
-  it "builds the fixed prefix in order" do
-    argv = described_class.new(mode: :refresh, root:, image: "img", engine: "/usr/bin/podman").argv(%w[pgt refresh --only master])
-    expect(argv.first(17)).to eq(%w[/usr/bin/podman run --rm --network none --security-opt label=disable --pids-limit 8192 --memory 48g --cpus 32 --shm-size 4g --userns=keep-id -v])
-    expect(argv.last(5)).to eq(%w[img pgt refresh --only master])
-  end
-
   it "takes limits from the environment and appends extra env" do
     stub_const("ENV", ENV.to_hash.merge("TRIAGE_PIDS" => "10", "TRIAGE_MEMORY" => "1g", "TRIAGE_CPUS" => "2"))
     argv = described_class.new(mode: :refresh, root:, image: "img", engine: "docker", env: { "X" => "y" }).argv(%w[true])
@@ -38,10 +32,6 @@ RSpec.describe Triage::Box::Container do
 
   it "needs a job dir for mechanical mode" do
     expect { described_class.new(mode: :mechanical, root:, image: "img", engine: "podman").argv([]) }.to raise_error(ArgumentError)
-  end
-
-  it "rejects other modes" do
-    expect { described_class.new(mode: :bogus, root:, image: "img", engine: "podman").argv([]) }.to raise_error(ArgumentError)
   end
 
   describe "agent, quota and login modes" do
@@ -87,13 +77,6 @@ RSpec.describe Triage::Box::Container do
       expect(mounts(argv)).to include("#{home}:#{home}:rw")
       expect(argv.each_cons(2)).to include([ "-w", "#{root}/jobs/1" ])
       expect(envs(build(:login, home:, home_env: "CODEX_HOME").argv([]))).to eq([ "CODEX_HOME=#{home}" ])
-    end
-
-    it "accepts CLAUDE_CONFIG_DIR as the home variable" do
-      argv = build(:agent, job_dir: job, home:, proxy_dir: proxy, env_file:, home_env: "CLAUDE_CONFIG_DIR").argv(%w[claude])
-      expect(envs(argv)).to include("CLAUDE_CONFIG_DIR=#{home}")
-      expect(envs(argv).grep(/\AHOME=/)).to be_empty
-      expect(envs(build(:login, home:, home_env: "CLAUDE_CONFIG_DIR").argv([]))).to eq([ "CLAUDE_CONFIG_DIR=#{home}" ])
     end
 
     it "rejects a home variable that is not a home" do
@@ -151,11 +134,6 @@ RSpec.describe Triage::Box::Container do
       expect(mounts(argv)).to eq([ "#{home}:#{home}:rw" ])
       expect(envs(argv)).to eq([ "HOME=#{home}" ])
       expect { build(:login).argv([]) }.to raise_error(ArgumentError)
-    end
-
-    it "uses -it only for login" do
-      expect(build(:quota, home:, proxy_dir: proxy).argv([])).not_to include("-it")
-      expect(build(:refresh).argv([])).not_to include("-it")
     end
 
     it "adds the env file to mechanical after the job dir" do

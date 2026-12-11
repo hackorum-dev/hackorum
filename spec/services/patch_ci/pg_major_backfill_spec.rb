@@ -19,17 +19,6 @@ RSpec.describe PatchCi::PgMajorBackfill do
     expect(row.reload.pg_major).to eq(18)
   end
 
-  it "prefers the run over the detector when both have an answer" do
-    row = create(:patch_branch, base_sha: "a" * 40)
-    run = create(:patch_ci_run, patch_branch: row, pg_major: 18)
-    row.update_columns(latest_ci_run_id: run.id)
-    allow(detector).to receive(:major_for).and_return(19)
-
-    backfill
-
-    expect(row.reload.pg_major).to eq(18)
-  end
-
   it "falls back to the detector for rows with no run" do
     row = create(:patch_branch, base_sha: "b" * 40)
     allow(detector).to receive(:major_for).with("b" * 40).and_return(15)

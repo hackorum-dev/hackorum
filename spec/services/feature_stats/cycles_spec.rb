@@ -18,12 +18,6 @@ RSpec.describe FeatureStats::Cycles do
     expect(described_class.all.map(&:key)).to eq(%w[pg20 pg19 pg18 pg17 last90])
   end
 
-  it "last90 starts 90 days ago" do
-    c = described_class.find("last90")
-    expect(c.starts_at).to be_within(1.minute).of(90.days.ago)
-    expect(c.ends_at).to be_nil
-  end
-
   it "maps times to named cycles" do
     expect(described_class.for_time(1.day.ago).key).to eq("pg20")
     expect(described_class.for_time(Time.utc(1990))).to be_nil

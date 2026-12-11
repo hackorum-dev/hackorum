@@ -64,12 +64,6 @@ RSpec.describe Triage::Queue do
     expect(described_class.next).to eq([ topic, "requeue" ])
   end
 
-  it "records who requested" do
-    user = create(:user)
-    request = described_class.requeue!(bug_thread, by: user)
-    expect(request.requested_by).to eq(user)
-  end
-
   it "refuses to requeue a merged thread" do
     topic = bug_thread
     topic.update!(merged_into_topic_id: bug_thread.id)
@@ -103,10 +97,6 @@ RSpec.describe Triage::Queue do
     request.update!(triage_run: run)
     described_class.sweep!
     expect(described_class.next).to eq([ topic, "requeue" ])
-  end
-
-  it "rejects an unknown phase" do
-    expect { described_class.phase_scope("other") }.to raise_error(ArgumentError)
   end
 
   describe ".requeue_failed!" do

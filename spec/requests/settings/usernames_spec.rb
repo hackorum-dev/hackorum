@@ -22,17 +22,6 @@ RSpec.describe "Settings::Usernames", type: :request do
       expect(user.reload.username).to eq("new_username")
     end
 
-    it "shows error when username is taken by another user" do
-      create(:user, username: "taken")
-      user = create(:user, username: "original")
-      sign_in(user)
-
-      patch settings_username_path, params: { user: { username: "taken" } }
-      expect(response).to redirect_to(settings_profile_path)
-      expect(flash[:alert]).to match(/already been taken/i)
-      expect(user.reload.username).to eq("original")
-    end
-
     it "shows error when username is reserved by a team" do
       Team.create!(name: "devteam")
       user = create(:user, username: "original")

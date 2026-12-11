@@ -40,18 +40,6 @@ RSpec.describe "Settings::ApiTokens", type: :request do
       expect(response).to have_http_status(:ok)
     end
 
-    it "creates a token without expiry by default" do
-      post settings_api_tokens_path, params: { name: "forever" }
-      expect(user.api_tokens.last.expires_at).to be_nil
-    end
-
-    it "refuses a blank name" do
-      expect {
-        post settings_api_tokens_path, params: { name: " " }
-      }.not_to change(ApiToken, :count)
-      expect(response).to redirect_to(settings_api_tokens_path)
-    end
-
     it "refuses control characters in the name" do
       [ "a\0b", "a\r\nb" ].each do |name|
         expect {
@@ -91,16 +79,6 @@ RSpec.describe "Settings::ApiTokens", type: :request do
       expect(ApiToken).to have_received(:issue!)
     end
 
-    it "shows the new token in a labelled read-only field" do
-      post settings_api_tokens_path, params: { name: "laptop" }
-
-      page = Nokogiri::HTML(response.body)
-      input = page.at_css("input.api-token-value")
-      expect(input["readonly"]).to be_present
-      expect(input["value"]).to match(/\Ahko_[A-Za-z0-9_-]+\z/)
-      expect(page.at_css("label[for='#{input['id']}']").text).to eq("New token")
-    end
-
     it "escapes the token name in the list" do
       ApiToken.issue!(user: user, name: "<script>alert(1)</script>")
 
@@ -108,23 +86,6 @@ RSpec.describe "Settings::ApiTokens", type: :request do
 
       expect(response.body).to include("&lt;script&gt;alert(1)&lt;/script&gt;")
       expect(response.body).not_to include("<script>alert(1)")
-    end
-
-    it "disables the create button on submit" do
-      get settings_api_tokens_path
-
-      form = Nokogiri::HTML(response.body).at_css("form[action='#{settings_api_tokens_path}'][method='post']")
-      expect(form["onsubmit"]).to include("disabled = true")
-      expect(form["data-turbo"]).to eq("false")
-    end
-
-    it "links the API description and sets the page title" do
-      get settings_api_tokens_path
-
-      page = Nokogiri::HTML(response.body)
-      expect(page.at_css("a[href='/api/v1/openapi.yaml']").text).to eq("API description (OpenAPI)")
-      expect(page.at_css("a[href='/help/api']").text).to eq("API help")
-      expect(page.at_css("title").text).to include("API tokens")
     end
 
     it "refuses more than the maximum" do

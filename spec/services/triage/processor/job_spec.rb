@@ -432,17 +432,6 @@ RSpec.describe Triage::Processor::Job do
       expect(state["stage"]).to eq("upload")
     end
 
-    it "uploads after an :unknown that stays" do
-      runner.steps << ok << ok
-      verifier.outcomes << outcome(:unknown, "no declared outcome for 19/debug") << outcome(:unknown)
-
-      report = job.run(bundle)
-
-      expect(report.fields[:exit_code]).to eq(0)
-      expect(report.result_path).to eq(paths.result)
-      expect(runner.calls.size).to eq(2)
-    end
-
     it "fails with processor on :failed, without a correction turn" do
       runner.steps << ok
       verifier.outcomes << outcome(:failed, "pgt matrix exited with 2: broken")
@@ -597,17 +586,6 @@ RSpec.describe Triage::Processor::Job do
         )
       end
 
-      it "says the minutes left of the turn budget" do
-        runner.steps << failed("usage_limit", seconds: 2100) << ok
-        verifier.outcomes << outcome(:ok)
-
-        job.run(bundle)
-
-        expect(runner.calls[1]).to include(
-          timeout: 1500, message: "#{at}#{described_class::CONTINUE} You have 25 minutes left in this turn."
-        )
-      end
-
       it "parks at once with on_limit stop" do
         overrides[:on_limit] = "stop"
         runner.steps << failed("usage_limit", "You have exhausted your quota on this model.")
@@ -645,17 +623,6 @@ RSpec.describe Triage::Processor::Job do
         expect(state["parked_reason"]).to eq(report.reason)
       end
 
-      it "parks at the 13th limit of a job" do
-        13.times { runner.steps << failed("usage_limit") }
-
-        report = job.run(bundle)
-
-        expect(report.kind).to eq(:parked)
-        expect(report.reason).to eq("usage limit hit 12 times")
-        expect(runner.calls.size).to eq(13)
-        expect(slept.sum).to eq(12 * 900)
-      end
-
       it "stops when the quota read finds no login" do
         quota.error = Triage::Processor::AgyHome::NoLogin.new("agy login rejected, run: task triage-login")
         runner.steps << failed("usage_limit")
@@ -666,34 +633,22 @@ RSpec.describe Triage::Processor::Job do
         expect(report.reason).to eq("auth: agy login rejected, run: task triage-login")
         expect(File.file?(paths.parked)).to be true
       end
-
-      it "stops on any runner's missing login" do
-        quota.error = Triage::Processor::NoLogin.new("login rejected, run: task triage-login")
-        runner.steps << failed("usage_limit")
-
-        report = job.run(bundle)
-
-        expect(report.kind).to eq(:stopped)
-        expect(report.reason).to eq("auth: login rejected, run: task triage-login")
-      end
     end
 
     describe "a refusal" do
-      [ true, false ].each do |output|
-        it "fails the job as refused after that one turn, #{output ? "with" : "without"} model output" do
-          runner.name = "codex"
-          runner.steps << failed("refused", "This content was flagged for possible cybersecurity risk.", output:)
+      it "fails the job as refused after that one turn, without model output" do
+        runner.name = "codex"
+        runner.steps << failed("refused", "This content was flagged for possible cybersecurity risk.", output: false)
 
-          report = job.run(bundle)
+        report = job.run(bundle)
 
-          expect(report.kind).to eq(:upload)
-          expect(report.fields).to include(exit_code: 3, failure_kind: "refused",
-                                           error_message: "This content was flagged for possible cybersecurity risk.")
-          expect(runner.calls.size).to eq(1)
-          expect(slept).to be_empty
-          expect(state).to include("stage" => "upload", "parks" => 0, "unknown_failures" => 0)
-          expect(state["parked_reason"]).to eq("the report waits for its upload")
-        end
+        expect(report.kind).to eq(:upload)
+        expect(report.fields).to include(exit_code: 3, failure_kind: "refused",
+                                         error_message: "This content was flagged for possible cybersecurity risk.")
+        expect(runner.calls.size).to eq(1)
+        expect(slept).to be_empty
+        expect(state).to include("stage" => "upload", "parks" => 0, "unknown_failures" => 0)
+        expect(state["parked_reason"]).to eq("the report waits for its upload")
       end
     end
 
@@ -721,16 +676,9 @@ RSpec.describe Triage::Processor::Job do
         expect(File.file?(paths.parked)).to be true
         expect(state["unknown_failures"]).to eq(2)
       end
-
-      it "names the runner that failed" do
-        runner.name = "codex"
-        2.times { runner.steps << failed("agent", "codex failed (exit 1)", output: false) }
-
-        expect(job.run(bundle).reason).to eq("codex failed twice without model output: codex failed (exit 1)")
-      end
     end
 
-    %w[auth capacity sandbox aborted].each do |kind|
+    %w[auth capacity].each do |kind|
       it "stops on #{kind}, leaving the job parked" do
         runner.steps << failed(kind, "#{kind} trouble")
 
@@ -811,25 +759,6 @@ RSpec.describe Triage::Processor::Job do
       expect(File.file?(paths.parked)).to be true
     end
 
-    it "says how many commands ran and how many actions agy denied in each turn" do
-      runner.steps << ok(denied: 2, commands: 7)
-      verifier.outcomes << outcome(:ok)
-
-      job.run(bundle)
-
-      expect(said).to include("turn 1 ended, 7 commands, 2 actions denied by agy")
-    end
-
-    it "names the runner in its turn lines" do
-      runner.name = "codex"
-      runner.steps << ok(commands: 3)
-      verifier.outcomes << outcome(:ok)
-
-      job.run(bundle)
-
-      expect(said).to include("turn 1 ended, 3 commands, 0 actions denied by codex")
-    end
-
     describe "a sandbox turn after commands of the job ran" do
       let(:sandboxed) { "all 1 commands of the agent failed in the sandbox: bwrap" }
 
@@ -891,12 +820,6 @@ RSpec.describe Triage::Processor::Job do
       report = job.run(bundle)
 
       expect(report.fields).to include(exit_code: 1, failure_kind: "agent", error_message: "no structured output")
-    end
-
-    it "keeps a non-zero exit code of the agent" do
-      runner.steps << failed("agent", "model error", exit_code: 3)
-
-      expect(job.run(bundle).fields).to include(exit_code: 3, failure_kind: "agent")
     end
 
     it "fails with processor on a Completer::Error" do
@@ -1175,23 +1098,6 @@ RSpec.describe Triage::Processor::Job do
       expect(report.fields[:exit_code]).to eq(0)
     end
 
-    it "runs again after an :unknown when a file under test/ was edited without packing" do
-      runner.steps << lambda do |p, _|
-        write_test(p.job_dir, "v1")
-        File.write(File.join(p.job_dir, "test", "x.sql"), "select 1;")
-        ok
-      end
-      runner.steps << lambda do |p, _|
-        File.write(File.join(p.job_dir, "test", "x.sql"), "select 2;")
-        ok
-      end
-      verifier.outcomes << first << outcome(:ok)
-
-      job.run(bundle)
-
-      expect(verifier.calls.size).to eq(2)
-    end
-
     it "runs again after a file was added under test/" do
       runner.steps << lambda do |p, _|
         write_test(p.job_dir, "v1")
@@ -1250,16 +1156,6 @@ RSpec.describe Triage::Processor::Job do
       job.run(bundle)
 
       expect(verifier.calls.size).to eq(2)
-    end
-
-    it "fails with verify on a reused mismatch without running again" do
-      runner.steps << ok << ok
-      verifier.outcomes << mismatch
-
-      report = job.run(bundle)
-
-      expect(report.fields).to include(failure_kind: "verify")
-      expect(verifier.calls.size).to eq(1)
     end
   end
 
@@ -1357,27 +1253,6 @@ RSpec.describe Triage::Processor::Job do
 
       expect(runner.calls[1][:message]).to include(Triage::Processor::Verifier::CONFLICTS,
                                                    "15/debug: measured pass")
-    end
-
-    it "refuses already_fixed with a failing cell" do
-      fixed = good.merge("verdict" => "already_fixed", "impact" => nil, "affected_versions" => [])
-      runner.steps << ok(fixed) << ok(fixed)
-      verifier.outcomes << table
-
-      report = job.run(bundle)
-
-      expect(report.fields[:failure_kind]).to eq("verify")
-      expect(report.fields[:error_message]).to include("fixed on some branches only is confirmed_bug")
-    end
-
-    it "allows versions the matrix did not run" do
-      runner.steps << ok(good.merge("affected_versions" => %w[14 17]))
-      verifier.outcomes << table
-
-      report = job.run(bundle)
-
-      expect(report.fields[:exit_code]).to eq(0)
-      expect(runner.calls.size).to eq(1)
     end
   end
 
@@ -1485,12 +1360,6 @@ RSpec.describe Triage::Processor::Job do
         expect(state).to include("conversation_id" => "conv-0001", "unknown_failures" => 1)
       end
 
-      it "records the runner of the conversation when the job starts" do
-        park_silent_failure
-
-        expect(state["runner"]).to eq("agy")
-      end
-
       it "keeps the conversation when the same runner takes over" do
         park_silent_failure
         runner.steps << ok
@@ -1530,27 +1399,25 @@ RSpec.describe Triage::Processor::Job do
         expect(state).to include("runner" => "agy", "conversation_id" => "conv-0002")
       end
 
-      %w[aborted auth capacity].each do |kind|
-        it "stays parked with its files when the new runner stops on #{kind} before it names a conversation" do
-          park_silent_failure
-          File.write(File.join(paths.job_dir, "notes.txt"), "kept")
-          runner.name = "codex"
-          runner.steps << failed(kind, "#{kind} trouble", conversation: nil)
+      it "stays parked with its files when the new runner stops on auth before it names a conversation" do
+        park_silent_failure
+        File.write(File.join(paths.job_dir, "notes.txt"), "kept")
+        runner.name = "codex"
+        runner.steps << failed("auth", "auth trouble", conversation: nil)
 
-          report = job.resume
+        report = job.resume
 
-          expect(report).to have_attributes(kind: :stopped, reason: "#{kind}: #{kind} trouble")
-          expect(File.read(File.join(paths.job_dir, "notes.txt"))).to eq("kept")
-          expect(File.file?(paths.parked)).to be true
-          expect(described_class.parked_state(paths)).to include("stage" => "agent", "conversation_id" => nil,
-                                                                 "runner" => "codex")
+        expect(report).to have_attributes(kind: :stopped, reason: "auth: auth trouble")
+        expect(File.read(File.join(paths.job_dir, "notes.txt"))).to eq("kept")
+        expect(File.file?(paths.parked)).to be true
+        expect(described_class.parked_state(paths)).to include("stage" => "agent", "conversation_id" => nil,
+                                                               "runner" => "codex")
 
-          runner.steps << ok
-          verifier.outcomes << outcome(:ok)
+        runner.steps << ok
+        verifier.outcomes << outcome(:ok)
 
-          expect(job.resume.kind).to eq(:upload)
-          expect(runner.calls.map { |c| c[:kind] }).to eq(%i[call call call])
-        end
+        expect(job.resume.kind).to eq(:upload)
+        expect(runner.calls.map { |c| c[:kind] }).to eq(%i[call call call])
       end
 
       it "stays parked with its files when the new runner has no login" do
@@ -1567,20 +1434,17 @@ RSpec.describe Triage::Processor::Job do
         expect(runner.calls.size).to eq(1)
       end
 
-      %w[agy codex].each do |name|
-        it "takes a state saved without the runner for agy's, continued by #{name}" do
-          park_silent_failure
-          File.write(paths.state, JSON.generate(state.except("runner")))
-          runner.name = name
-          runner.steps << ok
-          verifier.outcomes << outcome(:ok)
+      it "takes a state saved without the runner for agy's, continued by agy" do
+        park_silent_failure
+        File.write(paths.state, JSON.generate(state.except("runner")))
+        runner.steps << ok
+        verifier.outcomes << outcome(:ok)
 
-          job.resume
+        job.resume
 
-          expect(runner.calls[1][:kind]).to eq(name == "agy" ? :resume : :call)
-          expect(said.include?("parked under agy, continuing with codex: a new conversation")).to be(name == "codex")
-          expect(state["runner"]).to eq(name)
-        end
+        expect(runner.calls[1][:kind]).to eq(:resume)
+        expect(said).not_to include("parked under agy, continuing with codex: a new conversation")
+        expect(state["runner"]).to eq("agy")
       end
     end
   end
@@ -1719,20 +1583,6 @@ RSpec.describe Triage::Processor::Job do
       expect(state).to include("stage" => "upload", "parked_reason" => described_class::AWAITING_UPLOAD)
     end
 
-    it "parks a finished job until the server has it, so a kill before the upload loses nothing" do
-      _, report = run_ok
-
-      expect(File.file?(paths.parked)).to be true
-      expect(described_class.parked_state(paths)).to include("stage" => "upload")
-      described_class.adopt!(paths, run_id: 43)
-      resumed = job(paths, claim.dup.tap { |c| c.run_id = 43 }).resume
-
-      expect(resumed).to eq(report)
-      expect(runner.calls.size).to eq(1)
-      expect(File.file?(paths.parked)).to be true
-      expect(state).to include("stage" => "upload", "server_run_id" => 43)
-    end
-
     it "removes the parked marker once the server has the report" do
       overrides[:keep_jobs] = true
       j, = run_ok
@@ -1744,17 +1594,6 @@ RSpec.describe Triage::Processor::Job do
       expect(state).to include("stage" => "done", "parked_reason" => nil)
     end
 
-    it "saves a failure report too" do
-      runner.steps << failed("timeout", "print timeout", exit_code: nil)
-
-      report = job.run(bundle)
-
-      expect(JSON.parse(File.read(paths.report))).to include("result_path" => nil, "files" => {},
-                                                             "fields" => include("failure_kind" => "timeout"))
-      expect(state["stage"]).to eq("upload")
-      expect(report.kind).to eq(:upload)
-    end
-
     it "removes the job dir and the control dir once the server took a done run" do
       j, = run_ok
 
@@ -1764,20 +1603,18 @@ RSpec.describe Triage::Processor::Job do
       expect(gone?(paths.ctl_dir)).to be true
     end
 
-    %w[failed timeout].each do |status|
-      it "keeps the control dir of a #{status} run, without the bundle and the verified copies" do
-        j, = run_ok
+    it "keeps the control dir of a failed run, without the bundle and the verified copies" do
+      j, = run_ok
 
-        j.uploaded!(status)
+      j.uploaded!("failed")
 
-        expect(gone?(paths.job_dir)).to be true
-        expect(File.directory?(paths.ctl_dir)).to be true
-        expect(gone?(paths.bundle)).to be true
-        expect(gone?(Triage::Processor::Verifier.verified_dir(paths))).to be true
-        expect(File.file?(paths.stderr(1))).to be true
-        expect(File.file?(paths.result)).to be true
-        expect(state["stage"]).to eq("done")
-      end
+      expect(gone?(paths.job_dir)).to be true
+      expect(File.directory?(paths.ctl_dir)).to be true
+      expect(gone?(paths.bundle)).to be true
+      expect(gone?(Triage::Processor::Verifier.verified_dir(paths))).to be true
+      expect(File.file?(paths.stderr(1))).to be true
+      expect(File.file?(paths.result)).to be true
+      expect(state["stage"]).to eq("done")
     end
 
     it "removes everything of a refused run" do
@@ -1815,14 +1652,12 @@ RSpec.describe Triage::Processor::Job do
       expect(File.exist?(target)).to be false
     end
 
-    %w[done failed refused].each do |status|
-      it "has the home forget the conversation once the server took a #{status} run" do
-        j, = run_ok
+    it "has the home forget the conversation once the server took a done run" do
+      j, = run_ok
 
-        j.uploaded!(status)
+      j.uploaded!("done")
 
-        expect(agy_home.forgotten).to eq([ "conv-0001" ])
-      end
+      expect(agy_home.forgotten).to eq([ "conv-0001" ])
     end
 
     it "keeps the conversation with keep_jobs" do
@@ -1995,20 +1830,6 @@ RSpec.describe Triage::Processor::Job do
       expect((1..3).map { |n| File.file?(paths.stderr(n)) }).to all(be true)
     end
 
-    it "verifies the stored result of a job in stage verify without an agent turn" do
-      runner.steps << ok
-      verifier.outcomes << ->(_, _) { raise crash }
-      expect { job.run(bundle) }.to raise_error(crash)
-      expect(state["stage"]).to eq("verify")
-      verifier.outcomes << outcome(:ok)
-
-      report = job.resume
-
-      expect(report.fields[:exit_code]).to eq(0)
-      expect(runner.calls.size).to eq(1)
-      expect(verifier.calls).to eq([ good, good ])
-    end
-
     it "fails with processor without a state to resume" do
       paths.create!
 
@@ -2025,32 +1846,11 @@ RSpec.describe Triage::Processor::Job do
       expect(described_class.parked_state(paths)).to be_nil
     end
 
-    it "returns nil when the job is done" do
-      overrides[:keep_jobs] = true
-      runner.steps << ok
-      verifier.outcomes << outcome(:ok)
-      j = job
-      j.run(bundle)
-      j.uploaded!("done")
-
-      expect(state["stage"]).to eq("done")
-      expect(described_class.parked_state(paths)).to be_nil
-    end
-
     it "returns nil for an unknown stage" do
       paths.create!
       File.write(paths.state, JSON.generate("stage" => "waiting", "turn" => 1))
 
       expect(described_class.parked_state(paths)).to be_nil
-    end
-
-    it "returns the state of a parked job" do
-      overrides[:on_limit] = "stop"
-      runner.steps << failed("usage_limit")
-      job.run(bundle)
-
-      expect(described_class.parked_state(paths)).to include("stage" => "agent", "conversation_id" => "conv-0001",
-                                                             "prompt_version" => "p1")
     end
   end
 

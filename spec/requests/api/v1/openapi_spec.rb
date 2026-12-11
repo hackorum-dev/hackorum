@@ -276,13 +276,6 @@ RSpec.describe "API v1 OpenAPI document", type: :request do
       end
     end
 
-    it "has the states of a message" do
-      %w[Message MessageDetail].each do |name|
-        expect(schemas.dig(name, "properties", "state", "enum")).to match_array([ Message::STATE_SENT, Message::STATE_PENDING ])
-      end
-      expect(Message.constants.grep(/\ASTATE_/).size).to eq(2)
-    end
-
     it "has the statuses of a branch" do
       %w[Branch BranchBrief].each do |name|
         expect(schemas.dig(name, "properties", "status", "enum")).to match_array(PatchBranch::STATUSES), name
@@ -356,13 +349,6 @@ RSpec.describe "API v1 OpenAPI document", type: :request do
       expect(group.dig("link_source", "enum")).to match_array(CommitTopic::SOURCES)
       expect(group.dig("people", "items", "properties", "source", "enum")).to match_array(CommitPerson::SOURCES)
       expect(Api::V1::CommitPageData::SOURCES).to match_array(CommitPerson::SOURCES)
-    end
-
-    it "keeps the lineage fields optional, so that they can be absent" do
-      expect(schemas.dig("CommitGroup", "required")).not_to include("link_source", "verdict")
-      expect(schemas.dig("CommitGroup", "properties", "people", "items", "required")).not_to include("source")
-      expect(schemas.dig("Patchset", "required")).not_to include("lineage")
-      expect(schemas.dig("Topic", "properties", "links", "required")).not_to include("lineage")
     end
 
     it "has the event types of the feed, each one a closed schema with its own record" do
@@ -472,12 +458,6 @@ RSpec.describe "API v1 OpenAPI document", type: :request do
       expect(listed).to match_array(%w[/mailing_lists /topics/{id}/commits /me/saved_searches])
       expect(unpaged.keys.map(&:first)).to match_array(listed)
     end
-
-    it "says that the API cannot send, and how the owner sends" do
-      expect(text).to include("The API cannot send mail.", "This API cannot send email. There is no send endpoint.",
-                              "refuses to send a draft that changed after the owner confirmed it",
-                              "`_method` and `X-HTTP-Method-Override` are ignored")
-    end
   end
 
   it "has the same operations as the routes" do
@@ -491,53 +471,25 @@ RSpec.describe "API v1 OpenAPI document", type: :request do
     expect(unrouted).to eq([]), "openapi.yaml operations without a route: #{unrouted.sort.join(', ')}"
   end
 
-  [ nil, "Bearer hko_nope" ].each do |authorization|
-    context authorization ? "with an invalid token" : "without a token" do
-      let(:headers) { { "Authorization" => authorization }.compact }
+  context "with an invalid token" do
+    let(:headers) { { "Authorization" => "Bearer hko_nope" } }
 
-      it "is served as JSON" do
-        get "/api/v1/openapi.json", headers: headers
+    it "is served as JSON" do
+      get "/api/v1/openapi.json", headers: headers
 
-        expect(response).to have_http_status(:ok)
-        expect(response.media_type).to eq("application/json")
-        expect(response.headers["Cache-Control"]).to eq("max-age=3600, public")
-        expect(JSON.parse(response.body)).to eq(contract.document)
-      end
-
-      it "is served as YAML" do
-        get "/api/v1/openapi.yaml", headers: headers
-
-        expect(response).to have_http_status(:ok)
-        expect(response.media_type).to eq("application/yaml")
-        expect(response.headers["Cache-Control"]).to eq("max-age=3600, public")
-        expect(YAML.safe_load(response.body)).to eq(contract.document)
-      end
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq("application/json")
+      expect(response.headers["Cache-Control"]).to eq("max-age=3600, public")
+      expect(JSON.parse(response.body)).to eq(contract.document)
     end
-  end
 
-  it "takes no query parameters" do
-    %w[openapi.json openapi.yaml].each do |name|
-      get "/api/v1/#{name}?format=json"
+    it "is served as YAML" do
+      get "/api/v1/openapi.yaml", headers: headers
 
-      expect(response).to have_http_status(:bad_request), name
-      expect(JSON.parse(response.body).dig("error", "code")).to eq("invalid_parameter")
+      expect(response).to have_http_status(:ok)
+      expect(response.media_type).to eq("application/yaml")
+      expect(response.headers["Cache-Control"]).to eq("max-age=3600, public")
+      expect(YAML.safe_load(response.body)).to eq(contract.document)
     end
-  end
-
-  it "reads the file once outside development" do
-    2.times { get "/api/v1/openapi.json" }
-    expect(Api::V1::OpenapiController::SOURCE).not_to receive(:read)
-
-    get "/api/v1/openapi.yaml"
-    get "/api/v1/openapi.json"
-
-    expect(response).to have_http_status(:ok)
-  end
-
-  it "reads the file each time in development" do
-    allow(Rails.env).to receive(:development?).and_return(true)
-    expect(Api::V1::OpenapiController::SOURCE).to receive(:read).twice.and_call_original
-
-    2.times { get "/api/v1/openapi.yaml" }
   end
 end

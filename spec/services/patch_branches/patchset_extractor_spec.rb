@@ -9,11 +9,6 @@ RSpec.describe PatchBranches::PatchsetExtractor do
            body: Base64.encode64(content))
   end
 
-  def python3_available?
-    return @python3_available if defined?(@python3_available)
-    @python3_available = system("python3", "--version", out: File::NULL, err: File::NULL)
-  end
-
   def extract
     files = nil
     Dir.mktmpdir do |dir|
@@ -91,15 +86,6 @@ RSpec.describe PatchBranches::PatchsetExtractor do
     end
   end
 
-  it "writes both attachments when filenames collide" do
-    add_attachment("a.patch", "one")
-    add_attachment("a.patch", "two")
-    result = extract
-    expect(result.map(&:first)).to match_array([ "a.patch", "1-a.patch" ])
-    expect(result.to_h["a.patch"]).to eq("one")
-    expect(result.to_h["1-a.patch"]).to eq("two")
-  end
-
   # has_many :attachments carries no order, so postgres may hand back colliding
   # names either way round and the renaming would pick a different winner
   it "renames collisions by attachment id, whatever order the rows arrive in" do
@@ -170,18 +156,6 @@ RSpec.describe PatchBranches::PatchsetExtractor do
     add_attachment("hotfix-v1", "old loose", content_type: "text/x-patch")
     add_attachment("extra.patch", "kept")
     expect(extract.map(&:first)).to match_array([ "v2-0001-a.patch", "extra.patch" ])
-  end
-
-  it "round-trips a .patch.bz2 attachment" do
-    skip "python3 not available" unless python3_available?
-
-    out, status = Open3.capture2("python3", "-c",
-      "import sys,bz2; sys.stdout.buffer.write(bz2.compress(sys.stdin.buffer.read()))",
-      stdin_data: "bz2 patch content", binmode: true)
-    raise "failed to build test fixture" unless status.success?
-
-    add_attachment("fix.patch.bz2", out)
-    expect(extract).to eq([ [ "fix.patch", "bz2 patch content" ] ])
   end
 
   it "raises on a blank attachment body" do

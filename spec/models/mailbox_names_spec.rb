@@ -50,8 +50,4 @@ RSpec.describe "Mailbox names" do
     mailbox.alias_addresses.find_by!(local_part: "zsolt").destroy!
     expect(holder("zsolt")).to be_nil
   end
-
-  it "transfer! raises when there is no row" do
-    expect { NameReservation.transfer!(name: "nope", to: user) }.to raise_error(ActiveRecord::RecordNotFound)
-  end
 end

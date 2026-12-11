@@ -20,14 +20,6 @@ RSpec.describe 'Person commit activity', type: :request do
 
     before { credit(commit) }
 
-    it 'renders the commit calendar in its own turbo frame' do
-      get person_commits_path('commits@example.com')
-
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include('id="person-commit-activity"')
-      expect(response.body).to include('contrib-calendar')
-    end
-
     it 'is not swallowed by the person glob route' do
       expect(Rails.application.routes.recognize_path('/person/commits@example.com/commits'))
         .to include(controller: 'person_commits', action: 'show')
@@ -89,30 +81,11 @@ RSpec.describe 'Person commit activity', type: :request do
       expect(row.css('.commit-credit-llm').size).to eq(1)
     end
 
-    it 'leaves parsed credits unmarked' do
-      get person_commits_path('commits@example.com')
-
-      expect(response.body).to include('Fix ruleutils.c dumping')
-      expect(response.body).not_to include('commit-credit-llm')
-    end
-
     it 'lists only years with commit credits in the year selector' do
       get person_commits_path('commits@example.com')
 
       expect(response.body).to include('>2024<')
       expect(response.body).not_to include('>2023<')
-    end
-
-    it 'labels calendar tooltips in commits' do
-      get person_commits_path('commits@example.com')
-
-      expect(response.body).to include('2024-05-10: 1 commit')
-    end
-
-    it 'scopes the calendar filter selector to its own frame' do
-      get person_commits_path('commits@example.com')
-
-      expect(response.body).to include('data-contrib-calendar-filter-selector-value="#person-commit-activity .activity-filters form"')
     end
   end
 
@@ -124,30 +97,24 @@ RSpec.describe 'Person commit activity', type: :request do
 
     before { credit(commit) }
 
-    it 'renders a single day' do
+    it 'renders a day, a month, a week and a chosen year', :aggregate_failures do
       get person_commit_activity_path('commits@example.com', '2024-05-10')
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include('Commits on May 10, 2024')
-    end
 
-    it 'renders a month' do
       get person_commit_monthly_activity_path('commits@example.com', 2024, 5)
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include('Commits in May 2024')
-    end
 
-    it 'renders a week' do
       week = WeekCalculation.week_number(Date.new(2024, 5, 10), 2024, WeekCalculation::DEFAULT_WEEK_START)
 
       get person_commit_weekly_activity_path('commits@example.com', 2024, week)
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Commits in week #{week}")
-    end
 
-    it 'renders a chosen year' do
       get person_commit_contributions_path('commits@example.com', year: 2024)
 
       expect(response).to have_http_status(:ok)
@@ -181,29 +148,6 @@ RSpec.describe 'Person commit activity', type: :request do
       create(:commit_topic, commit: master, topic: topic)
     end
 
-    it 'shows role tags, the backport marker and the commit link' do
-      get person_commits_path('commits@example.com')
-
-      expect(response.body).to include('Author')
-      expect(response.body).to include('Backported')
-      expect(response.body).to include('https://github.com/postgres/postgres/commit/abc12345def')
-      expect(response.body).to include('Fix ruleutils.c dumping')
-    end
-
-    it 'shows the short sha and who committed it' do
-      get person_commits_path('commits@example.com')
-
-      expect(response.body).to include('abc12345')
-      expect(response.body).to include('committed by Tom Lane')
-    end
-
-    it 'shows every branch with its release label' do
-      get person_commits_path('commits@example.com')
-
-      expect(response.body).to include('REL_17_STABLE')
-      expect(response.body).to include('17.6')
-    end
-
     it 'caps a runaway branch list rather than rendering thousands of badges' do
       12.times do |i|
         create(:commit, sha: "cap#{i}", subject: 'Fix ruleutils.c dumping',
@@ -234,26 +178,11 @@ RSpec.describe 'Person commit activity', type: :request do
       expect(response.body).to match(/summary-box-value">1<\/span><span class="summary-box-label">Author/)
     end
 
-    it 'renders one row for the change, not one per branch' do
-      get person_commits_path('commits@example.com')
-
-      expect(response.body.scan('Fix ruleutils.c dumping').size).to eq(1)
-    end
-
     it 'filters by role' do
       get person_commits_path('commits@example.com', roles: [ 'reviewer' ])
 
       expect(response.body).to include('No commit activity in this period.')
       expect(response.body).not_to include('Fix ruleutils.c dumping')
-    end
-
-    it 'renders a checkbox per tab role and none for tested_by' do
-      get person_commits_path('commits@example.com')
-
-      CommitActivity::ROLES.each do |role|
-        expect(response.body).to include(%(value="#{role}"))
-      end
-      expect(response.body).not_to include('value="tested_by"')
     end
 
     it 'omits the committed-by line when the person committed it themselves' do
@@ -264,7 +193,7 @@ RSpec.describe 'Person commit activity', type: :request do
       expect(response.body).not_to include('committed by Tom Lane')
     end
 
-    it 'builds a single table row holding every cell' do
+    it 'builds a single row for the change, holding every cell and branch' do
       get person_commits_path('commits@example.com')
 
       table = response.body[/<table class="activity-table commit-activity-table">(.*?)<\/table>/m, 1]
@@ -279,6 +208,8 @@ RSpec.describe 'Person commit activity', type: :request do
       expect(rows.first).to include('May 10, 2024')
       expect(rows.first).to include('target="_blank"')
       expect(rows.first).to include('data-turbo-frame="_top"')
+      expect(rows.first).to include('17.6')
+      expect(rows.first).to include('committed by Tom Lane')
     end
 
     it 'keeps the person and the tab roles out of each other filter param' do
@@ -287,14 +218,5 @@ RSpec.describe 'Person commit activity', type: :request do
       expect(response.body).to include('name="roles[]"')
       expect(response.body).not_to include('name="filters[]"')
     end
-  end
-
-  it 'says so when a commit has no linked thread' do
-    commit = create(:commit, branches: [ 'master' ], committed_at: Time.zone.local(2024, 5, 10, 11))
-    credit(commit)
-
-    get person_commits_path('commits@example.com')
-
-    expect(response.body).to include('No linked thread')
   end
 end

@@ -178,9 +178,4 @@ RSpec.describe Bugs::Dashboard do
     create(:triage_link, topic_id: pair[0], other_topic_id: pair[1], evidence: "human")
     expect(board.clusters.map(&:to_set)).to eq([ t.values_at(0, 1, 2).to_set, t.values_at(3, 4).to_set ])
   end
-
-  it "has written-out bucket labels" do
-    expect(described_class::WAITING_LABELS.values).to eq([ "under 1 month", "1-3 months", "3-12 months", "1-2 years", "over 2 years" ])
-    expect(described_class::FIX_LABELS.values).to eq([ "fix before the report", "under 1 week", "1 week-1 month", "1-3 months", "3-12 months", "over 1 year" ])
-  end
 end

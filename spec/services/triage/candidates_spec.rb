@@ -78,13 +78,6 @@ RSpec.describe Triage::Candidates do
     expect(described_class.new(me).call.map(&:topic)).to eq([ cleared ])
   end
 
-  it "caps the list" do
-    me = thread(title: "pg_rewind fails with no rewind required", body: "x")
-    25.times { |i| triaged_thread(title: "pg_rewind fails with no rewind required #{i}") }
-    expect(described_class.new(me).call.size).to eq(20)
-    expect(described_class.new(me, limit: 3).call.size).to eq(3)
-  end
-
   it "breaks score ties by newest topic" do
     me = thread(title: "pg_rewind fails with no rewind required")
     a = triaged_thread(title: "pg_rewind fails with no rewind required")

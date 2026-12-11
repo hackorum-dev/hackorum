@@ -66,7 +66,8 @@ RSpec.describe PatchBranches::ApplyOne do
   end
 
   it "records base metadata and a clean master apply outcome" do
-    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" }, date: Time.current.iso8601)
+    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n", "configure.ac" => ac_init("19devel") },
+                          date: Time.current.iso8601)
     patch = generate_patch(fixture.path, base, "a.c", "v2\n", @patch_dir)
     message = message_with_patch(patch)
 
@@ -81,17 +82,7 @@ RSpec.describe PatchBranches::ApplyOne do
     expect(record.base_commit_height).to eq(1)
     expect(record.last_master_apply_at).to be_within(1.minute).of(Time.current)
     expect(record.master_apply_error).to be_nil
-  end
-
-  it "flags lineage-only rows" do
-    base = fixture.commit(subject: "base", files: { "a.txt" => "one\n" })
-    patch = generate_patch(fixture.path, base, "a.txt", "two\n", @patch_dir)
-    message = message_with_patch(patch)
-
-    described_class.new(repo: repo, worktree: worktree, lineage_only: true)
-                   .call(message.id, master_sha: base)
-
-    expect(PatchBranch.find_by(message_id: message.id).lineage_only).to be(true)
+    expect(record.pg_major).to eq(19)
   end
 
   it "promotes a lineage-only row when CI applies the same content" do
@@ -100,6 +91,8 @@ RSpec.describe PatchBranches::ApplyOne do
     message = message_with_patch(patch)
     described_class.new(repo: repo, worktree: worktree, lineage_only: true)
                    .call(message.id, master_sha: base)
+    expect(PatchBranch.find_by(message_id: message.id).lineage_only).to be(true)
+    expect(FeedEvent.where(event_type: "branch.created", message_id: message.id).count).to eq(0)
 
     outcome, = apply_one.call(message.id, master_sha: base)
 
@@ -107,6 +100,7 @@ RSpec.describe PatchBranches::ApplyOne do
     record = PatchBranch.find_by(message_id: message.id)
     expect(record.lineage_only).to be(false)
     expect(record.status).to eq("applied")
+    expect(FeedEvent.where(event_type: "branch.created", message_id: message.id).count).to eq(1)
   end
 
   it "does not let a lineage apply take a CI-owned row" do
@@ -157,6 +151,7 @@ RSpec.describe PatchBranches::ApplyOne do
     expect(record.base_committed_at).to eq(Time.zone.parse(old_date))
     expect(record.base_commit_height).to eq(1)
     expect(record.last_master_apply_at).to be_within(1.minute).of(Time.current)
+    expect(record.pg_major).to be_nil
   end
 
   # a git-level refusal is not a conflict, so base detection must not be handed
@@ -328,17 +323,6 @@ RSpec.describe PatchBranches::ApplyOne do
     expect(record.master_apply_error).to be_present
   end
 
-  it "records the pg major of the base commit" do
-    base = fixture.commit(subject: "base",
-                          files: { "a.c" => "v1\n", "configure.ac" => ac_init("19devel") })
-    patch = generate_patch(fixture.path, base, "a.c", "v2\n", @patch_dir)
-    message = message_with_patch(patch)
-
-    apply_one.call(message.id, master_sha: base)
-
-    expect(PatchBranch.find_by(message_id: message.id).pg_major).to eq(19)
-  end
-
   it "records the detected base's major, not master's" do
     old = fixture.commit(subject: "old", date: "2026-01-01T00:00:00+00:00",
                          files: { "a.c" => "v1\n", "configure.ac" => ac_init("19devel") })
@@ -355,16 +339,6 @@ RSpec.describe PatchBranches::ApplyOne do
     record = PatchBranch.find_by(message_id: message.id)
     expect(record.base_sha).to eq(old)
     expect(record.pg_major).to eq(19)
-  end
-
-  it "leaves pg_major nil when the base tree has no configure file" do
-    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
-    patch = generate_patch(fixture.path, base, "a.c", "v2\n", @patch_dir)
-    message = message_with_patch(patch)
-
-    apply_one.call(message.id, master_sha: base)
-
-    expect(PatchBranch.find_by(message_id: message.id).pg_major).to be_nil
   end
 
   describe "#persist_error" do
@@ -434,6 +408,9 @@ RSpec.describe PatchBranches::ApplyOne do
 
     it "moves the branch and the row onto the new master when the patch still applies" do
       message = applied_on_old_base
+      PatchBranch.find_by(message_id: message.id)
+                 .update_columns(master_apply_sha: "0" * 40, master_apply_error: "old conflict",
+                                 master_conflict_files: [ "a.c" ])
       new_master = fixture.commit(subject: "unrelated", files: { "b.c" => "other\n" },
                                   date: "2026-02-01T00:00:00+00:00")
 
@@ -443,7 +420,9 @@ RSpec.describe PatchBranches::ApplyOne do
       record.reload
       expect(record.on_master).to eq(true)
       expect(record.base_sha).to eq(new_master)
+      expect(record.master_apply_sha).to eq(new_master)
       expect(record.master_apply_error).to be_nil
+      expect(record.master_conflict_files).to eq([])
       expect(record.base_committed_at).to eq(Time.zone.parse("2026-02-01T00:00:00+00:00"))
       expect(record.base_commit_height).to eq(2)
       expect(record.pg_major).to eq(19)
@@ -451,8 +430,12 @@ RSpec.describe PatchBranches::ApplyOne do
       expect(repo.rev_parse("rebase_probe_#{record.branch_name}")).to be_nil
     end
 
-    it "touches only the master attempt columns when the patch no longer applies" do
+    # master_apply_sha is the whole point: master moves several times a day, so a
+    # failure is only usable if it says which master it was against
+    it "touches only the master attempt columns and the branch stays when the patch no longer applies" do
       message = applied_on_old_base
+      branch = branch_of(message)
+      before_sha = repo.rev_parse(branch)
       new_master = fixture.commit(subject: "conflicting", files: { "a.c" => "v2\n" },
                                   date: "2026-02-01T00:00:00+00:00")
       before = PatchBranch.find_by(message_id: message.id).attributes
@@ -463,6 +446,11 @@ RSpec.describe PatchBranches::ApplyOne do
       expect(record.reload.attributes.except(*volatile)).to eq(before.except(*volatile))
       expect(record.master_apply_error).to be_present
       expect(record.last_master_apply_at).to be_within(1.minute).of(Time.current)
+      expect(record.master_apply_sha).to eq(new_master)
+      expect(record.master_conflict_files).to eq([ "a.c" ])
+      expect(record.base_sha).to eq(@old)
+      expect(repo.rev_parse(branch)).to eq(before_sha)
+      expect(repo.rev_parse("rebase_probe_#{branch}")).to be_nil
     end
 
     it "keeps the row applied when the probe blows up mid-apply" do
@@ -526,38 +514,6 @@ RSpec.describe PatchBranches::ApplyOne do
       expect(record.reload.attributes).to eq(before)
     end
 
-    # the whole point of the column: master moves several times a day, so a
-    # failure is only usable if it says which master it was against
-    it "records the master a failed probe was against, and where it conflicted" do
-      message = applied_on_old_base
-      new_master = fixture.commit(subject: "conflicting", files: { "a.c" => "v2\n" },
-                                  date: "2026-02-01T00:00:00+00:00")
-
-      outcome, record = apply_one.call(message.id, master_sha: new_master, master_only: true)
-
-      expect(outcome).to eq(:master_apply_failed)
-      record.reload
-      expect(record.master_apply_sha).to eq(new_master)
-      expect(record.master_conflict_files).to eq([ "a.c" ])
-      # the branch still sits on its own base, so the row's base columns do not move
-      expect(record.base_sha).to eq(@old)
-    end
-
-    it "clears the last conflict when a probe applies again" do
-      message = applied_on_old_base
-      PatchBranch.find_by(message_id: message.id)
-                 .update_columns(master_apply_sha: "0" * 40, master_apply_error: "old conflict",
-                                 master_conflict_files: [ "a.c" ])
-      new_master = fixture.commit(subject: "unrelated", files: { "b.c" => "other\n" })
-
-      _outcome, record = apply_one.call(message.id, master_sha: new_master, master_only: true)
-
-      record.reload
-      expect(record.master_apply_sha).to eq(new_master)
-      expect(record.master_apply_error).to be_nil
-      expect(record.master_conflict_files).to eq([])
-    end
-
     # a patchset that has been committed upstream applies empty on every master
     # from then on, so the probe has to retire the row rather than keep a pushed
     # branch whose CI verdict is about an empty commit
@@ -605,18 +561,6 @@ RSpec.describe PatchBranches::ApplyOne do
       expect(PatchBranch.count).to eq(0)
     end
 
-    it "leaves the existing branch alone when the probe fails" do
-      message = applied_on_old_base
-      branch = branch_of(message)
-      before_sha = repo.rev_parse(branch)
-      new_master = fixture.commit(subject: "conflicting", files: { "a.c" => "v2\n" })
-
-      apply_one.call(message.id, master_sha: new_master, master_only: true)
-
-      expect(repo.rev_parse(branch)).to eq(before_sha)
-      expect(repo.rev_parse("rebase_probe_#{branch}")).to be_nil
-    end
-
     it "probes an unchanged applied row that a normal call would skip" do
       message = applied_on_old_base
       new_master = fixture.commit(subject: "unrelated", files: { "b.c" => "other\n" })
@@ -661,20 +605,6 @@ RSpec.describe PatchBranches::ApplyOne do
       2.times { apply_one(force: true).call(message.id, master_sha: master_sha) }
 
       expect(PatchBranch.find_by(message_id: message.id).status).to eq("failed")
-      expect(branch_events(message).count).to eq(1)
-    end
-
-    it "records a lineage-only row only when it becomes a real branch" do
-      base = fixture.commit(subject: "base", files: { "a.txt" => "one\n" })
-      patch = generate_patch(fixture.path, base, "a.txt", "two\n", @patch_dir)
-      message = message_with_patch(patch)
-      described_class.new(repo: repo, worktree: worktree, lineage_only: true)
-                     .call(message.id, master_sha: base)
-      expect(branch_events(message).count).to eq(0)
-
-      apply_one.call(message.id, master_sha: base)
-
-      expect(PatchBranch.find_by(message_id: message.id).lineage_only).to be(false)
       expect(branch_events(message).count).to eq(1)
     end
 

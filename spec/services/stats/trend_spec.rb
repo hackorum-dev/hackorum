@@ -31,12 +31,6 @@ RSpec.describe Stats::Trend do
 
   def series(group, key) = trend.to_h[group].find { |s| s[:key] == key }
 
-  it "maps url segments to kinds" do
-    expect(described_class.kind_for("releases")).to eq("release")
-    expect(described_class.kind_for("cycles")).to eq("cycle")
-    expect(described_class.kind_for("nope")).to be_nil
-  end
-
   it "lists periods oldest first and flags the open one" do
     expect(trend.to_h[:periods]).to eq([ { key: "2024", label: "2024", open: false },
                                          { key: "2025", label: "2025", open: false },
@@ -54,10 +48,6 @@ RSpec.describe Stats::Trend do
   it "uses closed periods for the headline" do
     expect(series(:shifts, "non_committer_authored")[:headline])
       .to eq(from: 13.0, from_label: "2024", to: 40.0, to_label: "2025")
-  end
-
-  it "draws the committing core as two lines" do
-    expect(series(:shifts, "committing_core")[:lines].map { |l| l[:label] }).to eq([ "10+ commits", "all committers" ])
   end
 
   it "leaves gaps where the LLM data is not shown" do

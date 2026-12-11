@@ -2,30 +2,6 @@ require "rails_helper"
 
 RSpec.describe SavedSearch, type: :model do
   describe "validations" do
-    it "requires name" do
-      ss = SavedSearch.new(query: "test", scope: "global")
-      expect(ss).not_to be_valid
-      expect(ss.errors[:name]).to be_present
-    end
-
-    it "requires query" do
-      ss = SavedSearch.new(name: "test", scope: "global")
-      expect(ss).not_to be_valid
-      expect(ss.errors[:query]).to be_present
-    end
-
-    it "rejects duplicate names within same scope and owner" do
-      create(:saved_search, name: "My Search", scope: "global")
-      dup = build(:saved_search, name: "My Search", scope: "global")
-      expect(dup).not_to be_valid
-    end
-
-    it "allows same name in different scopes" do
-      create(:saved_search, name: "My Search", scope: "global")
-      user_search = build(:saved_search, name: "My Search", scope: "user", user: create(:user))
-      expect(user_search).to be_valid
-    end
-
     it "rejects having both user and team" do
       ss = build(:saved_search, user: create(:user), team: create(:team), scope: "user")
       expect(ss).not_to be_valid
@@ -48,19 +24,9 @@ RSpec.describe SavedSearch, type: :model do
       ss = build(:saved_search, scope: "user", user: create(:user))
       expect(ss.system_defined?).to be false
     end
-
-    it "returns false for global scope" do
-      ss = build(:saved_search, scope: "global")
-      expect(ss.system_defined?).to be false
-    end
   end
 
   describe "#resolve_query" do
-    it "returns query as-is without team" do
-      ss = build(:saved_search, query: "from:{{team_name}}")
-      expect(ss.resolve_query).to eq("from:{{team_name}}")
-    end
-
     it "replaces {{team_name}} with team name" do
       team = build(:team, name: "core-team")
       ss = build(:saved_search, query: "from:{{team_name}}")

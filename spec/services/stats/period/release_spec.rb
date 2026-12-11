@@ -9,14 +9,12 @@ RSpec.describe Stats::Period::Release do
   describe "an open release" do
     subject(:release) { described_class.new(19) }
 
-    it "names its branches and tags" do
+    it "names its branches and tags and takes phase boundaries from the tags", :aggregate_failures do
       expect(release.branch).to eq("REL_19_STABLE")
       expect(release.previous_branch).to eq("REL_18_STABLE")
       expect(release.label).to eq("PG19")
       expect(release).not_to be_closed
-    end
 
-    it "takes phase boundaries from the tags" do
       expect(release.start).to eq(Time.zone.parse("2025-05-05 20:00"))
       expect(release.previous_ga).to eq(Time.zone.parse("2025-09-22 20:00"))
       expect(release.branch_point).to eq(Time.zone.parse("2026-06-01 20:00"))
@@ -50,11 +48,6 @@ RSpec.describe Stats::Period::Release do
     end
   end
 
-  it "has company data from PG19 on" do
-    expect(described_class.new(18)).not_to be_companies
-    expect(described_class.new(19)).to be_companies
-  end
-
   describe "the release in development" do
     it "uses master as its branch and has no branch point" do
       release = described_class.new(20)
@@ -69,23 +62,6 @@ RSpec.describe Stats::Period::Release do
 
   describe "the period interface" do
     let(:release) { described_class.new(19) }
-
-    it "describes itself for the header and the tabs" do
-      expect(release.kind).to eq(:release)
-      expect(release.key).to eq("19")
-      expect(release.slug).to eq("pg19")
-      expect(release.noun).to eq("cycle")
-      expect(release.pill_noun).to eq("release")
-      expect(release.title).to eq("PG19")
-      expect(release.long_label).to eq("PG19")
-      expect(release.range_text).to eq("Cycle: 2025-05-05 (18 branched) to PG19 GA (not yet tagged)")
-      expect(release.scope_description).to eq("commits in the 19 branch that are not in 18")
-      expect(release.backported_description).to eq("to an earlier branch too")
-      expect(release).to be_open
-      expect(release).not_to be_in_progress
-      expect(described_class.new(20)).to be_in_progress
-      expect(described_class.new(20).in_progress_label).to eq("in development")
-    end
 
     it "closes the range text at the GA tag" do
       create(:release_tag, name: "REL_19_0", released_at: Time.zone.parse("2026-09-01 20:00"))

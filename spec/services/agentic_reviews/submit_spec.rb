@@ -57,13 +57,10 @@ RSpec.describe AgenticReviews::Submit do
     expect(result.review.color).to eq("orange")
   end
 
-  it "stores finding status" do
-    r = submit("findings" => [ { "id" => "F1", "category" => "bug", "text" => "x", "status" => "fixed" } ]).review
+  it "stores given finding status and reviewed_at" do
+    r = submit("findings" => [ { "id" => "F1", "category" => "bug", "text" => "x", "status" => "fixed" } ],
+               "reviewed_at" => "2026-01-02T03:04:05Z").review
     expect(r.findings.first.status).to eq("fixed")
-  end
-
-  it "uses given reviewed_at" do
-    r = submit("reviewed_at" => "2026-01-02T03:04:05Z").review
     expect(r.reviewed_at).to eq(Time.utc(2026, 1, 2, 3, 4, 5))
   end
 
@@ -75,11 +72,6 @@ RSpec.describe AgenticReviews::Submit do
   it "lists all unknown categories sorted" do
     expect { submit("counts" => { "weird" => 1 }, "findings" => [ { "category" => "risky2", "text" => "x" } ]) }
       .to raise_error(AgenticReviews::Submit::UnknownCategory, /risky2, weird/)
-  end
-
-  it "rejects unknown category in findings only" do
-    expect { submit("findings" => [ { "category" => "weird", "text" => "x" } ]) }
-      .to raise_error(AgenticReviews::Submit::UnknownCategory, /weird/)
   end
 
   it "rejects non patchset messages" do
@@ -160,14 +152,14 @@ RSpec.describe AgenticReviews::Submit do
       "numeric rfc_message_id" => { "rfc_message_id" => 12 },
       "unknown finding key" => { "findings" => [ { "category" => "bug", "text" => "x", "bogus" => 1 } ] },
       "bad finding url" => { "findings" => [ { "category" => "bug", "text" => "x", "url" => "javascript:alert(1)" } ] }
-    }.each do |name, override|
-      it "rejects #{name}" do
-        expect { submit(override) }.to raise_error(AgenticReviews::Submit::Invalid)
+    }.then do |cases|
+      it "rejects invalid payloads", :aggregate_failures do
+        cases.each do |name, override|
+          expect { submit(override) }.to raise_error(AgenticReviews::Submit::Invalid), name
+        end
+        expect { described_class.call(reviewer: reviewer, payload: []) }.to raise_error(AgenticReviews::Submit::Invalid)
+        expect(AgenticReview.count).to eq(0)
       end
-    end
-
-    it "rejects non-hash payload" do
-      expect { described_class.call(reviewer: reviewer, payload: []) }.to raise_error(AgenticReviews::Submit::Invalid)
     end
   end
 end

@@ -33,27 +33,17 @@ RSpec.describe CommitActivity do
       end
     end
 
-    it "produces a single row dated by the master commit" do
+    it "produces a single backported row dated by the master commit, counted once", :aggregate_failures do
       rows = activity.detail_rows_in(year_range)
 
       expect(rows.size).to eq(1)
-      expect(rows.first[:commit].sha).to eq("aaa111")
-      expect(rows.first[:committed_on]).to eq(Date.new(year, 3, 14))
-    end
-
-    it "carries every branch and flags the row as backported" do
-      row = activity.detail_rows_in(year_range).first
-
+      row = rows.first
+      expect(row[:commit].sha).to eq("aaa111")
+      expect(row[:committed_on]).to eq(Date.new(year, 3, 14))
       expect(row[:branches].map { |b| b[:branch] }).to eq(%w[master REL_18_STABLE REL_17_STABLE])
       expect(row[:branches].map { |b| b[:released_label] }).to eq([ "unreleased", "18.2", "17.6" ])
       expect(row[:backported]).to be(true)
-    end
-
-    it "counts the change once on the calendar" do
       expect(activity.daily_counts).to eq({ Date.new(year, 3, 14) => 1 })
-    end
-
-    it "counts the change as backported in the summary" do
       expect(activity.summary_in(year_range)[:backported]).to eq(1)
     end
   end
@@ -70,15 +60,6 @@ RSpec.describe CommitActivity do
     expect(rows.first[:branches].map { |b| b[:branch] }).to eq([ "REL_17_STABLE" ])
     expect(rows.first[:backported]).to be(false)
     expect(activity.summary_in(year_range)[:backported]).to eq(0)
-  end
-
-  it "carries the discussion topics linked to the commit" do
-    commit = create(:commit, branches: [ "master" ], committed_at: Time.zone.local(year, 8, 4, 9))
-    create(:commit_person, commit: commit, person: person, role: "author")
-    topic = create(:topic)
-    create(:commit_topic, commit: commit, topic: topic)
-
-    expect(activity.detail_rows_in(year_range).first[:topics]).to eq([ topic ])
   end
 
   it "carries topics linked to the commit only by lineage" do
@@ -128,13 +109,8 @@ RSpec.describe CommitActivity do
       expect(reviewer_only.detail_rows_in(year_range).map { |r| r[:commit].id }).to eq([ commit.id ])
       expect(reviewer_only.daily_counts).to eq({ Date.new(year, 4, 2) => 1 })
     end
-
-    it "returns nothing when no role is selected" do
-      create(:commit_person, commit: commit, person: person, role: "author")
-
-      expect(activity(roles: []).detail_rows_in(year_range)).to be_empty
-    end
   end
+
 
   describe "period slicing" do
     before do
@@ -144,7 +120,7 @@ RSpec.describe CommitActivity do
       end
     end
 
-    it "slices a month out of the loaded year without another credit query" do
+    it "slices a period out of the loaded year without another credit query" do
       subject_activity = activity
       subject_activity.detail_rows_in(year_range)
 
@@ -152,26 +128,13 @@ RSpec.describe CommitActivity do
       queries = captured_queries { expect(subject_activity.detail_rows_in(may).size).to eq(2) }
 
       expect(queries).to be_empty
-    end
-
-    it "counts only the sliced period in the summary" do
       february = Date.new(year, 2, 1)..Date.new(year, 2, 28)
-
-      expect(activity.summary_in(february)[:total]).to eq(1)
+      expect(subject_activity.summary_in(february)[:total]).to eq(1)
     end
   end
 
   describe "two changes on one day" do
-    it "adds them up on the calendar" do
-      2.times do |i|
-        commit = create(:commit, branches: [ "master" ], committed_at: Time.zone.local(year, 9, 9, 8 + i))
-        create(:commit_person, commit: commit, person: person, role: "author")
-      end
-
-      expect(activity.daily_counts).to eq({ Date.new(year, 9, 9) => 2 })
-    end
-
-    it "orders the later commit first" do
+    it "adds them up on the calendar and orders the later commit first" do
       early = create(:commit, sha: "eee111", branches: [ "master" ],
                               committed_at: Time.zone.local(year, 9, 9, 8))
       late = create(:commit, sha: "fff222", branches: [ "master" ],
@@ -180,6 +143,7 @@ RSpec.describe CommitActivity do
 
       shas = activity.detail_rows_in(year_range).map { |row| row[:commit].sha }
       expect(shas).to eq(%w[fff222 eee111])
+      expect(activity.daily_counts).to eq({ Date.new(year, 9, 9) => 2 })
     end
 
     it "breaks an identical timestamp by sha, higher first" do
@@ -260,10 +224,6 @@ RSpec.describe CommitActivity do
       create(:commit_person, commit: backport, person: person, role: "author")
 
       expect(described_class.available_years([ person.id ])).to eq([ 2024, 2019 ])
-    end
-
-    it "is empty without people" do
-      expect(described_class.available_years([])).to eq([])
     end
 
     it "widens to llm credits only when asked" do

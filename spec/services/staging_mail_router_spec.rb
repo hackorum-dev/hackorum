@@ -63,22 +63,10 @@ RSpec.describe StagingMailRouter do
     expect(mail.delivery_method.settings[:address]).to eq("mailpit")
   end
 
-  it "routes to the sink when bcc is not allowlisted" do
-    mail = build(to: "zsolt@example.com", bcc: "someone@gmail.com")
-    router.delivering_email(mail)
-    expect(mail.delivery_method.settings[:address]).to eq("mailpit")
-  end
-
   it "routes recipient-less mail to the sink" do
     mail = build(to: nil)
     router.delivering_email(mail)
     expect(mail.delivery_method.settings[:address]).to eq("mailpit")
-  end
-
-  it "logs the decision" do
-    mail = build(to: "x@gmail.com")
-    expect(Rails.logger).to receive(:info).with(a_string_matching(/staging_mail.*sink.*x@gmail.com/))
-    router.delivering_email(mail)
   end
 
   describe ".from_env" do

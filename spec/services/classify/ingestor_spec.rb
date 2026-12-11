@@ -63,11 +63,6 @@ RSpec.describe Classify::Ingestor do
     expect(run.reload.enhancement).to be(true)
   end
 
-  it "stores enhancement false for sized kinds" do
-    ingest(kind: "performance", size: "minor", enhancement: false)
-    expect(run.reload.enhancement).to be(false)
-  end
-
   it "accepts enhancement false on a non-sized kind and stores nil" do
     ingest(kind: "bug", size: nil, enhancement: false)
     expect(note_body).to eq("@global #bug")

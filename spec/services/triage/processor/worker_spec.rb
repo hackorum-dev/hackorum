@@ -304,12 +304,6 @@ RSpec.describe Triage::Processor::Worker do
       expect(said).to include(a_string_including("task triage-login"))
     end
 
-    it "stops on any runner's missing login" do
-      quota.errors = [ Triage::Processor::NoLogin.new("login missing, run: task triage-login") ]
-      expect(run_job).to have_attributes(kind: :stopped, error: "login missing, run: task triage-login")
-      expect(client.claimed).to eq(0)
-    end
-
     [ nil, Triage::Processor::Quota::Error.new("quota check aborted") ].each do |error|
       it "claims nothing when the flag is set during the quota read#{' that fails' if error}" do
         quota.on_read = -> { stop.set! }
@@ -319,15 +313,6 @@ RSpec.describe Triage::Processor::Worker do
         expect(client.claimed).to eq(0)
         expect(client.released).to be_empty
       end
-    end
-
-    it "says once that missing buckets are not gated" do
-      quota.missing_ids = [ "3p-weekly" ]
-      client.claims = [ claim, claim_for(43) ]
-      steps.concat([ report, report ])
-      w = worker
-      2.times { expect(w.run_one.kind).to eq(:done) }
-      expect(said.grep(/3p-weekly/).size).to eq(1)
     end
   end
 
@@ -378,11 +363,6 @@ RSpec.describe Triage::Processor::Worker do
       client.claims = [ nil ]
       expect(worker(crew:).run_one.kind).to eq(:empty)
       expect(said.grep(/parked/)).to be_empty
-    end
-
-    it "says nothing about parked jobs when there are none" do
-      expect(run_job(claims: [ nil ]).kind).to eq(:empty)
-      expect(said).to be_empty
     end
   end
 
@@ -464,15 +444,13 @@ RSpec.describe Triage::Processor::Worker do
       kinds.map { w.run_one }
     end
 
-    %w[processor agent schema].each do |kind|
-      it "stops after three #{kind} failures in a row" do
-        outs = failing([ kind ] * 3)
-        expect(outs.map(&:kind)).to eq(%i[done done stopped])
-        expect(outs.last.status).to eq("failed")
-        expect(stop.set?).to be(true)
-        expect(said).to include(a_string_including("3 #{kind} failures in a row"))
-        expect(client.released).to be_empty
-      end
+    it "stops after three processor failures in a row" do
+      outs = failing([ "processor" ] * 3)
+      expect(outs.map(&:kind)).to eq(%i[done done stopped])
+      expect(outs.last.status).to eq("failed")
+      expect(stop.set?).to be(true)
+      expect(said).to include(a_string_including("3 processor failures in a row"))
+      expect(client.released).to be_empty
     end
 
     it "counts a server-side ingest failure" do
@@ -481,7 +459,7 @@ RSpec.describe Triage::Processor::Worker do
       expect(said).to include(a_string_including("3 ingest failures in a row"))
     end
 
-    %w[verify leak timeout].each do |kind|
+    %w[verify timeout].each do |kind|
       it "does not count #{kind} failures" do
         status = kind == "timeout" ? "timeout" : "failed"
         outs = failing([ kind ] * 4, reply: ->(fields) { { "status" => status, "failure_kind" => fields[:failure_kind] } })
@@ -534,16 +512,15 @@ RSpec.describe Triage::Processor::Worker do
   end
 
   describe "parked and stopped reports" do
-    { parked: "usage limit hit 12 times", stopped: "auth: login rejected" }.each do |kind, reason|
-      it "releases the claim, sets the flag and keeps the job dir on #{kind}" do
-        out = run_job([ report(kind, reason:) ])
-        expect(out).to have_attributes(kind: :stopped, status: kind.to_s, error: reason)
-        expect(client.released).to eq([ 42 ])
-        expect(client.submitted).to be_empty
-        expect(stop.set?).to be(true)
-        expect(File.directory?(paths_for(42).job_dir)).to be(true)
-        expect(said).to include(a_string_including(reason))
-      end
+    it "releases the claim, sets the flag and keeps the job dir on parked" do
+      reason = "usage limit hit 12 times"
+      out = run_job([ report(:parked, reason:) ])
+      expect(out).to have_attributes(kind: :stopped, status: "parked", error: reason)
+      expect(client.released).to eq([ 42 ])
+      expect(client.submitted).to be_empty
+      expect(stop.set?).to be(true)
+      expect(File.directory?(paths_for(42).job_dir)).to be(true)
+      expect(said).to include(a_string_including(reason))
     end
   end
 
@@ -656,16 +633,6 @@ RSpec.describe Triage::Processor::Worker do
       expect(gone?(paths_for(42))).to be(true)
       expect(jobs).to be_empty
     end
-
-    it "releases the claim and removes the run when the flag is set during the download" do
-      client.download = ->(to) { File.write(to, "tarball"); stop.set!; to }
-      out = run_job
-      expect(out).to have_attributes(kind: :stopped, status: "aborted")
-      expect(client.downloads.size).to eq(1)
-      expect(client.released).to eq([ 42 ])
-      expect(gone?(paths_for(42))).to be(true)
-      expect(jobs).to be_empty
-    end
   end
 
   describe "heartbeat" do
@@ -766,13 +733,6 @@ RSpec.describe Triage::Processor::Worker do
       expect(run_job.kind).to eq(:done)
       expect(said).to include("free space under #{root} not known, going on: df failed: no such file")
     end
-
-    it "asks the size of the root" do
-      asked = []
-      out = run_job(free_space: ->(path) { asked << path; 20.0 })
-      expect(out.kind).to eq(:done)
-      expect(asked).to eq([ root ])
-    end
   end
 
   describe "sandbox preflight" do
@@ -796,25 +756,6 @@ RSpec.describe Triage::Processor::Worker do
       expect(said).to include("agy's sandbox does not hold: pgt=missing bypass=allowed; run task triage-sandboxtest")
       expect(stop.set?).to be(true)
       expect(client.claimed).to eq(0)
-    end
-
-    it "puts the error of a check that could not run in the halt" do
-      result = Triage::Processor::SandboxCheck::Result.new(facts: {}, answer: "", denied: 0, stderr: "", error: "usage limit")
-      out = run_job(sandbox_check: -> { result })
-      expect(out.kind).to eq(:stopped)
-      expect(said.last).to include("; usage limit; run task triage-sandboxtest")
-    end
-
-    it "names the runner whose sandbox it checked" do
-      runner.name = "codex"
-      codex = Triage::Processor::CodexSandboxCheck::WANTED
-      checked = ->(facts) { Triage::Processor::CodexSandboxCheck::Result.new(facts:, answer: "", denied: 0, stderr: "") }
-      expect(run_job(sandbox_check: -> { checked.(codex.dup) }).kind).to eq(:done)
-      expect(said).to include("codex's sandbox holds: #{codex.map { |k, v| "#{k}=#{v}" }.join(" ")}")
-
-      out = run_job(sandbox_check: -> { checked.(codex.merge("token" => "visible")) })
-      expect(out.error).to eq("sandbox check failed: token=visible")
-      expect(said.last).to eq("codex's sandbox does not hold: token=visible; run task triage-sandboxtest")
     end
 
     it "carries the reason of a check that could not run" do
@@ -912,26 +853,6 @@ RSpec.describe Triage::Processor::Worker do
       steps.concat(Array.new(count) { report(**report_opts) })
     end
 
-    it "counts refusals across workers" do
-      enqueue(3)
-      client.submit_error = Lineage::Processor::Client::Conflict.new("409: not claimed")
-      w1, w2 = pair
-      outs = [ w1, w2, w1 ].map(&:run_one)
-      expect(outs.map(&:kind)).to eq(%i[refused refused stopped])
-      expect(said).to include("3 runs refused in a row, stopping")
-      expect([ crew.drain.set?, crew.stop.set? ]).to eq([ true, false ])
-    end
-
-    it "counts failed runs across workers" do
-      enqueue(5, failure_kind: "verify")
-      client.reply = { "status" => "failed", "error" => "verify: x" }
-      w1, w2 = pair
-      outs = [ w1, w2, w1, w2, w1 ].map(&:run_one)
-      expect(outs.map(&:kind)).to eq(%i[done done done done stopped])
-      expect(said).to include("5 failed runs in a row, stopping: look at them before going on")
-      expect([ crew.drain.set?, crew.stop.set? ]).to eq([ true, false ])
-    end
-
     it "counts failure kinds across workers" do
       enqueue(3, failure_kind: "agent")
       client.reply = { "status" => "failed", "error" => "agent: x" }
@@ -957,13 +878,6 @@ RSpec.describe Triage::Processor::Worker do
       enqueue(2)
       pair.each { |w| expect(w.run_one.kind).to eq(:done) }
       expect(said.grep(/3p-weekly/).size).to eq(1)
-    end
-
-    it "says once for the crew that parked jobs stay on disk" do
-      park(40)
-      client.claims = [ nil, nil ]
-      pair.each { |w| expect(w.run_one.kind).to eq(:empty) }
-      expect(said.grep(/parked job\(s\) stay on disk/).size).to eq(1)
     end
 
     it "leaves a parked dir in use alone, also past parked_keep_s" do

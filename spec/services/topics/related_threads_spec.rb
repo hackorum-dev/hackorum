@@ -79,10 +79,6 @@ RSpec.describe Topics::RelatedThreads do
       expect(entry[:label]).to eq("mentions, same feature")
     end
 
-    it "has no group for ungrouped topics" do
-      expect(described_class.new(create(:topic)).feature_group).to be_nil
-    end
-
     it "lists linked threads before unlinked siblings" do
       create(:message, topic: sibling, is_patch_submission: true, created_at: 1.minute.from_now)
       linked_sibling = create(:topic)

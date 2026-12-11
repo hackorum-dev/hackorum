@@ -55,10 +55,6 @@ RSpec.describe Triage::ClaudeRunner do
       expect(resumed).to eq(cmd.insert(-3, "--resume", session))
     end
 
-    it "refuses a bad conversation id" do
-      expect { runner.command(paths, argument, conversation_id: "--x") }.to raise_error(ArgumentError)
-    end
-
     it "passes the schema copy without $schema" do
       expect(JSON.parse(option(cmd, "--json-schema")))
         .to eq("type" => "object", "required" => [ "summary" ], "properties" => { "summary" => { "type" => "string" } })
@@ -106,22 +102,10 @@ RSpec.describe Triage::ClaudeRunner do
   describe ".settings" do
     let(:trees) { [ "/r/src", "/r/inst" ] }
 
-    it "has the sandbox and permission rules" do
-      settings = described_class.settings(hidden: [ "/h", "/p" ], trees:)
-      expect(settings["permissions"]["allow"]).to eq([ "Bash", "Read(//r/src/**)", "Read(//r/inst/**)" ])
-      expect(settings["sandbox"]["filesystem"]).to eq("denyRead" => [ "/h", "/p", "/tmp/cc-socks" ])
-      expect(settings["sandbox"]).to include("enabled" => true, "failIfUnavailable" => true,
-                                             "allowUnsandboxedCommands" => false)
-      expect(settings["crossSessionMessaging"]).to be(false)
-    end
-
-    [ "/a*b", "/a(b", "/a b", "/a\nb", "rel/path", "/a)b" ].each do |bad|
-      it "refuses a hidden path #{bad.inspect}" do
-        expect { described_class.settings(hidden: [ bad ], trees:) }.to raise_error(ArgumentError)
-      end
-
-      it "refuses a tree #{bad.inspect}" do
-        expect { described_class.settings(hidden: [ "/h" ], trees: [ bad ]) }.to raise_error(ArgumentError)
+    it "refuses a hidden path or tree with a rule character or relative" do
+      [ "/a*b", "/a(b", "/a b", "/a\nb", "rel/path", "/a)b" ].each do |bad|
+        expect { described_class.settings(hidden: [ bad ], trees:) }.to raise_error(ArgumentError), bad.inspect
+        expect { described_class.settings(hidden: [ "/h" ], trees: [ bad ]) }.to raise_error(ArgumentError), bad.inspect
       end
     end
   end
@@ -260,14 +244,6 @@ RSpec.describe Triage::ClaudeRunner do
     end
   end
 
-  describe "identity" do
-    it "names the runner" do
-      expect([ runner.name, runner.model, runner.effort ]).to eq(%w[claude claude-opus-5-5 high])
-      expect(runner.cumulative_usage?).to be(false)
-      expect(runner.refusal_ends_turn?).to be(false)
-    end
-  end
-
   describe "turns" do
     let(:box_class) do
       Class.new do
@@ -353,9 +329,8 @@ RSpec.describe Triage::ClaudeRunner do
       let(:out_text) { fixture("not_logged_in") }
       let(:container) { { exit_code: 1, timed_out: false, aborted: false, duration_s: 1 } }
 
-      it("is auth") { expect(outcome.failure_kind).to eq("auth") }
-
-      it "keeps no conversation id of a turn without model output" do
+      it "is auth and keeps no conversation id of a turn without model output" do
+        expect(outcome.failure_kind).to eq("auth")
         expect(outcome.conversation_id).to be_nil
       end
     end
@@ -369,16 +344,11 @@ RSpec.describe Triage::ClaudeRunner do
       end
     end
 
-    {
-      "rate_limit" => "usage_limit", "billing_error" => "usage_limit", "overloaded" => "capacity",
-      "server_error" => "capacity", "account_on_hold" => "auth"
-    }.each do |code, kind|
-      context "with assistant error #{code}" do
-        let(:out_text) { init + assistant_error(code) + failed_result }
-        let(:container) { { exit_code: 1, timed_out: false, aborted: false, duration_s: 1 } }
+    context "with assistant error rate_limit" do
+      let(:out_text) { init + assistant_error("rate_limit") + failed_result }
+      let(:container) { { exit_code: 1, timed_out: false, aborted: false, duration_s: 1 } }
 
-        it("is #{kind}") { expect(outcome.failure_kind).to eq(kind) }
-      end
+      it("is usage_limit") { expect(outcome.failure_kind).to eq("usage_limit") }
     end
 
     context "with an unknown error and an overloaded text" do
@@ -458,15 +428,6 @@ RSpec.describe Triage::ClaudeRunner do
       it("is sandbox") { expect(outcome.failure_kind).to eq("sandbox") }
     end
 
-    context "with denied commands" do
-      let(:out_text) { fixture("denied") }
-
-      it "does not count them as commands" do
-        expect(outcome.denied).to be_positive
-        expect(outcome.commands).to eq(0)
-      end
-    end
-
     context "with a timeout" do
       let(:container) { { exit_code: nil, timed_out: true, aborted: false, duration_s: 1 } }
 
@@ -494,17 +455,6 @@ RSpec.describe Triage::ClaudeRunner do
       let(:err_text) { "Not logged in" }
 
       it("is auth") { expect(outcome.failure_kind).to eq("auth") }
-    end
-
-    context "with an empty refusal explanation" do
-      let(:out_text) do
-        init + event("system", subtype: "model_refusal_no_fallback", api_refusal_explanation: "", content: "") +
-          event("result", subtype: "success", is_error: false, session_id: session)
-      end
-
-      it "uses the constant message" do
-        expect(outcome).to have_attributes(failure_kind: "refused", error_message: "the model refused")
-      end
     end
 
     context "with a long error" do

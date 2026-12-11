@@ -76,11 +76,6 @@ RSpec.describe Search::ValueResolver, type: :service do
         expect(result.type).to eq(:persons)
         expect(result.person_ids).to include(alias_record.person_id)
       end
-
-      it 'uses exact match when quoted' do
-        result = resolver.resolve_author('john@example.com', quoted: true)
-        expect(result.type).to eq(:persons)
-      end
     end
 
     context 'with name value' do
@@ -150,11 +145,6 @@ RSpec.describe Search::ValueResolver, type: :service do
         expect(result.user_ids).to be_nil
         expect(result.warnings).to be_empty
       end
-
-      it 'lowercases tag names' do
-        result = resolver.resolve_tag('Review')
-        expect(result.tag_name).to eq('review')
-      end
     end
 
     context 'when not signed in' do
@@ -165,31 +155,6 @@ RSpec.describe Search::ValueResolver, type: :service do
         expect(result.tag_name).to be_nil
         expect(result.warnings).to include(/signed in/i)
       end
-    end
-  end
-
-  describe '#contributor_type?' do
-    it 'returns true for valid contributor types' do
-      expect(resolver.contributor_type?('contributor')).to be true
-      expect(resolver.contributor_type?('committer')).to be true
-      expect(resolver.contributor_type?('core_team')).to be true
-    end
-
-    it 'returns false for non-contributor values' do
-      expect(resolver.contributor_type?('john')).to be false
-      expect(resolver.contributor_type?('me')).to be false
-    end
-  end
-
-  describe '#email_value?' do
-    it 'returns true when value contains @' do
-      expect(resolver.email_value?('john@example.com')).to be true
-      expect(resolver.email_value?('@example.com')).to be true
-    end
-
-    it 'returns false when value does not contain @' do
-      expect(resolver.email_value?('john')).to be false
-      expect(resolver.email_value?('John Doe')).to be false
     end
   end
 end

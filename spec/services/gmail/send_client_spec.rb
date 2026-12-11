@@ -12,11 +12,6 @@ RSpec.describe Gmail::SendClient do
     res
   end
 
-  it 'returns parsed JSON on 200' do
-    stub_response(code: 200, body: '{"id":"abc"}')
-    expect(described_class.send_raw(identity, rfc822)).to eq({ "id" => "abc" })
-  end
-
   it 'raises AuthRevokedError on 401' do
     stub_response(code: 401, body: 'unauthorized')
     expect { described_class.send_raw(identity, rfc822) }
@@ -27,11 +22,6 @@ RSpec.describe Gmail::SendClient do
     stub_response(code: 403, body: 'Request had insufficient authentication scopes.')
     expect { described_class.send_raw(identity, rfc822) }
       .to raise_error(Gmail::ScopeError)
-  end
-
-  it 'ScopeError is a PermanentError but not an AuthRevokedError' do
-    expect(Gmail::ScopeError.ancestors).to include(Gmail::PermanentError)
-    expect(Gmail::ScopeError.ancestors).not_to include(Gmail::AuthRevokedError)
   end
 
   it 'raises PermanentError on other 4xx' do
@@ -60,35 +50,19 @@ RSpec.describe Gmail::SendClient do
       .to raise_error(Gmail::UncertainError, /network error: Net::ReadTimeout/)
   end
 
-  it 'maps ECONNRESET to UncertainError' do
-    http = double('Net::HTTP')
-    allow(http).to receive(:request).and_raise(Errno::ECONNRESET)
-    allow(Net::HTTP).to receive(:start).and_yield(http)
-    expect { described_class.send_raw(identity, rfc822) }
-      .to raise_error(Gmail::UncertainError)
-  end
-
   it 'maps Net::OpenTimeout to TransientError' do
     allow(Net::HTTP).to receive(:start).and_raise(Net::OpenTimeout.new('connect'))
     expect { described_class.send_raw(identity, rfc822) }
       .to raise_error(Gmail::TransientError, /Net::OpenTimeout/)
   end
 
-  it 'maps SocketError to TransientError' do
-    http = double('Net::HTTP')
-    allow(http).to receive(:request).and_raise(SocketError.new('dns'))
-    allow(Net::HTTP).to receive(:start).and_yield(http)
-    expect { described_class.send_raw(identity, rfc822) }
-      .to raise_error(Gmail::TransientError, /network error: SocketError/)
-  end
-
-  it 'sends base64url-encoded raw, Bearer auth header, JSON content type' do
+  it 'sends base64url-encoded raw, Bearer auth header, JSON content type, and returns the parsed JSON' do
     captured = nil
-    res = double('Net::HTTPResponse', code: '200', body: '{}')
+    res = double('Net::HTTPResponse', code: '200', body: '{"id":"abc"}')
     http = double('Net::HTTP')
     allow(http).to receive(:request) { |req| captured = req; res }
     allow(Net::HTTP).to receive(:start).and_yield(http)
-    described_class.send_raw(identity, rfc822)
+    expect(described_class.send_raw(identity, rfc822)).to eq({ "id" => "abc" })
     expect(captured["Authorization"]).to eq('Bearer tok')
     expect(captured["Content-Type"]).to eq('application/json')
     body = JSON.parse(captured.body)

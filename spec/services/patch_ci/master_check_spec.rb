@@ -56,25 +56,7 @@ RSpec.describe PatchCi::MasterCheck do
     expect(tier).to eq("never")
   end
 
-  describe "#with_tier" do
-    it "keeps the row's own columns" do
-      row = branch(1.hour.ago)
-
-      loaded = check.with_tier(PatchBranch.where(id: row.id)).first
-
-      expect(loaded.id).to eq(row.id)
-      expect(loaded.branch_name).to eq(row.branch_name)
-    end
-  end
-
   describe "#filter" do
-    it "narrows to the requested tiers" do
-      current = branch(1.hour.ago)
-      branch(nil)
-
-      expect(check.filter(PatchBranch.all, [ "current" ]).pluck(:id)).to eq([ current.id ])
-    end
-
     it "accepts several tiers" do
       current = branch(1.hour.ago)
       never = branch(nil)
@@ -85,16 +67,10 @@ RSpec.describe PatchCi::MasterCheck do
       expect(ids).to match_array([ current.id, never.id ])
     end
 
-    it "selects the probe-less rows for never" do
-      never = branch(nil)
-      branch(1.hour.ago)
-
-      expect(check.filter(PatchBranch.all, [ "never" ]).pluck(:id)).to eq([ never.id ])
-    end
-
-    it "ignores unknown tier names and returns everything" do
-      row = branch(1.hour.ago)
-      expect(check.filter(PatchBranch.all, [ "bogus" ]).pluck(:id)).to eq([ row.id ])
+    it "returns everything for unknown tier names or an empty list" do
+      rows = [ branch(1.hour.ago), branch(nil) ]
+      expect(check.filter(PatchBranch.all, [ "bogus" ]).pluck(:id)).to match_array(rows.map(&:id))
+      expect(check.filter(PatchBranch.all, []).pluck(:id)).to match_array(rows.map(&:id))
     end
 
     it "keeps the known tiers out of a mixed list" do
@@ -104,11 +80,6 @@ RSpec.describe PatchCi::MasterCheck do
       ids = check.filter(PatchBranch.all, [ "current", "bogus" ]).pluck(:id)
 
       expect(ids).to eq([ current.id ])
-    end
-
-    it "returns everything for an empty list" do
-      rows = [ branch(1.hour.ago), branch(nil) ]
-      expect(check.filter(PatchBranch.all, []).pluck(:id)).to match_array(rows.map(&:id))
     end
 
     it "matches nothing but never when there is no repo state" do

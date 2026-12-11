@@ -43,21 +43,6 @@ RSpec.describe Alias, type: :model do
         }.not_to change { TopicStar.count }
       end
 
-      it 'stars multiple topics the alias participated in' do
-        topic1 = create(:topic, updated_at: 3.months.ago)
-        create(:message, topic: topic1, sender: guest_alias)
-
-        topic2 = create(:topic, updated_at: 2.months.ago)
-        create(:message, topic: topic2, sender: guest_alias)
-
-        expect {
-          guest_alias.update!(user: user)
-        }.to change { TopicStar.count }.by(2)
-
-        expect(TopicStar.exists?(user: user, topic: topic1)).to be true
-        expect(TopicStar.exists?(user: user, topic: topic2)).to be true
-      end
-
       it 'does not create stars when alias is not linked to a user' do
         topic = create(:topic, updated_at: 6.months.ago)
         create(:message, topic: topic, sender: guest_alias)

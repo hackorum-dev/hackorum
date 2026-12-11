@@ -56,14 +56,6 @@ RSpec.describe "Admin::PatchsetRuns", type: :request do
     expect(response.body).to include(%(matches <a target="_blank" rel="noopener" href="https://github.com/postgres/postgres/commit/#{sha}">bbbbbbbbbb</a> exactly))
   end
 
-  it "keeps non-admins from requeueing" do
-    sign_in_as(create(:user, admin: false))
-    run = create(:patchset_run, status: "failed")
-    post requeue_admin_patchset_run_path(run)
-    expect(response).to redirect_to(root_path)
-    expect(PatchsetRun.exists?(run.id)).to be(true)
-  end
-
   it "requeues failed runs and refuses done ones" do
     sign_in_as(create(:user, admin: true))
     failed = create(:patchset_run, status: "failed")

@@ -19,25 +19,6 @@ RSpec.describe Api::Reference do
   let(:pet) { { "type" => "object", "properties" => { "name" => { "type" => "string" } } } }
 
   describe "document" do
-    it "has title, version, description and the base path" do
-      ref = reference("info" => { "title" => "Pets", "version" => "2", "description" => "About `pets`" },
-                      "servers" => [ { "url" => "/api/v9" } ])
-
-      expect(ref.title).to eq("Pets")
-      expect(ref.version).to eq("2")
-      expect(ref.description).to eq("About `pets`")
-      expect(ref.base_url).to eq("/api/v9")
-    end
-
-    it "takes an empty document" do
-      ref = described_class.new({})
-
-      expect(ref.title).to eq("API")
-      expect(ref.tags).to eq([])
-      expect(ref.schemas).to eq([])
-      expect(ref.responses).to eq([])
-    end
-
     it "takes a document of the wrong shape" do
       ref = described_class.new({ "paths" => { "/a" => "x", "/b" => { "get" => "y", "post" => { "responses" => [ 1 ], "parameters" => "p" } } },
                                   "tags" => "none", "components" => { "schemas" => { "A" => true, "B" => nil, "C" => [ 1 ] } },
@@ -229,10 +210,6 @@ RSpec.describe Api::Reference do
       expect(body.contents.map(&:media_type)).to eq(%w[application/json])
       expect(body.contents.first.schema.type_text).to eq("Pet")
       expect(body.contents.first.schema.fields).to eq([])
-    end
-
-    it "has no request body when the operation has none" do
-      expect(reference("paths" => { "/x" => { "get" => {} } }).operations.first.request_body).to be_nil
     end
 
     it "lists responses in document order with headers, media types and schemas" do

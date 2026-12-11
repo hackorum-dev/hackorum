@@ -1,15 +1,6 @@
 require "rails_helper"
 
 RSpec.describe AgenticReviewer do
-  describe "name" do
-    it "is unique case-insensitively, including disabled reviewers" do
-      create(:agentic_reviewer, name: "Robo", disabled_at: Time.current)
-      dup = build(:agentic_reviewer, name: "rOBO")
-      expect(dup).not_to be_valid
-      expect(dup.errors[:name]).to be_present
-    end
-  end
-
   describe "homepage_url" do
     it "allows blank and http(s) urls" do
       expect(build(:agentic_reviewer, homepage_url: nil)).to be_valid

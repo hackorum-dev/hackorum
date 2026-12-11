@@ -28,8 +28,9 @@ RSpec.describe 'Send authorization callback', type: :request do
     follow_redirect!
   end
 
-  it 'persists tokens on identity' do
+  it 'persists tokens and scope on identity, verifies the alias and redirects to settings', :aggregate_failures do
     trigger_callback
+    expect(response).to redirect_to(settings_account_path)
     identity = user.reload.identities.find_by(uid: 'g-uid-1')
     expect(identity).to be_present
     expect(identity.refresh_token).to eq('r-tok')
@@ -38,18 +39,10 @@ RSpec.describe 'Send authorization callback', type: :request do
     expect(identity.send_authorized_at).not_to be_nil
     expect(identity.send_revoked_at).to be_nil
     expect(identity.last_send_error).to be_nil
-  end
-
-  it 'auto-verifies the matching alias' do
-    trigger_callback
-    al = user.reload.aliases.find_by(email: 'alice@gmail.com')
+    expect(identity.scopes).to include('gmail.send')
+    al = user.aliases.find_by(email: 'alice@gmail.com')
     expect(al).to be_present
     expect(al.verified_at).not_to be_nil
-  end
-
-  it 'redirects to settings_account_path with a notice' do
-    trigger_callback
-    expect(response).to redirect_to(settings_account_path)
     follow_redirect!
     expect(flash[:notice]).to be_present
   end
@@ -74,12 +67,6 @@ RSpec.describe 'Send authorization callback', type: :request do
     sign_in_as(admin)
     trigger_callback
     expect(admin.reload.identities.find_by(uid: "g-uid-1")).to be_present
-  end
-
-  it 'records the granted scope on the identity' do
-    trigger_callback
-    identity = user.reload.identities.find_by(uid: 'g-uid-1')
-    expect(identity.scopes).to include('gmail.send')
   end
 
   it 'does not store the refresh_token in raw_info' do

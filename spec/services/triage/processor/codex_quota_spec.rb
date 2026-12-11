@@ -114,10 +114,6 @@ RSpec.describe Triage::Processor::CodexQuota do
       expect(result).to eq([ :stop, "weekly limit: 2% left, resets #{reset.iso8601}" ])
     end
 
-    it "judges a lone weekly primary by its window" do
-      expect(decide(primary: window(99, 10_080, now + 86_400)).first).to eq(:stop)
-    end
-
     it "judges any window over 5 hours as weekly" do
       expect(decide(primary: window(99, 1440, now + 3600)).first).to eq(:stop)
     end

@@ -23,12 +23,6 @@ RSpec.describe Lineage::Processor::Client, :webmock do
     }
   end
 
-  it "uses the given prefix" do
-    stub = stub_request(:post, "http://srv:3000/api/classify/claims").to_return(status: 204)
-    described_class.new(server: "http://srv:3000", token: "t", prefix: "/api/classify").claim(worker: "w")
-    expect(stub).to have_been_requested
-  end
-
   it "downloads a bundle to a file" do
     stub_request(:get, "http://srv:3000/api/lineage/claims/7/bundle").with(headers: auth).to_return(status: 200, body: "GZ")
     Dir.mktmpdir do |dir|

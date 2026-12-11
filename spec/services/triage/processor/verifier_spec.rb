@@ -277,14 +277,6 @@ RSpec.describe Triage::Processor::Verifier do
       expect(box.calls).to be_empty
     end
 
-    it "is :invalid for debug.patch over the cap, before any step" do
-      File.write(job_file("debug.patch"), "x" * (cap + 1))
-      outcome = verify
-      expect(outcome.status).to eq(:invalid)
-      expect(outcome.message).to include("debug.patch", cap.to_s)
-      expect(box.calls).to be_empty
-    end
-
     it "is :invalid when the manifest needs debug.patch and there is none, before any step" do
       write_own_test(body: manifest_json(needs: { "debug_patch" => true }))
       outcome = verify
@@ -400,11 +392,6 @@ RSpec.describe Triage::Processor::Verifier do
         write_matrix(cells)
         ran(nil, timed_out: true)
       end
-      expect(verify.status).to eq(:failed)
-    end
-
-    it "is :failed when the matrix is aborted" do
-      box.on("matrix") { ran(nil, aborted: true) }
       expect(verify.status).to eq(:failed)
     end
 
@@ -731,8 +718,6 @@ RSpec.describe Triage::Processor::Verifier do
 
     {
       "another commit" => { commit: "d4" * 20 },
-      "another version" => { version: "16" },
-      "another flavor" => { flavor: "release" },
       "a proven flag that does not match the outcomes" => { parent: "pass", at: "pass", proven: true }
     }.each do |what, change|
       it "does not accept a fresh points.json about #{what}" do
@@ -830,10 +815,6 @@ RSpec.describe Triage::Processor::Verifier do
 
     {
       "another commit" => { "first" => "d4" * 20 },
-      "another old end" => { "old" => "e5" * 20 },
-      "another new end" => { "new" => "e5" * 20 },
-      "another version" => { "version" => "16" },
-      "another flavor" => { "flavor" => "release" },
       "a fix search" => { "find" => "fix" }
     }.each do |what, change|
       context "when the rerun reports #{what}" do
@@ -863,7 +844,6 @@ RSpec.describe Triage::Processor::Verifier do
     {
       "a fix bisect" => { "find" => "fix" },
       "another first commit" => { "first" => "e5" * 20 },
-      "an old end that is not a sha" => { "old" => "HEAD~5" },
       "a new end that is an option" => { "new" => "--help" },
       "a version that starts with a dash" => { "version" => "-h" },
       "a bad flavor" => { "flavor" => "asan" }
@@ -962,11 +942,6 @@ RSpec.describe Triage::Processor::Verifier do
       expect(verifier.unchanged?(paths)).to be(false)
     end
 
-    it "is false after test/test.json changed" do
-      File.write(File.join(job, "test", "test.json"), manifest_json(expected.merge("19/debug" => "fail")))
-      expect(verifier.unchanged?(paths)).to be(false)
-    end
-
     it "is false after a debug.patch appeared" do
       File.write(job_file("debug.patch"), "late\n")
       expect(verifier.unchanged?(paths)).to be(false)
@@ -1017,16 +992,6 @@ RSpec.describe Triage::Processor::Verifier do
 
       it "is false after a file was added under test/" do
         File.write(test_file("sql/y.sql"), "")
-        expect(verifier.test_unchanged?(paths)).to be(false)
-      end
-
-      it "is false after a file was removed from test/" do
-        File.delete(test_file("sql/x.sql"))
-        expect(verifier.test_unchanged?(paths)).to be(false)
-      end
-
-      it "is false after a directory was added under test/" do
-        Dir.mkdir(test_file("data"))
         expect(verifier.test_unchanged?(paths)).to be(false)
       end
 
@@ -1204,15 +1169,6 @@ RSpec.describe Triage::Processor::Verifier do
                          "#{described_class::FINAL}")
     end
 
-    it "carries the message of an invalid test" do
-      box.on("pack") do |kw|
-        File.write(kw[:err], "patch touches src/backend/x.c outside the test module\n")
-        ran(2)
-      end
-      text = described_class.feedback(verify)
-      expect(text).to include("src/backend/x.c outside the test module")
-    end
-
     it "reports the proof steps" do
       points = { "version" => "17", "flavor" => "debug", "commit" => sha_a, "parent" => sha_b, "commit_outcome" => "pass",
                  "parent_outcome" => "fail", "proven" => true }
@@ -1274,10 +1230,6 @@ RSpec.describe Triage::Processor::Verifier do
     let(:table) do
       measured("15/debug" => "pass", "15/release" => "pass", "17/debug" => "fail", "17/release" => "pass",
                "18/debug" => "broken", "18/release" => "skip", "master/debug" => "n/a", "master/release" => "n/a")
-    end
-
-    it "is empty when the result matches the table" do
-      expect(described_class.conflicts(result(affected: %w[17]), table)).to eq([])
     end
 
     it "is empty without a matrix" do

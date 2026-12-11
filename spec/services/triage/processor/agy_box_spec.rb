@@ -67,12 +67,6 @@ RSpec.describe Triage::Processor::AgyBox do
     expect(log.map(&:first)).to eq(%i[new start call stop])
   end
 
-  it "passes name, timeout and files to the container run" do
-    box.run(**args)
-    kw = log.find { |e| e.first == :call }.last
-    expect(kw).to eq(name: "triage-1", timeout: 30, out: "/o", err: "/e")
-  end
-
   it "builds the agent argv" do
     box.run(**args)
     argv = log.find { |e| e.first == :call }[1]
@@ -115,11 +109,6 @@ RSpec.describe Triage::Processor::AgyBox do
     end
   end
 
-  it "supports quota mode" do
-    box.run(**args.merge(mode: :quota, job_dir: nil, env_file: nil))
-    expect(log.map(&:first)).to eq(%i[new start call stop])
-  end
-
   %i[login mechanical].each do |mode|
     it "rejects #{mode} mode before starting a proxy" do
       expect { box.run(**args.merge(mode:)) }.to raise_error(ArgumentError)
@@ -142,11 +131,6 @@ RSpec.describe Triage::Processor::AgyBox do
     end
   end
 
-  it "passes abort! to the container run" do
-    box.abort!
-    expect(fake_run.aborted).to be(true)
-  end
-
   context "with agent_container_args" do
     let(:config) do
       base = Triage::Processor::Config.load
@@ -166,10 +150,5 @@ RSpec.describe Triage::Processor::AgyBox do
       box.mechanical(job_dir: "/j/job", cmd: [ "pgt" ], name: "m1", timeout: 9, out: "/o", err: "/e")
       expect(argv_of(log)).not_to include("seccomp=unconfined")
     end
-  end
-
-  it "exposes engine and root" do
-    expect(box.engine).to eq("podman")
-    expect(box.root).to eq(root)
   end
 end

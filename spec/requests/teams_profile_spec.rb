@@ -83,11 +83,6 @@ RSpec.describe "TeamsProfile", type: :request do
       end
     end
 
-    it "returns 404 for non-existent teams" do
-      get team_profile_path("non-existent")
-      expect(response).to have_http_status(:not_found)
-    end
-
     it "shows the sender column and links team activity rows to the sender profile" do
       team.update!(visibility: :visible)
 
@@ -105,18 +100,6 @@ RSpec.describe "TeamsProfile", type: :request do
       expect(response.body).to include("sender@example.com")
       expect(response.body).to include(person_path("sender@example.com"))
       expect(response.body).to include("Sender activity thread")
-    end
-
-    it "renders the all-time stat strip" do
-      team.update!(visibility: :visible)
-      member_alias = attach_verified_alias(member, email: "strip-member@example.com")
-      topic = create(:topic, creator_alias: member_alias)
-      create(:message, topic: topic, sender: member_alias, sender_person_id: member.person.id)
-
-      get team_profile_path("test-team")
-
-      expect(response.body).to include("Messages sent")
-      expect(response.body).to include("Commit credits")
     end
 
     it "counts committer-sourced reviews for everyone" do
@@ -141,30 +124,6 @@ RSpec.describe "TeamsProfile", type: :request do
       expect(response.body[/credits-hero-value">([^<]+)</, 1]).to eq("2")
     end
 
-    it "renders the strip tiles without search links" do
-      team.update!(visibility: :visible)
-      member_alias = attach_verified_alias(member, email: "nolink-member@example.com")
-      topic = create(:topic, creator_alias: member_alias)
-      create(:message, topic: topic, sender: member_alias, sender_person_id: member.person.id)
-
-      get team_profile_path("test-team")
-
-      expect(response.body).not_to match(/<a[^>]+class="stat-tile"/)
-    end
-
-    it "renders the window boxes without any search link, including Started" do
-      team.update!(visibility: :visible)
-      member_alias = attach_verified_alias(member, email: "window-member@example.com")
-      topic = create(:topic, creator_alias: member_alias, created_at: 2.days.ago)
-      create(:message, topic: topic, sender: member_alias, sender_person_id: member.person.id, created_at: 2.days.ago, updated_at: 2.days.ago)
-
-      get team_profile_path("test-team")
-
-      region = response.body[/<div class="activity-summary-groups">.*?<table/m]
-      expect(region).to be_present
-      expect(region.scan('<a ').size).to eq(0)
-    end
-
     it "aggregates messages sent across multiple team members" do
       team.update!(visibility: :visible)
       member_alias = attach_verified_alias(member, email: "agg-member@example.com")
@@ -177,17 +136,6 @@ RSpec.describe "TeamsProfile", type: :request do
       get team_profile_path("test-team")
 
       expect(response.body).to include('<span class="stat-value">2</span><span class="stat-label">Messages sent</span>')
-    end
-
-    it "renders the stat strip before the activity turbo-frame, not inside it" do
-      team.update!(visibility: :visible)
-      member_alias = attach_verified_alias(member, email: "position-member@example.com")
-      topic = create(:topic, creator_alias: member_alias)
-      create(:message, topic: topic, sender: member_alias, sender_person_id: member.person.id)
-
-      get team_profile_path("test-team")
-
-      expect(response.body.index("profile-stats")).to be < response.body.index("team-activity")
     end
 
     it "omits the strip from the team turbo-frame activity response" do

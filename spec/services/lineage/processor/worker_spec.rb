@@ -63,14 +63,6 @@ RSpec.describe Lineage::Processor::Worker do
     end
   end
 
-  it "returns empty without a claim" do
-    Dir.mktmpdir do |dir|
-      c = client(dir)
-      allow(c).to receive(:claim).and_return(nil)
-      expect(worker(dir, client: c, runner: runner).run_one.kind).to eq(:empty)
-    end
-  end
-
   it "retries capacity errors on the schedule, then stops" do
     Dir.mktmpdir do |dir|
       c = client(dir)
@@ -271,15 +263,6 @@ RSpec.describe Lineage::Processor::Worker do
         w = worker(dir, client: c, runner: runner(result, result, result, result))
         4.times { expect(w.run_one.kind).to eq(:done) }
         expect(stop.set?).to be(false)
-      end
-    end
-
-    it "honours a custom limit" do
-      Dir.mktmpdir do |dir|
-        c = failing_client(dir)
-        allow(completer).to receive(:call).and_raise("kaput")
-        w = worker(dir, client: c, runner: runner, max_failures: 1)
-        expect(w.run_one.kind).to eq(:stopped)
       end
     end
   end

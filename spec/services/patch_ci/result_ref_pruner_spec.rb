@@ -42,71 +42,26 @@ RSpec.describe PatchCi::ResultRefPruner do
 
   before { fixture.commit(subject: "base", files: { "README" => "x\n" }) }
 
-  it "deletes remote and local refs for ingested old runs" do
-    ci_ref(41)
+  it "deletes refs only for ingested, terminal runs past the retention window", :aggregate_failures do
+    [ 41, 42, "garbage", 43, 44, 45, 50, 51 ].each { |name| ci_ref(name) }
     clone_and_fetch
     ingested_run(41)
-
-    expect(pruner.prune!).to eq(1)
-    expect(ref_present?(remote, 41)).to be(false)
-    expect(ref_present?(repo, 41)).to be(false)
-  end
-
-  it "keeps refs without a run row and junk ref names" do
-    ci_ref(42)
-    ci_ref("garbage")
-    clone_and_fetch
-
-    expect(pruner.prune!).to eq(0)
-    expect(ref_present?(remote, 42)).to be(true)
-    expect(ref_present?(remote, "garbage")).to be(true)
-  end
-
-  it "keeps the ref while the run is not terminal" do
-    ci_ref(43)
-    clone_and_fetch
     ingested_run(43, status: "running", completed_at: nil)
-
-    expect(pruner.prune!).to eq(0)
-    expect(ref_present?(remote, 43)).to be(true)
-  end
-
-  it "keeps the ref while the payload was not ingested" do
-    ci_ref(44)
-    clone_and_fetch
     ingested_run(44, payload: nil)
-
-    expect(pruner.prune!).to eq(0)
-    expect(ref_present?(remote, 44)).to be(true)
-  end
-
-  it "keeps the ref while the row only holds an ingest_error marker" do
-    ci_ref(50)
-    clone_and_fetch
+    ingested_run(45, completed_at: 1.day.ago)
     ingested_run(50, status: "infra_error", payload: { "ingest_error" => "malformed json" })
-
-    expect(pruner.prune!).to eq(0)
-    expect(ref_present?(remote, 50)).to be(true)
-  end
-
-  it "keeps the ref while another attempt of the same run is live" do
-    ci_ref(51)
-    clone_and_fetch
     ingested_run(51)
     create(:patch_ci_run, github_run_id: 51, run_attempt: 2, status: "running",
                           payload: nil, completed_at: nil)
 
-    expect(pruner.prune!).to eq(0)
-    expect(ref_present?(remote, 51)).to be(true)
-  end
-
-  it "keeps the ref inside the retention window" do
-    ci_ref(45)
-    clone_and_fetch
-    ingested_run(45, completed_at: 1.day.ago)
-
-    expect(pruner.prune!).to eq(0)
-    expect(ref_present?(remote, 45)).to be(true)
+    expect(pruner.prune!).to eq(1)
+    expect(ref_present?(remote, 41)).to be(false)
+    expect(ref_present?(repo, 41)).to be(false)
+    # 42: no run row, 43: not terminal, 44: payload not ingested, 45: inside the
+    # retention window, 50: only an ingest_error marker, 51: another attempt live
+    [ 42, "garbage", 43, 44, 45, 50, 51 ].each do |name|
+      expect(ref_present?(remote, name)).to be(true), "ref #{name} was pruned"
+    end
   end
 
   it "respects the limit" do

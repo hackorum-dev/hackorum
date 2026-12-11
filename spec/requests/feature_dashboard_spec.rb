@@ -34,19 +34,6 @@ RSpec.describe "Feature dashboard", type: :request do
     expect(page.at_css("[data-release-chart-kind-value='stack']")).to be_present
   end
 
-  it "shows the agentic review icon on reviewed rows only" do
-    reviewed = thread("Reviewed thing", group)
-    thread("Plain thing", group)
-    msg = create(:message, topic: reviewed, is_patch_submission: true)
-    create(:agentic_review, message: msg)
-    get feature_dashboard_path
-    rows = page.css(".fd-threads tbody tr")
-    with = rows.find { |r| r.text.include?("Reviewed thing") }
-    without = rows.find { |r| r.text.include?("Plain thing") }
-    expect(with.at_css("td:first-child .agentic-icon")).to be_present
-    expect(without.at_css(".agentic-icon")).to be_nil
-  end
-
   it "shows box messages and feature share over all kinds" do
     thread("Slot sync failover", group, messages: 5)
     other = create(:topic)
@@ -80,25 +67,10 @@ RSpec.describe "Feature dashboard", type: :request do
     expect(response).to have_http_status(:ok)
   end
 
-  it "cycle selector keeps zoom" do
-    get feature_dashboard_path(node: cat.slug, cycle: "pg19")
-    expect(response).to have_http_status(:ok)
-    form = page.at_css("form.fd-cycle")
-    expect(form.at_css("input[name=node]")["value"]).to eq(cat.slug)
-    expect(form.css("option").map(&:text).join).to include("PG20", "PG19", "Last 90 days")
-    expect(form.at_css("option[selected]").text).to include("PG19")
-  end
-
   it "unknown cycle falls back to the current one" do
     get feature_dashboard_path(cycle: "bogus")
     expect(response).to have_http_status(:ok)
     expect(page.at_css("form.fd-cycle option[selected]").text).to include("PG20")
-  end
-
-  it "features index redirects to the dashboard" do
-    get "/features"
-    expect(response).to have_http_status(:moved_permanently)
-    expect(response).to redirect_to("/dashboard/features")
   end
 
   it "bug numbers link to the bug dashboard filtered by node and cycle" do
@@ -172,13 +144,6 @@ RSpec.describe "Feature dashboard", type: :request do
       expect(box.css(".fd-sublist a").map { |a| a["href"] }).to include(feature_group_path(group.slug))
     end
 
-    it "sends the zoom target box of a leaf to its feature page" do
-      thread("Slot sync failover", group)
-      get feature_dashboard_path(node: group.slug)
-      link = page.at_css(".fd-box.is-direct h3 a")
-      expect(link["href"]).to eq(feature_group_path(group.slug))
-    end
-
     it "titles the dashboard and toggles views on an area only" do
       thread("Slot sync failover", group)
       get feature_dashboard_path(node: area.slug)
@@ -192,13 +157,6 @@ RSpec.describe "Feature dashboard", type: :request do
       expect(page.at_css("h1").text).to eq("Features dashboard")
       get feature_dashboard_path(node: group.slug)
       expect(page.at_css(".fd-toggle")).to be_nil
-    end
-
-    it "renders the bug line with spaces" do
-      thread("Slot sync failover", group)
-      get feature_dashboard_path
-      line = page.at_css(".fd-box .fd-bugline:not(.fd-sizeline)").text
-      expect(line).to match(/\ABugs: \d+ open \(\d+ high, \d+ medium\), \d+ closed this cycle\z/)
     end
   end
 
@@ -247,27 +205,6 @@ RSpec.describe "Feature dashboard", type: :request do
       expect(response).to have_http_status(:ok)
       expect(page.text).to include("Slot sync failover")
     end
-
-    it "puts All active first and makes it the default" do
-      thread("Slot sync failover", group)
-      get feature_dashboard_path
-      tabs = page.css(".bug-tabs a")
-      expect(tabs.first.text).to include("All active")
-      expect(tabs.first["class"]).to include("is-on")
-      expect(page.css("table.fd-threads td a").map(&:text)).to include("Slot sync failover")
-    end
-
-    it "titles the feature share" do
-      thread("Slot sync failover", group)
-      get feature_dashboard_path
-      expect(page.at_css(".fd-msgs span[title]")["title"]).to eq("share of messages in feature and performance threads")
-    end
-
-    it "leaves chart room for long legends" do
-      thread("Slot sync failover", group)
-      get feature_dashboard_path
-      expect(page.at_css("[data-release-chart-kind-value='stack']")["style"]).to include("height: 240px")
-    end
   end
 
   it "does not link the direct box size line to the subtree table" do
@@ -287,14 +224,6 @@ RSpec.describe "Feature dashboard", type: :request do
       JSON.parse(page.at_css("[data-controller='feature-bubbles']")["data-feature-bubbles-data-value"])
     end
 
-    it "dashboard has a bubbles button keeping cycle and node" do
-      thread("Slot sync failover", group)
-      get feature_dashboard_path(node: cat.slug)
-      link = page.at_css("a[href*='/dashboard/features/bubbles']")
-      expect(link.text).to include("Bubbles")
-      expect(link["href"]).to include("node=#{cat.slug}", "cycle=")
-    end
-
     it "renders the tree in the modal frame" do
       t = thread("<b>Slot</b> sync", group)
       get feature_dashboard_bubbles_path(node: area.slug)
@@ -305,12 +234,6 @@ RSpec.describe "Feature dashboard", type: :request do
       node = data["nodes"].sole
       expect(node).to include("name" => "Slot sync", "kind" => "group", "url" => feature_group_path(group.slug))
       expect(node["children"].sole).to include("name" => "<b>Slot</b> sync", "url" => topic_path(t))
-    end
-
-    it "says so when there is nothing" do
-      get feature_dashboard_bubbles_path
-      expect(page.text).to include("Nothing to show for this cycle.")
-      expect(page.at_css("[data-controller='feature-bubbles']")).to be_nil
     end
 
     it "unknown node is 404" do

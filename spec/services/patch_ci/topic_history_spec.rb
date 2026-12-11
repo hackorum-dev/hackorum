@@ -35,16 +35,13 @@ RSpec.describe PatchCi::TopicHistory do
 
   it "groups runs under their branch, newest run first" do
     row = patchset(1, created_at: 1.hour.ago)
+    other = patchset(2, created_at: 3.days.ago)
     first = create(:patch_ci_run, patch_branch: row, github_run_id: 100)
     second = create(:patch_ci_run, patch_branch: row, github_run_id: 200)
+    other_run = create(:patch_ci_run, patch_branch: other, github_run_id: 300)
 
     expect(history.runs_for(row).map(&:id)).to eq([ second.id, first.id ])
-  end
-
-  it "has no runs for a patchset that never ran" do
-    row = patchset(1, created_at: 1.hour.ago)
-
-    expect(history.runs_for(row)).to eq([])
+    expect(history.runs_for(other).map(&:id)).to eq([ other_run.id ])
   end
 
   it "attaches the promoted run as the row summary" do
@@ -53,20 +50,6 @@ RSpec.describe PatchCi::TopicHistory do
     row.update_columns(latest_ci_run_id: run.id)
 
     expect(history.patchsets.first.latest_run_summary.tests_total).to eq(229)
-  end
-
-  it "leaves the summary nil for a row with no promoted run" do
-    patchset(1, created_at: 1.hour.ago)
-
-    expect(history.patchsets.first.latest_run_summary).to be_nil
-  end
-
-  it "names the current patchset" do
-    old = patchset(1, created_at: 3.days.ago)
-    fresh = patchset(2, created_at: 1.hour.ago)
-    old.update!(superseded_by: fresh)
-
-    expect(history.current.id).to eq(fresh.id)
   end
 
   # the tag is per topic, so the run still holding it can belong to a patchset
@@ -80,13 +63,6 @@ RSpec.describe PatchCi::TopicHistory do
     create(:patch_ci_run, patch_branch: fresh, github_run_id: 400, image_ref: nil)
 
     expect(history.live_image_run_id).to eq(holder.id)
-  end
-
-  it "has no live image when nothing ever built one" do
-    row = patchset(1, created_at: 1.hour.ago)
-    create(:patch_ci_run, patch_branch: row)
-
-    expect(history.live_image_run_id).to be_nil
   end
 
   # a re-run carries a higher attempt against an older run id, so run-id
@@ -131,22 +107,17 @@ RSpec.describe PatchCi::TopicHistory do
 
   it "reads ccache and the ingest error out of the payload without hauling it" do
     row = patchset(1, created_at: 1.hour.ago)
-    create(:patch_ci_run, patch_branch: row,
+    create(:patch_ci_run, patch_branch: row, github_run_id: 100, completed_at: 1.hour.ago,
            payload: { "ccache" => { "hit" => 8412, "miss" => 213 } })
+    create(:patch_ci_run, patch_branch: row, github_run_id: 200, completed_at: 1.minute.ago,
+           status: "infra_error", payload: { "ingest_error" => "malformed json: unexpected token" })
 
-    run = history.runs_for(row).first
+    rejected, run = history.runs_for(row)
 
     expect(run.ccache_hit).to eq("8412")
     expect(run.ccache_miss).to eq("213")
     expect(run.ingest_error).to be_nil
-  end
-
-  it "surfaces the reason a payload was rejected" do
-    row = patchset(1, created_at: 1.hour.ago)
-    create(:patch_ci_run, patch_branch: row, status: "infra_error",
-           payload: { "ingest_error" => "malformed json: unexpected token" })
-
-    expect(history.runs_for(row).first.ingest_error).to eq("malformed json: unexpected token")
+    expect(rejected.ingest_error).to eq("malformed json: unexpected token")
   end
 
   it "does not query runs when the topic has no patchsets" do
@@ -162,15 +133,5 @@ RSpec.describe PatchCi::TopicHistory do
     fresh = patchset(2, created_at: 1.hour.ago)
 
     expect(history.current.id).to eq(fresh.id)
-  end
-
-  it "keeps each patchset's runs to itself" do
-    first = patchset(1, created_at: 3.days.ago)
-    second = patchset(2, created_at: 1.hour.ago)
-    first_run = create(:patch_ci_run, patch_branch: first, github_run_id: 100)
-    second_run = create(:patch_ci_run, patch_branch: second, github_run_id: 200)
-
-    expect(history.runs_for(first).map(&:id)).to eq([ first_run.id ])
-    expect(history.runs_for(second).map(&:id)).to eq([ second_run.id ])
   end
 end

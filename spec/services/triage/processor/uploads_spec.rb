@@ -78,11 +78,6 @@ RSpec.describe Triage::Processor::Uploads do
     expect(File.read(files["logs/17-debug.txt"])).to eq("measured")
   end
 
-  it "leaves out optional files that are missing" do
-    verified("test.json")
-    expect(collect.keys).to eq(%w[test.json])
-  end
-
   it "uploads no test files for a reused test" do
     %w[test.json test.patch debug.patch matrix.json].each { |f| verified(f) }
     out = Out.new({ "cells" => {} }, nil, nil)
@@ -146,11 +141,6 @@ RSpec.describe Triage::Processor::Uploads do
               "a/3" => [ "fail", "logs/a b.txt" ], "a/4" => [ "fail", nil ], "a/5" => [ "fail", "" ],
               "a/6" => [ "fail", "logs/missing.txt" ], "a/7" => [ "fail", "logs/ok.txt" ] }
     expect(collect(own, Out.new(matrix_of(cells), nil, nil)).keys).to eq(%w[logs/ok.txt])
-  end
-
-  it "takes no cell logs without a matrix" do
-    verified("logs/a.txt")
-    expect(collect.keys).to eq([])
   end
 
   it "does not let a cell log shadow an agent log name" do

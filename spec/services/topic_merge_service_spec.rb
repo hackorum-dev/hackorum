@@ -170,62 +170,29 @@ RSpec.describe TopicMergeService do
       expect(target_topic.reload.slug).to eq("dst")
     end
 
-    it "returns a successful result" do
-      result = service.call
+    it "moves messages, writes the audit trail and recounts both topics", :aggregate_failures do
+      source_count = source_topic.messages.count
+      target_count = target_topic.messages.count
+      expect(source_count).to be > 0
+
+      result = nil
+      expect { result = service.call }.to change(TopicMerge, :count).by(1)
+
       expect(result.success?).to be true
-      expect(result.topic_merge).to be_persisted
-    end
+      topic_merge = result.topic_merge
+      expect(topic_merge).to be_persisted
+      expect(topic_merge.slice(:source_topic_id, :target_topic_id, :merged_by_id, :merge_reason))
+        .to eq("source_topic_id" => source_topic.id, "target_topic_id" => target_topic.id,
+               "merged_by_id" => admin_user.id, "merge_reason" => "Test merge")
+      expect(topic_merge.message_moves.count).to eq(source_count)
 
-    it "creates a TopicMerge audit record" do
-      expect { service.call }.to change(TopicMerge, :count).by(1)
-
-      topic_merge = TopicMerge.last
-      expect(topic_merge.source_topic).to eq(source_topic)
-      expect(topic_merge.target_topic).to eq(target_topic)
-      expect(topic_merge.merged_by).to eq(admin_user)
-      expect(topic_merge.merge_reason).to eq("Test merge")
-    end
-
-    it "creates MessageMove records for all source messages" do
-      source_message_count = source_topic.messages.count
-      expect(source_message_count).to be > 0
-
-      service.call
-
-      topic_merge = TopicMerge.last
-      expect(topic_merge.message_moves.count).to eq(source_message_count)
-    end
-
-    it "moves all messages to the target topic" do
-      original_source_count = source_topic.messages.count
-      original_target_count = target_topic.messages.count
-
-      service.call
-
-      expect(source_topic.reload.messages.count).to eq(0)
-      expect(target_topic.reload.messages.count).to eq(original_source_count + original_target_count)
-    end
-
-    it "marks the source topic as merged" do
-      service.call
-
-      source_topic.reload
-      expect(source_topic.merged?).to be true
-      expect(source_topic.merged_into_topic).to eq(target_topic)
-    end
-
-    it "recalculates target topic participants" do
-      service.call
-
-      target_topic.reload
+      expect(target_topic.reload.messages.count).to eq(source_count + target_count)
       expect(target_topic.participant_count).to be > 0
       expect(target_topic.message_count).to be > 0
-    end
-
-    it "leaves no participants or counts on the source" do
-      service.call
 
       source_topic.reload
+      expect(source_topic.messages.count).to eq(0)
+      expect(source_topic.merged_into_topic).to eq(target_topic)
       expect(source_topic.topic_participants).to be_empty
       expect(source_topic.slice(:message_count, :participant_count, :last_message_id))
         .to eq("message_count" => 0, "participant_count" => 0, "last_message_id" => nil)
@@ -548,27 +515,13 @@ RSpec.describe TopicMergeService do
       )
     end
 
-    it "returns source topic summary" do
+    it "summarizes source, target and result", :aggregate_failures do
       preview = service.preview
 
-      expect(preview[:source][:id]).to eq(source_topic.id)
-      expect(preview[:source][:title]).to eq(source_topic.title)
-      expect(preview[:source][:message_count]).to eq(source_topic.message_count)
-    end
-
-    it "returns target topic summary" do
-      preview = service.preview
-
-      expect(preview[:target][:id]).to eq(target_topic.id)
-      expect(preview[:target][:title]).to eq(target_topic.title)
-    end
-
-    it "returns merged result preview" do
-      preview = service.preview
-
-      expect(preview[:result][:total_message_count]).to eq(
-        source_topic.message_count + target_topic.message_count
-      )
+      expect(preview[:source].slice(:id, :title, :message_count))
+        .to eq(id: source_topic.id, title: source_topic.title, message_count: source_topic.message_count)
+      expect(preview[:target].slice(:id, :title)).to eq(id: target_topic.id, title: target_topic.title)
+      expect(preview[:result][:total_message_count]).to eq(source_topic.message_count + target_topic.message_count)
     end
   end
 

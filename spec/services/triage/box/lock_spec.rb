@@ -29,14 +29,5 @@ RSpec.describe Triage::Box::Lock do
         end
       end
     end
-
-    it "lists parked jobs as the lock does" do
-      Dir.mktmpdir do |root|
-        FileUtils.mkdir_p("#{root}/jobs/12/3")
-        FileUtils.touch("#{root}/jobs/12/3/parked")
-        expect(described_class.parked(root)).to eq([ "#{root}/jobs/12/3" ])
-        expect(Triage::Box::Lock::Held.parked(root)).to eq(described_class.parked(root))
-      end
-    end
   end
 end

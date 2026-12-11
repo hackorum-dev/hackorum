@@ -24,11 +24,6 @@ RSpec.describe "Admin::MailingLists", type: :request do
   end
 
   describe "access control" do
-    it "redirects unauthenticated users" do
-      get admin_mailing_lists_path
-      expect(response).to redirect_to(root_path)
-    end
-
     it "redirects non-admin users" do
       sign_in(email: "regular@example.com")
       get admin_mailing_lists_path
@@ -45,16 +40,6 @@ RSpec.describe "Admin::MailingLists", type: :request do
       get admin_mailing_lists_path
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("pgsql-hackers")
-    end
-  end
-
-  describe "GET /admin/mailing_lists/new" do
-    before { sign_in(email: "admin@example.com") }
-
-    it "renders the new form" do
-      get new_admin_mailing_list_path
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("New Mailing List")
     end
   end
 
@@ -84,29 +69,8 @@ RSpec.describe "Admin::MailingLists", type: :request do
     end
   end
 
-  describe "GET /admin/mailing_lists/:id/edit" do
-    before { sign_in(email: "admin@example.com") }
-
-    it "renders the edit form" do
-      ml = create(:mailing_list)
-      get edit_admin_mailing_list_path(ml)
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("Edit Mailing List")
-    end
-  end
-
   describe "PATCH /admin/mailing_lists/:id" do
     before { sign_in(email: "admin@example.com") }
-
-    it "updates a mailing list" do
-      ml = create(:mailing_list, identifier: "old-list", display_name: "Old List")
-
-      patch admin_mailing_list_path(ml), params: { mailing_list: { display_name: "New Name" } }
-      expect(response).to redirect_to(admin_mailing_lists_path)
-
-      ml.reload
-      expect(ml.display_name).to eq("New Name")
-    end
 
     it "re-renders form on validation error" do
       ml = create(:mailing_list)

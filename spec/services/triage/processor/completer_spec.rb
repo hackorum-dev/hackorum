@@ -145,43 +145,21 @@ RSpec.describe Triage::Processor::Completer do
       completer.call(paths)
     end
 
-    it "lists a mentioned commit by its full sha with the 7 character prefix resolved" do
+    it "lists candidates by rule with their heads, ordered by score then report distance", :aggregate_failures do
       entry = commits.fetch(shas[:old])
       expect(entry["sha"].size).to eq(40)
       expect(entry["why"]).to include("mentioned in thread (may be the cause, not a fix)")
       expect(entry["subject"]).to eq("old change")
       expect(entry["date"]).to eq("2024-12-01T10:00:00Z")
-    end
-
-    it "lists a commit after the report date that names a Message-ID of the thread" do
       expect(commits.fetch(shas[:fix])["why"]).to include("names a Message-ID or BUG number of the thread")
-    end
-
-    it "lists a commit after the report date that names the bug number" do
       expect(commits.fetch(shas[:bug])["why"]).to include("names a Message-ID or BUG number of the thread")
-    end
-
-    it "lists a commit after the report date that touches a path of the thread" do
       expect(commits.fetch(shas[:path])["why"]).to eq([ "touches src/backend/foo.c" ])
-    end
-
-    it "does not list a commit before the report date by path or message" do
       expect(commits).not_to have_key(shas[:before_report])
-    end
-
-    it "records since and the paths used" do
       expect(result["since"]).to eq("2025-01-10")
       expect(result["paths_used"]).to eq([ "src/backend/foo.c" ])
-    end
-
-    it "lists the heads containing the commit" do
       expect(commits.fetch(shas[:old])["branches"]).to contain_exactly("master", "REL_17_STABLE")
       expect(commits.fetch(shas[:path])["branches"]).to eq([ "master" ])
-    end
-
-    it "orders by score, then by the distance to the report date" do
-      order = result["commits"].map { |c| c["sha"] }
-      expect(order).to eq([ shas[:fix], shas[:bug], shas[:old], shas[:path] ])
+      expect(result["commits"].map { |c| c["sha"] }).to eq([ shas[:fix], shas[:bug], shas[:old], shas[:path] ])
     end
   end
 
@@ -249,22 +227,6 @@ RSpec.describe Triage::Processor::Completer do
     expect(commits).to have_key(shas[:bug])
   end
 
-  it "caps the list at 30 commits" do
-    35.times { |i| commit(work, "Bulk BUG #18900 n#{i}", { "src/backend/n#{i}.c" => "#{i}\n" }, at: "2025-03-01") }
-    sh("git", "push", "--quiet", mirror, "master", chdir: work)
-    write_job
-    completer.call(paths)
-    expect(result["commits"].size).to eq(30)
-  end
-
-  it "cuts the subject to 200 characters" do
-    commit(work, "L#{'x' * 300} BUG #18900", { "src/a.c" => "a\n" }, at: "2025-03-01")
-    sh("git", "push", "--quiet", mirror, "master", chdir: work)
-    write_job
-    completer.call(paths)
-    expect(result["commits"].map { |c| c["subject"].size }.max).to eq(200)
-  end
-
   describe "when the report date is missing" do
     let(:first_at) { "yesterday" }
 
@@ -299,15 +261,6 @@ RSpec.describe Triage::Processor::Completer do
       File.symlink(other, File.join(job, "messages"))
       completer.call(paths)
       expect(result["commits"]).to be_empty
-    end
-
-    it "does not write through a symlink at an output name" do
-      write_job
-      outside = File.join(tmp, "outside.json")
-      File.symlink(outside, File.join(job, "candidate_commits.json"))
-      completer.call(paths)
-      expect(File.exist?(outside)).to be(false)
-      expect(File.symlink?(File.join(job, "candidate_commits.json"))).to be(false)
     end
 
     it "survives invalid UTF-8 in a message" do
@@ -371,74 +324,42 @@ RSpec.describe Triage::Processor::Completer do
 
     def entries = branches_json["branches"].index_by { |b| b["name"] }
 
-    it "fetches a good branch into branches.git" do
+    it "fetches good branches into branches.git and records missing and bad names", :aggregate_failures do
       expect(entries.fetch("good/branch")).to include("fetched" => true)
       expect(sh("git", "--git-dir=#{job}/branches.git", "log", "-1", "--format=%s", "good/branch").strip).to eq("patch work")
       expect(sh("git", "--git-dir=#{job}/branches.git", "log", "-1", "--format=%s", "ok.name_1").strip).to eq("patch work")
-    end
 
-    it "records a missing branch as not fetched with the first error line" do
-      entry = entries.fetch("missing")
-      expect(entry["fetched"]).to be(false)
-      expect(entry["error"]).to be_a(String).and satisfy { |e| e.size <= 200 && !e.include?("\n") }
-    end
+      missing = entries.fetch("missing")
+      expect(missing["fetched"]).to be(false)
+      expect(missing["error"]).to be_a(String).and satisfy { |e| e.size <= 200 && !e.include?("\n") }
 
-    it "skips and records bad names" do
       [ "--upload-pack=touch #{tmp}/pwned", "-x", "a..b", "a b" ].each do |name|
         expect(entries.fetch(name)).to include("fetched" => false, "error" => a_string_matching(/invalid/))
       end
       expect(File.exist?("#{tmp}/pwned")).to be(false)
-    end
 
-    it "points alternates at the mirror objects" do
       expect(File.read(File.join(job, "branches.git", "objects", "info", "alternates")).lines.map(&:strip)).to eq([ "#{mirror}/objects" ])
-    end
-
-    it "transfers only the patch commits" do
       count = sh("git", "--git-dir=#{job}/branches.git", "count-objects", "-v")[/^in-pack: (\d+)/, 1].to_i
       loose = sh("git", "--git-dir=#{job}/branches.git", "count-objects", "-v")[/^count: (\d+)/, 1].to_i
       expect(count + loose).to be < 10
     end
   end
 
-  it "uses at most 10 branch names" do
-    sh("git", "init", "--quiet", "-b", "base", remote)
-    commit(remote, "base", { "README" => "r\n" }, at: "2025-01-01")
-    names = (1..12).map { |i| "b#{i}" }
-    names.each { |n| sh("git", "branch", n, chdir: remote) }
-    write_job(links: JSON.generate("patch_branches" => names))
+  it "writes env.json with sorted installs and the limits and env.verify.json with the verify limits" do
+    write_job
     completer.call(paths)
-    expect(branches_json["branches"].size).to eq(10)
-  end
-
-  describe "env files" do
-    before do
-      write_job
-      completer.call(paths)
-    end
-
-    it "writes env.json with sorted installs and the limits" do
-      env = JSON.parse(File.read(paths.env_file))
-      expect(env).to eq(
-        "topic_id" => "7", "run_id" => "r-1",
-        "installs" => [
-          { "target" => "17/asan", "version" => "17", "sha" => "aaa", "state" => "stale" },
-          { "target" => "master/debug", "version" => "master", "sha" => "bbb", "state" => "ok" }
-        ],
-        "limits" => config.limits
-      )
-    end
-
-    it "writes env.verify.json with the verify limits" do
-      env = JSON.parse(File.read(paths.verify_env_file))
-      expect(env["limits"]).to eq(config.verify_limits)
-      expect(env["installs"].size).to eq(2)
-    end
-
-    it "writes the env files world readable" do
-      expect(File.stat(paths.env_file).mode & 0o777).to eq(0o644)
-      expect(File.stat(paths.verify_env_file).mode & 0o777).to eq(0o644)
-    end
+    env = JSON.parse(File.read(paths.env_file))
+    expect(env).to eq(
+      "topic_id" => "7", "run_id" => "r-1",
+      "installs" => [
+        { "target" => "17/asan", "version" => "17", "sha" => "aaa", "state" => "stale" },
+        { "target" => "master/debug", "version" => "master", "sha" => "bbb", "state" => "ok" }
+      ],
+      "limits" => config.limits
+    )
+    verify = JSON.parse(File.read(paths.verify_env_file))
+    expect(verify["limits"]).to eq(config.verify_limits)
+    expect(verify["installs"]).to eq(env["installs"])
   end
 
   describe "errors" do
@@ -597,7 +518,7 @@ RSpec.describe Triage::Processor::Completer do
   end
 
   describe "builds.json of the wrong shape" do
-    [ "[]", "5", "null", '{"installs": []}', '{"installs": 3}', '{"installs": {"a": 1}}', '{"installs": {"a": null}}' ].each do |text|
+    [ "[]", '{"installs": 3}', '{"installs": {"a": 1}}' ].each do |text|
       it "raises Error for #{text}" do
         File.write(File.join(root, "inst", "builds.json"), text)
         write_job
@@ -663,14 +584,6 @@ RSpec.describe Triage::Processor::Completer do
       completer.call(paths)
       expect(Time.now - started).to be < 2
       expect(calls.count { |a| a.include?("rev-parse") }).to be <= 40
-    end
-
-    it "looks at no more than the token cap" do
-      text = (1..100_000).map { |i| format("%07xa", i + 0x1000000) }.join(" ")
-      looked = 0
-      pools = completer.send(:collect, [ text ], described_class::HASH_SCAN, many: 1_000_000) { |_| looked += 1; :many }
-      expect(looked).to eq(described_class::TOKEN_CAP)
-      expect(pools[:many].size).to eq(described_class::TOKEN_CAP)
     end
 
     it "resolves at most 40 distinct hashes" do

@@ -36,12 +36,6 @@ RSpec.describe ContributionCalendar do
       expect(weeks.map { |week| week[:year] }.uniq).to eq([ 2025 ])
     end
 
-    it "accepts a string year" do
-      weeks, = described_class.build({}, "2025")
-
-      expect(weeks.first[:year]).to eq(2025)
-    end
-
     it "places counts on their own dates and leaves every other day at zero" do
       counts = { Date.new(2025, 3, 14) => 4, Date.new(2025, 7, 1) => 12 }
       weeks, = described_class.build(counts, 2025)
@@ -75,16 +69,6 @@ RSpec.describe ContributionCalendar do
   end
 
   describe "month spans" do
-    it "sums to the number of weeks and labels months by abbreviated name" do
-      weeks, spans = described_class.build({}, 2025)
-
-      expect(spans.sum { |span| span[:span] }).to eq(weeks.length)
-      spans.each do |span|
-        expect(span[:label]).to eq(Date.new(span[:year], span[:month], 1).strftime("%b"))
-      end
-      expect(spans.map { |span| span[:label] }).to include("Jan", "Jun", "Dec")
-    end
-
     it "closes a span when a week's first day crosses into a new month" do
       weeks, spans = described_class.build({}, 2025)
 

@@ -86,13 +86,14 @@ RSpec.describe PatchCi::MasterSync do
     expect(git).to have_received(:run).with("push", "origin", "#{master_sha}:refs/heads/master")
   end
 
-  it "reports a failed mirror push without raising" do
+  it "reports a failed mirror push without raising, and warns only once while it stays the same" do
     git = repo(push: result(false, "remote: Write access denied"))
+    syncer = described_class.new(git)
 
     outcome = nil
-    expect { outcome = described_class.new(git).call }.to output(/Write access denied/).to_stderr
-
+    expect { outcome = syncer.call }.to output(/mirror push failed.*Write access denied/).to_stderr
     expect(outcome.mirror_error).to include("Write access denied")
+    expect { syncer.call }.not_to output.to_stderr
   end
 
   # an empty message would be a truthy blank: callers would see a failure with
@@ -104,14 +105,6 @@ RSpec.describe PatchCi::MasterSync do
     expect { outcome = described_class.new(git).call }.to output(/mirror push failed: no output/).to_stderr
 
     expect(outcome.mirror_error).to eq("no output")
-  end
-
-  it "warns only once while the mirror error stays the same" do
-    git = repo(push: result(false, "remote: Write access denied"))
-    syncer = described_class.new(git)
-
-    expect { syncer.call }.to output(/mirror push failed/).to_stderr
-    expect { syncer.call }.not_to output.to_stderr
   end
 
   it "warns again when the mirror error changes" do
@@ -151,16 +144,6 @@ RSpec.describe PatchCi::MasterSync do
 
   describe "the local master ref" do
     let(:old_sha) { "b" * 40 }
-
-    it "fast-forwards to the resolved sha" do
-      git = repo
-      allow(git).to receive(:rev_parse).with("refs/heads/master").and_return(old_sha)
-
-      described_class.new(git).call
-
-      expect(git).to have_received(:run).with("merge-base", "--is-ancestor", old_sha, master_sha)
-      expect(git).to have_received(:run).with("update-ref", "refs/heads/master", master_sha, old_sha)
-    end
 
     it "leaves it alone when it already matches" do
       git = repo

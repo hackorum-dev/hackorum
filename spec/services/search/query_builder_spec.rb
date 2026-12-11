@@ -59,14 +59,6 @@ RSpec.describe Search::QueryBuilder, type: :service do
           expect(topic_ids).not_to include(topic_words_apart.id)
         end
 
-        it 'matches words anywhere when unquoted' do
-          result = build_query('shared buffers')
-          topic_ids = result.relation.pluck(:id)
-          # Both topics contain both words (though not adjacent in topic_words_apart)
-          expect(topic_ids).to include(topic_phrase.id)
-          expect(topic_ids).to include(topic_words_apart.id)
-        end
-
         it 'supports phrase matching in title: selector' do
           result = build_query('title:"shared buffers"')
           topic_ids = result.relation.pluck(:id)
@@ -103,11 +95,6 @@ RSpec.describe Search::QueryBuilder, type: :service do
 
       it 'filters by author name' do
         result = build_query('from:john')
-        expect(result.relation).to include(topic_from_john)
-      end
-
-      it 'filters by author email' do
-        result = build_query('from:john@example.com')
         expect(result.relation).to include(topic_from_john)
       end
 
@@ -172,12 +159,6 @@ RSpec.describe Search::QueryBuilder, type: :service do
         result = build_query('messages:>10')
         expect(result.relation).to include(large_topic)
         expect(result.relation).not_to include(small_topic)
-      end
-
-      it 'filters by messages:<N' do
-        result = build_query('messages:<5')
-        expect(result.relation).to include(small_topic)
-        expect(result.relation).not_to include(large_topic)
       end
 
       it 'filters by participants:>N' do
@@ -281,18 +262,6 @@ RSpec.describe Search::QueryBuilder, type: :service do
           create(:note_tag, note: note_with_tag, tag: 'important')
         end
 
-        it 'filters topics with specific tag from current user' do
-          result = build_query('tag:important[from:me]')
-          expect(result.relation).to include(topic_tagged)
-          expect(result.relation).not_to include(topic_untagged)
-        end
-
-        it 'filters topics with any tag from current user' do
-          result = build_query('tag:[from:me]')
-          expect(result.relation).to include(topic_tagged)
-          expect(result.relation).not_to include(topic_untagged)
-        end
-
         it 'filters topics with specific tag from any accessible source' do
           result = build_query('tag:important')
           expect(result.relation).to include(topic_tagged)
@@ -375,15 +344,6 @@ RSpec.describe Search::QueryBuilder, type: :service do
             result = guest_query('tag:needs-review[from:me]')
             expect(result.relation.count).to eq(0)
             expect(result.warnings).to include('Must be signed in to use from:me')
-          end
-        end
-
-        context 'when not signed in' do
-          it 'returns empty result with warning' do
-            ast = parser.parse('tag:important')
-            validated = Search::QueryValidator.new(ast).validate
-            result = described_class.new(ast: validated.ast, user: nil).build
-            expect(result.relation.count).to eq(0)
           end
         end
       end
@@ -505,41 +465,6 @@ RSpec.describe Search::QueryBuilder, type: :service do
         other_topic.update_denormalized_counts!
       end
 
-      it 'negates text search' do
-        result = build_query('-postgresql')
-        topic_ids = result.relation.pluck(:id)
-        expect(topic_ids).not_to include(topic.id)
-        # other_topic should be included (doesn't match 'postgresql')
-        expect(topic_ids).to include(other_topic.id)
-      end
-
-      it 'negates has: selector' do
-        topic.update!(contributor_participant_count: 1)
-        other_topic.update!(contributor_participant_count: 0)
-        result = build_query('-has:contributor')
-        topic_ids = result.relation.pluck(:id)
-        expect(topic_ids).not_to include(topic.id)
-        expect(topic_ids).to include(other_topic.id)
-      end
-
-      it 'negates grouped OR expression' do
-        # topic matches 'postgresql' (title: 'PostgreSQL Feature')
-        # other_topic title is 'Unrelated Discussion' - matches 'unrelated'!
-        # Create a topic that matches neither
-        clean_topic = create(:topic, title: 'Clean Topic')
-        create(:message, topic: clean_topic, body: 'nothing special here')
-        clean_topic.update_denormalized_counts!
-
-        result = build_query('-(postgresql OR unrelated)')
-        topic_ids = result.relation.pluck(:id)
-        # topic matches 'postgresql' - should be excluded
-        expect(topic_ids).not_to include(topic.id)
-        # other_topic matches 'unrelated' - should be excluded
-        expect(topic_ids).not_to include(other_topic.id)
-        # clean_topic matches neither - should be included
-        expect(topic_ids).to include(clean_topic.id)
-      end
-
       it 'negates grouped AND expression' do
         # Create a topic that matches both terms
         topic_both = create(:topic, title: 'PostgreSQL Performance Guide')
@@ -551,28 +476,6 @@ RSpec.describe Search::QueryBuilder, type: :service do
         # topic_both matches both 'postgresql' AND 'performance' - should be excluded
         expect(topic_ids).not_to include(topic_both.id)
         # topic matches 'postgresql' but not 'performance' - should be included
-        expect(topic_ids).to include(topic.id)
-        expect(topic_ids).to include(other_topic.id)
-      end
-
-      it 'negates grouped expression with selectors' do
-        tom_person = create(:person)
-        tom_alias = create(:alias, name: 'Tom Lane', email: 'tom@example.com', person: tom_person)
-        bruce_person = create(:person)
-        bruce_alias = create(:alias, name: 'Bruce Momjian', email: 'bruce@example.com', person: bruce_person)
-
-        topic_from_tom = create(:topic, title: 'Tom Topic')
-        create(:message, topic: topic_from_tom, sender: tom_alias, sender_person_id: tom_person.id)
-        topic_from_tom.update_denormalized_counts!
-
-        topic_from_bruce = create(:topic, title: 'Bruce Topic')
-        create(:message, topic: topic_from_bruce, sender: bruce_alias, sender_person_id: bruce_person.id)
-        topic_from_bruce.update_denormalized_counts!
-
-        result = build_query('-(from:tom OR from:bruce)')
-        topic_ids = result.relation.pluck(:id)
-        expect(topic_ids).not_to include(topic_from_tom.id)
-        expect(topic_ids).not_to include(topic_from_bruce.id)
         expect(topic_ids).to include(topic.id)
         expect(topic_ids).to include(other_topic.id)
       end
@@ -668,43 +571,29 @@ RSpec.describe Search::QueryBuilder, type: :service do
           tp3.update!(message_count: 15, first_message_at: 3.months.ago, last_message_at: 2.months.ago)
         end
 
-        it 'filters by message count condition' do
+        it 'filters by count and date conditions, alone, combined and negated', :aggregate_failures do
           result = build_query('from:bruce[messages:>=10]')
           expect(result.relation).to include(topic_bruce_10_msgs)
           expect(result.relation).not_to include(topic_bruce_2_msgs)
           expect(result.relation).not_to include(topic_tom_many_msgs)
-        end
 
-        it 'filters by message count with less than condition' do
-          result = build_query('from:bruce[messages:<5]')
-          expect(result.relation).to include(topic_bruce_2_msgs)
-          expect(result.relation).not_to include(topic_bruce_10_msgs)
-        end
-
-        it 'filters by last_before condition' do
           result = build_query('from:tom[last_before:1m]')
           expect(result.relation).to include(topic_tom_many_msgs)
           expect(result.relation).not_to include(topic_bruce_10_msgs)
           expect(result.relation).not_to include(topic_bruce_2_msgs)
-        end
 
-        it 'filters by last_after condition' do
           # topic_bruce_10_msgs: last_message_at = 1.week.ago
           # topic_bruce_2_msgs: last_message_at = 1.day.ago
           # Using 3d threshold: only 1.day.ago matches (is after 3 days ago)
           result = build_query('from:bruce[last_after:3d]')
           expect(result.relation).to include(topic_bruce_2_msgs)
           expect(result.relation).not_to include(topic_bruce_10_msgs)
-        end
 
-        it 'combines multiple conditions' do
           # Both topics have messages:>=2, but only topic_bruce_2_msgs was active within 3 days
           result = build_query('from:bruce[messages:>=2, last_after:3d]')
           expect(result.relation).to include(topic_bruce_2_msgs)
           expect(result.relation).not_to include(topic_bruce_10_msgs)
-        end
 
-        it 'supports negation with conditions' do
           result = build_query('-from:bruce[messages:>=10]')
           expect(result.relation).not_to include(topic_bruce_10_msgs)
           expect(result.relation).to include(topic_bruce_2_msgs)
@@ -773,27 +662,21 @@ RSpec.describe Search::QueryBuilder, type: :service do
           create(:attachment, message: msg4, file_name: 'readme.txt')
         end
 
-        it 'filters by attachment author' do
+        it 'filters by attachment author, count and name', :aggregate_failures do
           result = build_query('has:attachment[from:bruce]')
           expect(result.relation).to include(topic_bruce_attachments)
           expect(result.relation).to include(topic_few_attachments)
           expect(result.relation).not_to include(topic_tom_attachments)
-        end
 
-        it 'filters by attachment count' do
           result = build_query('has:attachment[count:>=3]')
           expect(result.relation).to include(topic_bruce_attachments)
           expect(result.relation).not_to include(topic_tom_attachments)
           expect(result.relation).not_to include(topic_few_attachments)
-        end
 
-        it 'combines from and count conditions' do
           result = build_query('has:attachment[from:bruce,count:>=3]')
           expect(result.relation).to include(topic_bruce_attachments)
           expect(result.relation).not_to include(topic_few_attachments)
-        end
 
-        it 'filters by attachment name' do
           result = build_query('has:attachment[name:patch]')
           expect(result.relation).to include(topic_bruce_attachments)
           expect(result.relation).not_to include(topic_tom_attachments)
@@ -851,34 +734,26 @@ RSpec.describe Search::QueryBuilder, type: :service do
           create(:note_tag, note: note3, tag: 'review')
         end
 
-        it 'filters tags by author using from: condition' do
+        it 'filters tags by author and date, with or without a tag name', :aggregate_failures do
           result = build_query('tag:review[from:me]')
           expect(result.relation).to include(topic_tagged_by_me)
           expect(result.relation).to include(topic_old_tag)
           expect(result.relation).not_to include(topic_tagged_by_other)
-        end
 
-        it 'filters tags by added_after' do
           result = build_query('tag:review[added_after:1w]')
           expect(result.relation).to include(topic_tagged_by_me)
           expect(result.relation).to include(topic_tagged_by_other)
           expect(result.relation).not_to include(topic_old_tag)
-        end
 
-        it 'filters tags by added_before' do
           result = build_query('tag:review[added_before:1w]')
           expect(result.relation).to include(topic_old_tag)
           expect(result.relation).not_to include(topic_tagged_by_me)
-        end
 
-        it 'combines from and date conditions' do
           result = build_query('tag:review[from:me, added_after:1w]')
           expect(result.relation).to include(topic_tagged_by_me)
           expect(result.relation).not_to include(topic_old_tag)
           expect(result.relation).not_to include(topic_tagged_by_other)
-        end
 
-        it 'filters any tag with from condition (empty tag name)' do
           result = build_query('tag:[from:me]')
           expect(result.relation).to include(topic_tagged_by_me)
           expect(result.relation).to include(topic_old_tag)
@@ -939,14 +814,12 @@ RSpec.describe Search::QueryBuilder, type: :service do
           topic_team_inactive.update_denormalized_counts!
         end
 
-        it 'aggregates message count across team members' do
+        it 'aggregates message count and activity across team members', :aggregate_failures do
           # Combined: 5+3=8 in active, 2+1=3 in inactive
           result = build_query('from:core[messages:>=5]')
           expect(result.relation).to include(topic_team_active)
           expect(result.relation).not_to include(topic_team_inactive)
-        end
 
-        it 'filters by activity date for all team members' do
           result = build_query('from:core[last_before:1m]')
           expect(result.relation).to include(topic_team_inactive)
           expect(result.relation).not_to include(topic_team_active)

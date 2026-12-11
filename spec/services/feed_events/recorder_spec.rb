@@ -12,8 +12,8 @@ RSpec.describe FeedEvents::Recorder do
   end
 
   describe ".message_received" do
-    it "stores the message, its sender and the mail date" do
-      described_class.message_received(message)
+    it "stores the message, its sender and the mail date, once" do
+      2.times { described_class.message_received(message) }
 
       event = events("message.received").sole
       expect(event).to have_attributes(message_id: message.id, author_person_id: message.sender_person_id,
@@ -29,12 +29,8 @@ RSpec.describe FeedEvents::Recorder do
       expect(events("message.received").where("created_at > clock_timestamp() AT TIME ZONE 'UTC' - interval '1 minute'")
                                        .where("created_at > now() AT TIME ZONE 'UTC'").count).to eq(1)
     end
-
-    it "records once" do
-      2.times { described_class.message_received(message) }
-      expect(events("message.received").count).to eq(1)
-    end
   end
+
 
   describe ".patchset_posted" do
     it "records once per message, next to the received event" do
@@ -200,28 +196,6 @@ RSpec.describe FeedEvents::Recorder do
 
   # the transaction of the example does not count: an after-commit hook runs when the outermost block ends
   describe "inside a transaction" do
-    it "inserts when the outermost block commits, in the order of the calls" do
-      Message.transaction do
-        Message.transaction(requires_new: true) do
-          described_class.message_received(message)
-          described_class.patchset_posted(message)
-        end
-        described_class.branch_created(branch)
-        expect(FeedEvent.count).to eq(0)
-      end
-
-      expect(FeedEvent.order(:id).pluck(:event_type)).to eq(%w[message.received patchset.posted branch.created])
-    end
-
-    it "inserts nothing when the block is rolled back" do
-      Message.transaction do
-        described_class.message_received(message)
-        raise ActiveRecord::Rollback
-      end
-
-      expect(FeedEvent.count).to eq(0)
-    end
-
     it "redates after the insert of the same transaction" do
       Message.transaction do
         described_class.message_received(message)

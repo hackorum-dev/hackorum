@@ -36,17 +36,6 @@ RSpec.describe Triage::BotNote do
     expect(described_class.new(topic).note).to be_nil
   end
 
-  it "cuts long text and never writes a blank one" do
-    expect(described_class.plain("x\n" * 2000).size).to be <= 1500
-    expect(described_class.plain("  ")).to eq("No summary.")
-  end
-
-  it "sorts tags whatever order they are given" do
-    bn = described_class.new(topic)
-    bn.write!(tags: %w[has-test needs-info], text: "t")
-    expect(bn.tags).to eq(%w[needs-info has-test])
-  end
-
   it "rejects unknown and empty tags before writing" do
     bn = described_class.new(topic)
     expect { bn.write!(tags: %w[bug], text: "t") }.to raise_error(ArgumentError)
@@ -69,33 +58,29 @@ RSpec.describe Triage::BotNote do
       .to raise_error(NoteBuilder::Error, "#bug is set by the classify workflow, use its dialog to change it")
   end
 
-  it "has no tags without a note" do
-    expect(described_class.new(topic).tags).to eq([])
-  end
-
   it "maps topics to the triage bot's tags only" do
     described_class.new(topic).write!(tags: %w[reproduced has-test], text: "t")
     expect(described_class.tags_by_topic([ topic.id ])).to eq(topic.id => %w[reproduced has-test])
   end
 
   describe ".plain" do
-    {
-      "##tag" => "##tag",
-      "@@name" => "@@name",
-      "a #b#c" => "a b#c",
-      "(#x)" => "(x)",
-      "x\n#y" => "x\ny",
-      "#1 @x" => "1 x",
-      '#@a' => "a",
-      'x #@a' => "x a",
-      ' #@a #@b' => "a b",
-      '@#a' => "a",
-      "#1" => "1",
-      "a\n\n\n\n b  \n" => "a\n\n b",
-      "" => "No summary."
-    }.each do |input, output|
-      it "maps #{input.inspect}" do
-        expect(described_class.plain(input)).to eq(output)
+    it "strips look-alikes and blank runs" do
+      {
+        "##tag" => "##tag",
+        "@@name" => "@@name",
+        "a #b#c" => "a b#c",
+        "(#x)" => "(x)",
+        "x\n#y" => "x\ny",
+        "#1 @x" => "1 x",
+        '#@a' => "a",
+        'x #@a' => "x a",
+        ' #@a #@b' => "a b",
+        '@#a' => "a",
+        "#1" => "1",
+        "a\n\n\n\n b  \n" => "a\n\n b",
+        "" => "No summary."
+      }.each do |input, output|
+        expect(described_class.plain(input)).to eq(output), input.inspect
       end
     end
 

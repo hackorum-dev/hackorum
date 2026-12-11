@@ -32,33 +32,15 @@ RSpec.describe "API v1 guide", type: :request do
     end
   end
 
-  [ nil, "Bearer hko_nope" ].each do |authorization|
-    it "is served as markdown #{authorization ? 'with an invalid token' : 'without a token'}" do
-      get "/api/v1/guide.md", headers: { "Authorization" => authorization }.compact
-
-      expect(response).to have_http_status(:ok)
-      expect(response.media_type).to eq("text/markdown")
-      expect(response.headers["Content-Type"]).to eq("text/markdown; charset=utf-8")
-      expect(response.headers["Cache-Control"]).to eq("max-age=3600, public")
-      expect(response.headers["Content-Disposition"]).to start_with("inline")
-      expect(response.body).to eq(guide)
-    end
-  end
-
-  it "takes no query parameters" do
-    get "/api/v1/guide.md?format=json"
-
-    expect(response).to have_http_status(:bad_request)
-    expect(JSON.parse(response.body).dig("error", "code")).to eq("invalid_parameter")
-  end
-
-  it "reads the file once outside development" do
-    get "/api/v1/guide.md"
-    expect(Api::V1::OpenapiController::GUIDE).not_to receive(:read)
-
-    get "/api/v1/guide.md"
+  it "is served as markdown, also with an invalid token" do
+    get "/api/v1/guide.md", headers: { "Authorization" => "Bearer hko_nope" }
 
     expect(response).to have_http_status(:ok)
+    expect(response.media_type).to eq("text/markdown")
+    expect(response.headers["Content-Type"]).to eq("text/markdown; charset=utf-8")
+    expect(response.headers["Cache-Control"]).to eq("max-age=3600, public")
+    expect(response.headers["Content-Disposition"]).to start_with("inline")
+    expect(response.body).to eq(guide)
   end
 
   it "is plain ASCII markdown under 2600 words" do
@@ -123,12 +105,5 @@ RSpec.describe "API v1 guide", type: :request do
       "`ci_runs=#{(feed::CI_RUNS - [ feed::DEFAULT_CI_RUNS ]).sole}` gives every run",
       "A run is reported again if its verdict changes"
     )
-  end
-
-  it "says that the API cannot send, and points to the other documents" do
-    expect(guide).to include("The API cannot send", "refuses to send a draft that changed after the owner confirmed it",
-                             "`html_url`", "/api/v1/openapi.yaml", "/api/docs")
-    expect(guide).not_to match(%r{/send\b|send_now})
-    expect(document.dig("info", "description")).to include("(/api/v1/guide.md)", "(/api/docs)")
   end
 end

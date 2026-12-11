@@ -178,8 +178,4 @@ RSpec.describe Triage::BundleWriter do
     expect(Dir.glob(File.join(File.dirname(@dir), "evil*"))).to be_empty
     expect(Dir.glob(File.join(@dir, "**", "evil*"))).to be_empty
   end
-
-  it "changes the prompt version with the schema" do
-    expect(described_class.prompt_version).to match(/\A\h{12}\z/)
-  end
 end

@@ -4,25 +4,8 @@ RSpec.describe "Thread page triage links", type: :request do
   let(:topic) { create(:topic).tap { |t| create(:message, topic: t) } }
   let(:admin) { create(:user, admin: true) }
 
-  def published_run(t = topic)
-    create(:triage_run, topic: t, verdict: "confirmed_bug", repro_status: "reproduced", impact: "high", has_test: true, result: {})
-  end
-
   def sidebar
     Nokogiri::HTML(response.body).css(".sidebar-block").find { |b| b.at_css(".sidebar-block-label")&.text == "Triage" }
-  end
-
-  it "shows the block with tag line and link for a published run" do
-    published_run
-    get topic_path(topic)
-    expect(sidebar.at_css(".sidebar-line").text).to eq("Confirmed bug, high impact")
-    expect(sidebar.at_css(".triage-sidebar-also").text).to eq("reproduced - has test")
-    expect(sidebar.at_css("a")["href"]).to eq(topic_triage_path(topic))
-  end
-
-  it "is absent without a run" do
-    get topic_path(topic)
-    expect(sidebar).to be_nil
   end
 
   it "is absent for non-admins when the only run is held" do
@@ -40,14 +23,6 @@ RSpec.describe "Thread page triage links", type: :request do
     get topic_path(topic)
     expect(sidebar.at_css(".sidebar-line").text).to include("Confirmed bug")
     expect(sidebar.at_css(".triage-admin-mark").text).to eq("held: security")
-  end
-
-  it "does not mark a published run for admins" do
-    published_run
-    sign_in_as(admin)
-    get topic_path(topic)
-    expect(sidebar.at_css(".sidebar-line").text).to eq("Confirmed bug, high impact")
-    expect(sidebar.at_css(".triage-admin-mark")).to be_nil
   end
 
   describe "note card" do

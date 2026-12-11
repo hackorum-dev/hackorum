@@ -9,19 +9,15 @@ RSpec.describe Stats::Period::Companies do
 
   def row(name) = companies[:rows].find { |r| r[:company] == name }
 
-  it "rolls credits up by the affiliation at commit time" do
+  it "rolls credits up by affiliation, fills the tiles and the monthly series", :aggregate_failures do
     expect(companies[:rows].map { |r| r[:company] }).to eq([ "Acme", "Beta Corp", Stats::Affiliations::UNKNOWN ])
     expect(row("Acme").slice(:authored, :reviewed, :committed, :lines)).to eq(authored: 1, reviewed: 1, committed: 2, lines: 10)
     expect(row("Acme")[:people].map { |p| [ p[:name], p[:committer] ] }).to eq([ [ "Alice", true ], [ "Carol", false ] ])
     expect(row("Beta Corp").slice(:authored, :reviewed, :committed, :lines)).to eq(authored: 1, reviewed: 0, committed: 0, lines: 110)
     expect(row(Stats::Affiliations::UNKNOWN).slice(:authored, :reviewed, :committed, :lines)).to eq(authored: 2, reviewed: 0, committed: 0, lines: 30)
-  end
 
-  it "fills the tiles" do
     expect(companies[:tiles]).to eq(companies: 2, known_credits: 3, credits: 5, top5_authored: 2, authored_total: 4, with_committer: 1)
-  end
 
-  it "builds the monthly series on the pulse buckets" do
     m = companies[:monthly]
     expect(m[:buckets].size).to eq(19)
     labels = m[:buckets]

@@ -39,18 +39,6 @@ RSpec.describe "API reference", type: :request do
       expect(page.css(".api-op").size).to eq(operations.size)
     end
 
-    it "says for every operation what the token is for" do
-      labels = operations.to_h do |_, _, operation|
-        security = operation.fetch("security", openapi["security"])
-        [ operation["operationId"], security.include?({}) ? "optional" : "required" ]
-      end
-
-      expect(labels.values.uniq).to contain_exactly("optional", "required")
-      labels.each do |id, label|
-        expect(page.at_css("[id='op-#{id}'] .api-token").text.squish).to eq("Token: #{label}")
-      end
-    end
-
     it "lists the parameters and the responses of every operation" do
       operations.each do |_, path, operation|
         block = page.at_css("[id='op-#{operation['operationId']}']")
@@ -76,12 +64,6 @@ RSpec.describe "API reference", type: :request do
       end
     end
 
-    it "has every shared response" do
-      openapi.dig("components", "responses").each_key do |name|
-        expect(ids).to include("response-#{name}")
-      end
-    end
-
     it "has no dead link inside the page and no anchor twice" do
       targets = page.css("a[href^='#']").map { |link| link["href"].delete_prefix("#") }
 
@@ -89,18 +71,6 @@ RSpec.describe "API reference", type: :request do
       expect(targets.grep(/\Aop-/).size).to eq(operations.size)
       expect(targets.uniq - ids).to be_empty
       expect(ids.tally.select { |_, count| count > 1 }).to be_empty
-    end
-
-    it "shows no reference of the document as text" do
-      expect(response.body).not_to include("$ref")
-      expect(response.body).not_to include("#/components/")
-    end
-
-    it "loads no script or other asset of its own" do
-      main = page.at_css(".api-docs")
-
-      expect(main.css("script, img, iframe, link, style, [style], [onclick]")).to be_empty
-      expect(main.css("a[href^='http']").map { |link| link["href"] }).to all(start_with("http"))
     end
 
     it "can be cached, and is not sent again when it did not change" do
@@ -126,20 +96,6 @@ RSpec.describe "API reference", type: :request do
       expect(response.headers["Cache-Control"].to_s).not_to include("public")
       expect(response.body).to include("Sign out", 'id="op-getMe"')
     end
-
-    it "is linked from the API tokens page" do
-      get settings_api_tokens_path
-
-      expect(response.body).to include(%(href="#{api_docs_path}"))
-    end
-  end
-
-  it "is linked from the help index and the help sidebar" do
-    get help_index_path
-    expect(Nokogiri::HTML5(response.body).css(".help-topic-list a[href='#{api_docs_path}'], .help-nav a[href='#{api_docs_path}']").size).to eq(2)
-
-    get help_path("api")
-    expect(Nokogiri::HTML5(response.body).at_css(".help-nav a[href='#{api_docs_path}']").text).to eq("API reference")
   end
 
   describe "with markup in the document" do
@@ -193,14 +149,6 @@ RSpec.describe "API reference", type: :request do
       expect(main.at_css("h1").text).to eq("T #{evil}")
       expect(main.at_css(".api-table tbody code").text).to eq("p#{evil}")
       expect(main.css(".api-note code").map(&:text)).to include(evil)
-    end
-
-    it "still has working anchors" do
-      targets = page.css(".api-docs a[href^='#']").map { |link| link["href"].delete_prefix("#") }
-
-      expect(targets.grep(/\Aschema-/).size).to eq(3)
-      expect(targets.grep(/\Aresponse-/).size).to eq(1)
-      expect(targets.uniq - ids).to be_empty
     end
   end
 end

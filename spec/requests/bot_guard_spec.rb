@@ -37,7 +37,7 @@ RSpec.describe "Bot guard", type: :request do
     expect(slots.counts.values).to all(eq(0))
   end
 
-  it "sheds an untrusted visitor when untrusted slots are full" do
+  it "sheds an untrusted visitor with the checking busy page when untrusted slots are full", :aggregate_failures do
     fill(:untrusted, 2)
     get "/"
 
@@ -47,6 +47,9 @@ RSpec.describe "Bot guard", type: :request do
     expect(response.body).to include("busy")
     expect(response.body).to include('href="/session/new"')
     expect(cookies["hk_v"]).to be_present
+    expect(response.body).to include('data-hk-mode="check"')
+    expect(response.body).to include('id="hk-status"')
+    expect(response.body).not_to include("data-hk-reload")
   end
 
   it "puts the check script on an unverified guest page" do
@@ -73,16 +76,6 @@ RSpec.describe "Bot guard", type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(response.body).not_to include("data-hk-mode")
-  end
-
-  it "serves the checking busy page to an unverified guest" do
-    fill(:untrusted, 2)
-    get "/"
-
-    expect(response).to have_http_status(:service_unavailable)
-    expect(response.body).to include('data-hk-mode="check"')
-    expect(response.body).to include('id="hk-status"')
-    expect(response.body).not_to include("data-hk-reload")
   end
 
   it "serves a no-reload busy page to a shed POST" do

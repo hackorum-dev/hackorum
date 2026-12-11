@@ -58,17 +58,7 @@ RSpec.describe PatchCi::GithubClient, :webmock do
     expect(a_request(:get, url).with(query: hash_including("status" => "queued"))).to have_been_made
   end
 
-  it "counts only queued and in_progress as in flight" do
-    stub_status("queued", [ run_json(id: 1, branch: "a", status: "queued") ])
-    stub_status("in_progress", [ run_json(id: 2, branch: "b", status: "in_progress") ])
-    stub_status("requested", [])
-    stub_status("waiting", [])
-    stub_status("pending", [])
-
-    expect(client.in_flight_count).to eq(2)
-  end
-
-  it "also counts requested, waiting and pending as in flight" do
+  it "counts queued, in_progress, requested, waiting and pending as in flight" do
     stub_status("queued", [ run_json(id: 1, branch: "a", status: "queued") ])
     stub_status("in_progress", [ run_json(id: 2, branch: "b", status: "in_progress") ])
     stub_status("requested", [ run_json(id: 3, branch: "c", status: "requested") ])

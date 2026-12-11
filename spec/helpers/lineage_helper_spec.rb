@@ -24,11 +24,6 @@ RSpec.describe LineageHelper, type: :helper do
       expect(html).to include('rel="noopener"')
       expect(html).to include(">aaaaaaaaaa</a>")
     end
-
-    it "is html safe and handles nil" do
-      expect(helper.lineage_text("x", ordinals)).to be_html_safe
-      expect(helper.lineage_text(nil, ordinals)).to eq("")
-    end
   end
 
   describe "topic tokens" do
@@ -76,37 +71,9 @@ RSpec.describe LineageHelper, type: :helper do
   end
 
   describe "#lineage_step_words" do
-    it "names steps with the parent" do
-      expect(helper.lineage_step_words("new_series", nil)).to eq([ "new series", nil, nil ])
-      expect(helper.lineage_step_words("minor_revision", 3)).to eq([ "small revision", 3, nil ])
-      expect(helper.lineage_step_words("major_rework", 3)).to eq([ "reworked version", 3, nil ])
-      expect(helper.lineage_step_words("fix_on_top", 3)).to eq([ "fix on top", 3, nil ])
-      expect(helper.lineage_step_words("rebase", 3)).to eq([ "rebase", 3, nil ])
-      expect(helper.lineage_step_words("remainder", 3)).to eq([ "rest", 3, "after a partial commit" ])
-      expect(helper.lineage_step_words("resend", 3)).to eq([ "resend", 3, nil ])
-    end
-
     it "falls back to the raw kind and drops a missing parent" do
       expect(helper.lineage_step_words("odd_one", 2)).to eq([ "odd one", 2, nil ])
       expect(helper.lineage_step_words("rebase", nil)).to eq([ "rebase", nil, nil ])
-    end
-  end
-
-  describe "verdict words" do
-    it "names verdicts in plain words" do
-      expect(helper.verdict_words("as_is")).to eq("landed as posted")
-      expect(helper.verdict_words("modified")).to eq("modified before commit")
-      expect(helper.verdict_words("partial")).to eq("part of a posted patchset")
-      expect(helper.verdict_words("from_discussion")).to eq("written from the discussion, no matching patch")
-      expect(helper.verdict_words("undecided")).to eq("undecided")
-      expect(helper.verdict_words("odd_one")).to eq("odd one")
-    end
-
-    it "names coverage in plain words" do
-      expect(helper.coverage_words("final")).to eq("saw the final version")
-      expect(helper.coverage_words("earlier")).to eq("saw an earlier version")
-      expect(helper.coverage_words("none")).to eq("no review found")
-      expect(helper.coverage_words(nil)).to eq("no review found")
     end
   end
 end

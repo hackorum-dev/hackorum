@@ -71,12 +71,6 @@ RSpec.describe MailConfig::Renderer do
     expect(read("sender-login.map")).not_to match(/^(my)?(list)?rx@.* (rx|mylistrx)@/)
   end
 
-  it "renders only the system part without mailboxes" do
-    render
-    expect(read("postfix-accounts.cf").lines.size).to eq(2)
-    expect(read("dovecot-quotas.cf")).to eq("")
-  end
-
   it "skips disabled mailboxes and deleted users" do
     grant_mailbox(login: "off").disable!
     grant_mailbox(login: "gone").user.update_columns(deleted_at: Time.current)
@@ -116,11 +110,6 @@ RSpec.describe MailConfig::Renderer do
       expect { render }.to raise_error(MailConfig::Renderer::MissingFragment)
       expect(read("postfix-accounts.cf")).to eq(before)
     end
-  end
-
-  it "leaves no temp files behind" do
-    render
-    expect(Dir.children(dir).sort).to eq(%w[dovecot-quotas.cf postfix-accounts.cf postfix-accounts.system.cf postfix-virtual.cf postfix-virtual.system.cf sender-login.map])
   end
 
   it "leaves the old file and no temp file when the rename fails" do

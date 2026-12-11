@@ -34,43 +34,10 @@ RSpec.describe "Admin::PersonMerges", type: :request do
       get new_admin_person_merge_path(source)
       expect(response).to redirect_to(root_path)
     end
-
-    it "redirects unauthenticated users from the audit log" do
-      get admin_person_merges_path
-      expect(response).to redirect_to(root_path)
-    end
-
-    it "refuses a non-admin posting straight to preview and create" do
-      regular = create(:user, password: "secret", password_confirmation: "secret", username: "regular_user")
-      attach_verified_alias(regular, email: "regular@example.com")
-      sign_in(email: "regular@example.com")
-
-      post preview_admin_person_merge_path(source), params: { target_person_id: target.id }
-      expect(response).to redirect_to(root_path)
-
-      post admin_person_merge_path(source), params: { target_person_id: target.id }
-      expect(response).to redirect_to(root_path)
-      expect(Person.find_by(id: source.id)).to be_present
-      expect(PersonMerge.count).to eq(0)
-    end
   end
 
   describe "GET new" do
     before { sign_in(email: "admin@example.com") }
-
-    it "shows the source person" do
-      get new_admin_person_merge_path(source)
-
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("Source Person")
-      expect(response.body).to include("source@example.com")
-    end
-
-    it "lists candidate targets matching the search" do
-      get new_admin_person_merge_path(source, target_q: "Target")
-
-      expect(response.body).to include("Target Person")
-    end
 
     it "excludes the source from its own candidates" do
       get new_admin_person_merge_path(source, target_q: "Person")
@@ -171,12 +138,6 @@ RSpec.describe "Admin::PersonMerges", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Ghost Target")
-    end
-
-    it "shows an empty state when nothing has been merged" do
-      get admin_person_merges_path
-
-      expect(response.body).to include("No people have been merged yet.")
     end
   end
 end

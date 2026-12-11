@@ -25,7 +25,7 @@ RSpec.describe Lineage::BranchApplier do
                patchset.new(message: m3, parse_error: "broken"), patchset.new(message: m4, nocfbot: true) ]
       report = described_class.new(repo_path: fixture.path, worktrees_dir: File.join(dir, "wt")).call(sets)
 
-      expect(report[m1.id][:status]).to eq("applied")
+      expect(report[m1.id][:status]).to eq("applied"), report[m1.id].inspect
       expect(report[m1.id][:lineage_only]).to be(true)
       expect(report[m2.id][:base_sha]).to eq("deadbeef")
       expect(PatchBranch.find_by(message_id: m2.id)).to eq(existing)

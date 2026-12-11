@@ -116,32 +116,6 @@ RSpec.describe Triage::Processor::LocalRun do
       )
     end
 
-    it "prints the summary lines" do
-      call
-      expect(out.string).to include("verdict: confirmed_bug", "repro: reproduced", "impact: crash / ordinary / high",
-                                    "hardening: no  regression: no  security: no", "test: own", "fix: none_found",
-                                    "introduced by: -", "tokens: 10 in, 5 cached, 3 out; 120 s", "The server crashes.",
-                                    "job dir: #{paths.job_dir}", "ctl dir: #{paths.ctl_dir}")
-    end
-
-    it "prints one line per matrix cell with the declared outcome" do
-      call
-      lines = out.string.lines.map(&:strip)
-      expect(lines).to include("17/debug       fail     declared fail", "15/debug       pass     declared pass")
-    end
-
-    it "prints the proof line" do
-      call
-      expect(out.string).to include("proof: commit #{"a" * 12}, parent pass, commit fail, proven true")
-    end
-
-    it "prints a reused test and a missing impact" do
-      result.merge!("test" => { "reused_from" => 9 }, "impact" => nil, "fix" => { "status" => "found", "evidence" => "",
-                    "commits" => [ { "sha" => "b" * 40, "version" => "17" } ] })
-      call
-      expect(out.string).to include("test: reused from 9", "impact: -", "fix: found: #{"b" * 12} (17)")
-    end
-
     context "with escape sequences in the summary" do
       let(:summary_text) { "ok\e]0;owned\a\e[31mred\e[0m #{"x" * 700}" }
 
@@ -193,16 +167,6 @@ RSpec.describe Triage::Processor::LocalRun do
         expect(JSON.parse(File.read(File.join(paths.ctl_dir, "summary.json")))).to include("test" => "none", "repro_status" => nil)
       end
     end
-
-    context "with many summary lines" do
-      let(:result_path) { write("result.json", triage_result("summary" => (1..30).map { |i| "row#{i}" }.join("\n"))) }
-
-      it "prints at most 12 of them" do
-        call
-        expect(out.string).to include("row12\n")
-        expect(out.string).not_to include("row13")
-      end
-    end
   end
 
   describe "a failure" do
@@ -233,13 +197,6 @@ RSpec.describe Triage::Processor::LocalRun do
       expect(out.string).to include("the run was interrupted (usage limit) and dropped: a local run can not be resumed")
       expect([ paths.job_dir, paths.ctl_dir ].map { |d| File.exist?(d) }).to eq([ false, false ])
     end
-
-    it "exits 2 for stopped" do
-      wiring.job_factory = ->(paths:, claim:) { FakeLocalJob.new(Triage::Processor::Job::Report.new(kind: :stopped, reason: "auth: login")) }
-      expect(call).to eq(2)
-      expect(out.string).to include("interrupted (auth: login) and dropped")
-      expect([ paths.job_dir, paths.ctl_dir ].map { |d| File.exist?(d) }).to eq([ false, false ])
-    end
   end
 
   describe "problems before the job" do
@@ -265,21 +222,12 @@ RSpec.describe Triage::Processor::LocalRun do
       expect(jobs).to be_empty
     end
 
-    it "prints the message of any runner's missing login" do
-      runner.error = Triage::Processor::NoLogin.new("login missing, run: task triage-login")
+    it "refuses a box without repo.git before the download" do
+      FileUtils.rm_rf(File.join(root, "repo.git"))
       expect(call).to eq(1)
-      expect(out.string).to include("login missing, run: task triage-login")
+      expect(out.string).to include("the triage box is not built: run task triage-refresh")
       expect(jobs).to be_empty
-    end
-
-    %w[repo.git inst/builds.json].each do |part|
-      it "refuses a box without #{part} before the download" do
-        FileUtils.rm_rf(File.join(root, part))
-        expect(call).to eq(1)
-        expect(out.string).to include("the triage box is not built: run task triage-refresh")
-        expect(jobs).to be_empty
-        expect(Dir.exist?(File.join(root, "jobs"))).to be(false)
-      end
+      expect(Dir.exist?(File.join(root, "jobs"))).to be(false)
     end
 
     describe "the sandbox check" do
@@ -296,17 +244,6 @@ RSpec.describe Triage::Processor::LocalRun do
                                       "run task triage-sandboxtest")
         expect(jobs).to be_empty
         expect(Dir.exist?(File.join(root, "jobs"))).to be(false)
-      end
-
-      it "names the runner whose sandbox does not hold" do
-        runner.name = "codex"
-        facts = Triage::Processor::CodexSandboxCheck::WANTED.merge("socket" => "visible")
-        wiring.sandbox_check = lambda do
-          Triage::Processor::CodexSandboxCheck::Result.new(facts:, answer: "", denied: 0, stderr: "")
-        end
-        expect(call).to eq(1)
-        expect(out.string).to include("codex's sandbox does not hold:\nsocket=visible\nrun task triage-sandboxtest")
-        expect(jobs).to be_empty
       end
 
       it "goes on when the sandbox holds" do

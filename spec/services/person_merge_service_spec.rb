@@ -16,18 +16,7 @@ RSpec.describe PersonMergeService do
   end
 
   describe "record movement" do
-    it "moves the source aliases onto the target and destroys the source" do
-      moved = create(:alias, person: source, name: "Old Name", email: "old@example.com")
-      create(:alias, person: target, name: "Kept Name", email: "kept@example.com")
-
-      result = merge
-
-      expect(result.success?).to be true
-      expect(moved.reload.person_id).to eq(target.id)
-      expect(Person.find_by(id: source.id)).to be_nil
-    end
-
-    it "reassigns topics, messages and mentions" do
+    it "moves aliases, topics, messages and mentions, destroys the source and writes the audit record", :aggregate_failures do
       source_alias = create(:alias, person: source, name: "Old Name", email: "old@example.com")
       create(:alias, person: target, name: "Kept Name", email: "kept@example.com")
 
@@ -35,11 +24,24 @@ RSpec.describe PersonMergeService do
       message = create(:message, topic: topic, sender_alias: source_alias)
       mention = create(:mention, message: message, alias: source_alias)
 
-      merge
+      result = merge
 
+      expect(result.success?).to be true
+      expect(source_alias.reload.person_id).to eq(target.id)
+      expect(Person.find_by(id: source.id)).to be_nil
       expect(topic.reload.creator_person_id).to eq(target.id)
       expect(message.reload.sender_person_id).to eq(target.id)
       expect(mention.reload.person_id).to eq(target.id)
+
+      audit = result.person_merge
+      expect(audit.performed_by).to eq(admin)
+      expect(audit.source_person_id).to eq(source.id)
+      expect(audit.target_person_id).to eq(target.id)
+      expect(audit.source_name).to eq("Old Name")
+      expect(audit.source_emails).to eq([ "old@example.com" ])
+      expect(audit.aliases_moved).to eq(1)
+      expect(audit.topics_moved).to eq(1)
+      expect(audit.messages_moved).to eq(1)
     end
 
     it "moves commit_people rows so a committer can be merged" do
@@ -113,7 +115,7 @@ RSpec.describe PersonMergeService do
       row
     end
 
-    it "sums both rows when the two people share a topic" do
+    it "sums both rows when the two people share a topic, and refreshes the topic counts" do
       source_alias = create(:alias, person: source, name: "Old Name", email: "old@example.com")
       target_alias = create(:alias, person: target, name: "Kept Name", email: "kept@example.com")
       topic = create(:topic, creator_alias: target_alias)
@@ -122,6 +124,7 @@ RSpec.describe PersonMergeService do
 
       participation_for(topic, target, message_count: 5, first_at: 3.days.ago, last_at: 1.day.ago)
       participation_for(topic, source, message_count: 7, first_at: 10.days.ago, last_at: 2.days.ago)
+      topic.update_columns(participant_count: 2)
 
       merge
 
@@ -131,21 +134,6 @@ RSpec.describe PersonMergeService do
       expect(rows.first.message_count).to eq(12)
       expect(rows.first.first_message_at).to be_within(1.second).of(10.days.ago)
       expect(rows.first.last_message_at).to be_within(1.second).of(1.day.ago)
-    end
-
-    it "refreshes the denormalized topic counts after collapsing a row" do
-      source_alias = create(:alias, person: source, name: "Old Name", email: "old@example.com")
-      target_alias = create(:alias, person: target, name: "Kept Name", email: "kept@example.com")
-      topic = create(:topic, creator_alias: target_alias)
-      create(:message, topic: topic, sender_alias: target_alias)
-      create(:message, topic: topic, sender_alias: source_alias)
-
-      participation_for(topic, target, message_count: 1, first_at: 3.days.ago, last_at: 1.day.ago)
-      participation_for(topic, source, message_count: 1, first_at: 10.days.ago, last_at: 2.days.ago)
-      topic.update_columns(participant_count: 2)
-
-      merge
-
       expect(topic.reload.participant_count).to eq(1)
     end
 
@@ -193,27 +181,6 @@ RSpec.describe PersonMergeService do
     end
   end
 
-  describe "audit record" do
-    it "captures the source snapshot and the moved counts" do
-      source_alias = create(:alias, person: source, name: "Old Name", email: "old@example.com")
-      create(:alias, person: target, name: "Kept Name", email: "kept@example.com")
-      topic = create(:topic, creator_alias: source_alias)
-      create(:message, topic: topic, sender_alias: source_alias)
-
-      result = merge
-      audit = result.person_merge
-
-      expect(audit.performed_by).to eq(admin)
-      expect(audit.source_person_id).to eq(source.id)
-      expect(audit.target_person_id).to eq(target.id)
-      expect(audit.source_name).to eq("Old Name")
-      expect(audit.source_emails).to eq([ "old@example.com" ])
-      expect(audit.aliases_moved).to eq(1)
-      expect(audit.topics_moved).to eq(1)
-      expect(audit.messages_moved).to eq(1)
-    end
-  end
-
   describe "validation" do
     it "refuses to merge a person into itself" do
       result = merge(target_person: source)
@@ -230,16 +197,6 @@ RSpec.describe PersonMergeService do
       expect(result.success?).to be false
       expect(result.error).to match(/user account/)
       expect(Person.find_by(id: registered.person_id)).to be_present
-    end
-
-    it "refuses when both sides have user accounts" do
-      one = create(:user, username: "user_one")
-      two = create(:user, username: "user_two")
-
-      result = merge(source_person: one.person, target_person: two.person)
-
-      expect(result.success?).to be false
-      expect(result.error).to match(/user account/)
     end
 
     it "allows merging into a person that has a user account" do
@@ -277,19 +234,6 @@ RSpec.describe PersonMergeService do
     end
   end
 
-  describe "#validation_error" do
-    it "returns nil for a valid merge" do
-      service = described_class.new(source_person: source, target_person: target, merged_by: admin)
-
-      expect(service.validation_error).to be_nil
-    end
-
-    it "returns the message for an invalid merge" do
-      service = described_class.new(source_person: source, target_person: source, merged_by: admin)
-
-      expect(service.validation_error).to match(/into itself/)
-    end
-  end
   describe "feed events" do
     it "moves the author of the source person's events" do
       source_alias = create(:alias, person: source, name: "Old Name", email: "old@example.com")

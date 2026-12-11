@@ -68,13 +68,11 @@ RSpec.describe "Search commit: selector", type: :service do
     build_query(query).relation.pluck(:id)
   end
 
-  it "has:commit counts both sources and excludes plain" do
+  it "has:commit counts both sources, -has:commit is exactly the topics without links", :aggregate_failures do
     result = ids("has:commit")
     expect(result).to include(reviewed.id, llm_only.id, fresh.id)
     expect(result).not_to include(plain.id)
-  end
 
-  it "-has:commit is exactly the topics without links" do
     expect(ids("-has:commit")).to eq([ plain.id ])
   end
 
@@ -102,13 +100,11 @@ RSpec.describe "Search commit: selector", type: :service do
     expect(result).not_to include(unreleased.id)
   end
 
-  it "matches released prefixes on component boundaries" do
+  it "matches released prefixes on component boundaries, 17 not 170.1", :aggregate_failures do
     expect(ids("commit:[released:1]")).not_to include(backported.id)
     expect(ids("commit:[released:17.3]")).to include(backported.id)
     expect(ids("commit:[released:17.30]")).not_to include(backported.id)
-  end
 
-  it "released:17 does not match 170.1" do
     expect(ids("commit:[released:17]")).not_to include(big_release_topic.id)
     expect(ids("commit:[released:170]")).to include(big_release_topic.id)
   end

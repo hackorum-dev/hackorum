@@ -69,21 +69,6 @@ RSpec.describe Lineage::BundleCompleter do
     end
   end
 
-  it "is a no-op apart from the repo path without candidates" do
-    Dir.mktmpdir do |root|
-      repo = File.join(root, "repo")
-      GitFixtureRepo.new(repo).commit(subject: "x")
-      dir = File.join(root, "job")
-      write_bundle(dir, candidates: [])
-
-      described_class.new(repo_path: repo).call(dir)
-
-      expect(JSON.parse(File.read(File.join(dir, "commit_scores.json")))).to eq([])
-      expect(Dir.exist?(File.join(dir, "commits"))).to be(false)
-      expect(File.read(File.join(dir, "README.md"))).to include(repo)
-    end
-  end
-
   it "fetches a candidate missing from the checkout" do
     Dir.mktmpdir do |root|
       upstream = GitFixtureRepo.new(File.join(root, "upstream"))

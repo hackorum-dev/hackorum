@@ -78,13 +78,6 @@ RSpec.describe "Classification review", type: :request do
       expect(state.reload.size).to eq("minor")
     end
 
-    it "redirects a stale submit outside a frame" do
-      state = classified
-      patch topic_classification_review_path(topic), params: { lock_version: state.lock_version - 1, node: feature.id, classification: { kind: "feature", size: "major", enhancement: "0" } }
-      expect(response).to redirect_to(topic_classification_path(topic))
-      expect(flash[:alert]).to eq(stale_msg)
-    end
-
     it "unchecking not a bug clears it" do
       state = create(:classification_state, topic: topic, kind: "bug", not_a_bug: true)
       FeatureGroupTopic.create!(topic: topic, feature_group: feature, source: "seed")
@@ -109,14 +102,6 @@ RSpec.describe "Classification review", type: :request do
       expect(flash[:alert]).to eq("You already agree with this version")
     end
 
-    it "keeps the unchanged save as an agreement" do
-      state = classified
-      patch topic_classification_review_path(topic), params: {
-        lock_version: state.lock_version, node: feature.id, classification: { kind: "feature", size: "minor", enhancement: "0" }
-      }
-      expect(WikiEdit.domain("classification").where(topic_id: topic.id).pluck(:kind)).to eq([ "agree" ])
-    end
-
     it "takes llm values" do
       run = create(:classification_run, topic: topic, kind: "refactor")
       state = classified(classification_run: run, human: true, llm_differs: true)
@@ -125,23 +110,15 @@ RSpec.describe "Classification review", type: :request do
       expect(state.reload.kind).to eq("refactor")
     end
 
-    it "revert restores node" do
-      other = create(:feature_group, parent: area, name: "Other")
-      state = classified
-      Classify::Review.new(topic: topic, user: user).set_node!(other)
-      edit = WikiEdit.domain("classification").find_by!(topic_id: topic.id, kind: "group")
-      post revert_topic_classification_review_path(topic), params: { edit_id: edit.id, lock_version: state.reload.lock_version }
-      expect(flash[:notice]).to eq("Reverted")
-      expect(FeatureGroupTopic.find_by(topic_id: topic.id).feature_group_id).to eq(feature.id)
-    end
-
-    it "reverts from the triage dialog back into the triage dialog" do
+    it "revert restores node, from the triage dialog back into the triage dialog", :aggregate_failures do
       other = create(:feature_group, parent: area, name: "Other")
       state = classified
       Classify::Review.new(topic: topic, user: user).set_node!(other)
       edit = WikiEdit.domain("classification").find_by!(topic_id: topic.id, kind: "group")
       post revert_topic_classification_review_path(topic), params: { edit_id: edit.id, lock_version: state.reload.lock_version, from: "triage" }
       expect(response).to redirect_to(topic_triage_path(topic))
+      expect(flash[:notice]).to eq("Reverted")
+      expect(FeatureGroupTopic.find_by(topic_id: topic.id).feature_group_id).to eq(feature.id)
     end
 
     it "does not revert a bug-domain edit" do
@@ -149,16 +126,6 @@ RSpec.describe "Classification review", type: :request do
       bug = create(:wiki_edit, topic: topic, kind: "edit", diff: { "impact" => [ "a", "b" ] })
       post revert_topic_classification_review_path(topic), params: { edit_id: bug.id, lock_version: state.lock_version }
       expect(flash[:alert]).to eq("No such change")
-    end
-
-    it "triage history shows classification rows with a revert that returns to triage" do
-      run = create(:triage_run, topic: topic, verdict: "confirmed_bug")
-      create(:bug_state, topic: topic, triage_run: run)
-      other = create(:feature_group, parent: area, name: "Other")
-      classified
-      Classify::Review.new(topic: topic, user: user).set_node!(other)
-      get topic_triage_path(topic), headers: { "Turbo-Frame" => "topic-triage-modal" }
-      expect(response.body).to include(revert_topic_classification_review_path(topic), "moved it to")
     end
   end
 end

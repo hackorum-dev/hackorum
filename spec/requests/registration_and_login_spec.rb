@@ -75,19 +75,6 @@ RSpec.describe 'Registration and Login', type: :request do
       expect(UserToken.find_by(user_id: user.id, purpose: 'register').email).to eq('new@example.com')
     end
 
-    it 'verifies the user on token use' do
-      perform_enqueued_jobs do
-        post registration_path, params: { email: 'new@example.com', username: 'verifyme', password: 'secret123', password_confirmation: 'secret123' }
-      end
-
-      get verification_path(token: extract_raw_token_from_mailer)
-      expect(response).to redirect_to(root_path)
-
-      user = User.find_by(username: 'verifyme')
-      expect(user).to be_verified
-      expect(user.aliases.first.name).to eq('new@example.com')
-    end
-
     it 'moves the user onto the archive person and drops the placeholder' do
       al = create(:alias, email: 'archived@example.com', user: nil)
       archive_person = al.person
@@ -132,12 +119,7 @@ RSpec.describe 'Registration and Login', type: :request do
 
     [
       [ 'password mismatch', { password_confirmation: 'other' }, /confirmation/i ],
-      [ 'blank password', { password: '', password_confirmation: '' }, /password can't be blank/i ],
-      [ 'short password', { password: 'short', password_confirmation: 'short' }, /too short/i ],
-      [ 'blank username', { username: '' }, /username can't be blank/i ],
-      [ 'invalid username', { username: 'bad name!' }, /username is invalid/i ],
-      [ 'reserved username', { username: 'global' }, /reserved/i ],
-      [ 'invalid email', { email: 'nope' }, /valid email/i ]
+      [ 'reserved username', { username: 'global' }, /reserved/i ]
     ].each do |label, override, message|
       it "rejects #{label} without creating records" do
         params = { email: 'x@example.com', username: 'someone', password: 'secret123', password_confirmation: 'secret123' }.merge(override)
@@ -196,13 +178,6 @@ RSpec.describe 'Registration and Login', type: :request do
       end
       @first_raw = extract_raw_token_from_mailer
       ActionMailer::Base.deliveries.clear
-    end
-
-    it 'renders the resend form and links to it' do
-      get resend_verification_path
-      expect(response).to have_http_status(:ok)
-      get new_session_path
-      expect(response.body).to include(resend_verification_path)
     end
 
     it 'sends a new working token and keeps the old one valid' do

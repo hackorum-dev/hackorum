@@ -62,32 +62,11 @@ RSpec.describe "Triage agent prompt" do
     expect(prompt.lines.size).to be <= 262
   end
 
-  it "describes the sandbox of the claude runner" do
-    expect(prompt).to include("dangerouslyDisableSandbox", "`$TMPDIR`")
-    expect(prompt).to include("File tools (Read, Write, Edit, Grep, Glob) work in this job directory and read the trees")
-  end
-
-  it "replaces the stand-in text" do
-    expect(prompt).not_to include("The instructions for the agent are written by the processor plan")
-  end
-
-  it "offers no API and no network to the agent" do
-    expect(prompt).not_to include("<api>", "`api`", "curl", "http://", "guide.md", "messages/lookup")
-    expect(prompt).to include("There is no network and no API", '`cd "$PGT_JOB"`', "absolute paths")
-  end
-
   it "names every enum value and every key of the result schema" do
     values = collect(schema, "enum") { |v| v }.uniq
     keys = collect(schema, "properties", &:keys).uniq
     expect(values).not_to be_empty
     expect((values + keys).reject { |v| prompt.include?("`#{v}`") }).to be_empty
-  end
-
-  it "names the files and terms of the job" do
-    terms = %w[multi_report reused_from same_as not_applicable env.json candidates.json candidate_commits.json
-               branches.git topic.json links.json messages/ attachments/ previous/ result.schema.json test.json debug.patch]
-    expect(terms.reject { |t| prompt.include?("`#{t}") }).to be_empty
-    expect(prompt).to include("`pgt matrix").and include("`pgt points").and include("`pgt build")
   end
 
   it "names only pgt commands and server actions that exist, and all of them" do

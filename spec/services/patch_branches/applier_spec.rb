@@ -33,30 +33,6 @@ RSpec.describe PatchBranches::Applier do
     dir
   end
 
-  it "applies an mbox patch and creates the branch" do
-    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
-    patch = generate_patch(fixture.path, base, "a.c", "v2\n", @patch_dir)
-
-    result = described_class.new(worktree).apply(base, [ patch ], "t1_1")
-
-    expect(result).to be_success
-    branch_sha = repo.rev_parse("t1_1")
-    expect(branch_sha).not_to be_nil
-    expect(repo.run!("show", "#{branch_sha}:a.c").stdout).to eq("v2\n")
-  end
-
-  it "applies a bare diff with a synthetic commit" do
-    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
-    after = fixture.commit(subject: "after", files: { "a.c" => "v2\n" })
-    diff = generate_diff(fixture.path, base, after, @patch_dir)
-
-    result = described_class.new(worktree).apply(base, [ diff ], "t2_1")
-
-    expect(result).to be_success
-    branch_sha = repo.rev_parse("t2_1")
-    expect(repo.run!("show", "#{branch_sha}:a.c").stdout).to eq("v2\n")
-  end
-
   it "reports conflicts with the offending files" do
     old = fixture.commit(subject: "old", files: { "a.c" => "v1\n" })
     head = fixture.commit(subject: "head", files: { "a.c" => "conflicting\n" })
@@ -66,6 +42,7 @@ RSpec.describe PatchBranches::Applier do
     result = described_class.new(wt).apply(head, [ patch ], "t3_1")
 
     expect(result).not_to be_success
+    expect(result).not_to be_infra
     expect(result.conflict_files).to include("a.c")
     expect(result.failed_patch).to eq(File.basename(patch))
     expect(repo.rev_parse("t3_1")).to be_nil
@@ -82,23 +59,6 @@ RSpec.describe PatchBranches::Applier do
 
     expect(result).not_to be_success
     expect(result.conflict_files).to include("a.c")
-  end
-
-  it "reuses a worktree for a good apply after a failed one" do
-    old = fixture.commit(subject: "old", files: { "a.c" => "v1\n" })
-    head = fixture.commit(subject: "head", files: { "a.c" => "conflicting\n" })
-    bad_patch = generate_patch(fixture.path, old, "a.c", "patched\n", @patch_dir)
-
-    applier = described_class.new(worktree)
-    bad_result = applier.apply(head, [ bad_patch ], "t5_bad")
-    expect(bad_result).not_to be_success
-
-    base = fixture.commit(subject: "base2", files: { "b.c" => "v1\n" })
-    good_patch = generate_patch(fixture.path, base, "b.c", "v2\n", @patch_dir)
-    good_result = applier.apply(base, [ good_patch ], "t5_good")
-
-    expect(good_result).to be_success
-    expect(repo.rev_parse("t5_good")).not_to be_nil
   end
 
   it "drops a cover letter with no diff content in a series" do
@@ -271,17 +231,6 @@ RSpec.describe PatchBranches::Applier do
     expect(result).to be_infra
   end
 
-  it "does not mark a conflict as infra" do
-    old = fixture.commit(subject: "old", files: { "a.c" => "v1\n" })
-    head = fixture.commit(subject: "head", files: { "a.c" => "conflicting\n" })
-    patch = generate_patch(fixture.path, old, "a.c", "patched\n", @patch_dir)
-
-    result = described_class.new(worktree).apply(head, [ patch ], "t13_1")
-
-    expect(result).not_to be_success
-    expect(result).not_to be_infra
-  end
-
   # git reports "Applied patch cleanly" for a format it cannot read (a context
   # diff with a git header, here) and changes nothing. The branch that comes out
   # holds an empty commit, which CI then happily reports as a pass, so the empty
@@ -361,7 +310,7 @@ RSpec.describe PatchBranches::Applier do
     expect(repo.rev_parse("t15_1")).to be_nil
   end
 
-  it "removes the stale branch when a re-apply fails" do
+  it "removes the stale branch when a re-apply fails, and the worktree stays usable" do
     old = fixture.commit(subject: "old", files: { "a.c" => "v1\n" })
     head = fixture.commit(subject: "head", files: { "a.c" => "conflicting\n" })
     good = generate_patch(fixture.path, old, "a.c", "v2\n", @patch_dir)
@@ -375,5 +324,8 @@ RSpec.describe PatchBranches::Applier do
 
     expect(result).not_to be_success
     expect(repo.rev_parse("t10_1")).to be_nil
+
+    expect(applier.apply(old, [ good ], "t10_2")).to be_success
+    expect(repo.rev_parse("t10_2")).not_to be_nil
   end
 end

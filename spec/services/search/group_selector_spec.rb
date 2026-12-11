@@ -66,12 +66,10 @@ RSpec.describe "Search group: selector", type: :service do
     expect(ids("-group:nonexistent")).to include(grouped.id, orphan_row.id, ungrouped.id)
   end
 
-  it "has:group excludes null-group rows and ungrouped topics" do
+  it "has:group excludes null-group rows and ungrouped topics, -has:group includes them", :aggregate_failures do
     result = ids("has:group")
     expect(result).to contain_exactly(grouped.id)
-  end
 
-  it "-has:group includes the others" do
     expect(ids("-has:group")).to include(orphan_row.id, ungrouped.id)
   end
 end

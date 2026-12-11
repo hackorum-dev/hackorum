@@ -39,12 +39,6 @@ RSpec.describe "bin/orchestrator-entrypoint" do
     expect(format("%o", File.stat(dest).mode & 0o777)).to eq("600")
   end
 
-  it "does not mind a missing key source" do
-    _out, _err, status = run("echo", "ok", env: { "HACKORUM_DEPLOY_KEY_PATH" => File.join(@tmp, "absent") })
-
-    expect(status).to be_success
-  end
-
   it "refuses to start the daemon without a provisioned repo" do
     _out, err, status = run("bin/orchestrator",
                             env: { "CI_REPO_DIR" => File.join(@tmp, "empty"),

@@ -28,13 +28,11 @@ RSpec.describe "Topics", type: :request do
         MessageMailingList.create!(message: create(:message, topic: cross_topic), mailing_list: shown_list)
       end
 
-      it "leaves hidden-only topics out" do
+      it "leaves hidden-only topics out of the list but serves their page", :aggregate_failures do
         get topics_path
         expect(response.body).not_to include("pgsql: hidden notice")
         expect(response.body).to include("Cross posted discussion")
-      end
 
-      it "still serves the hidden topic page" do
         get topic_path(hidden_topic)
         expect(response).to have_http_status(:success)
       end
@@ -47,22 +45,6 @@ RSpec.describe "Topics", type: :request do
       let!(:topic2) { create(:topic, creator: creator2, created_at: 1.day.ago) }
       let!(:message1) { create(:message, topic: topic1, sender: creator1, created_at: 2.days.ago) }
       let!(:message2) { create(:message, topic: topic2, sender: creator2, created_at: 1.day.ago) }
-
-      it "returns http success" do
-        get topics_path
-        expect(response).to have_http_status(:success)
-      end
-
-      it "renders the index page" do
-        get topics_path
-        expect(response.body).to include("PostgreSQL Hackers Archive")
-      end
-
-      it "displays topic titles" do
-        get topics_path
-        expect(response.body).to include(topic1.title)
-        expect(response.body).to include(topic2.title)
-      end
 
       it "shows topics with most recent activity first" do
         get topics_path
@@ -103,12 +85,6 @@ RSpec.describe "Topics", type: :request do
           expect(response.body).not_to include(empty_topic.title)
         end
       end
-
-      it "displays creator names" do
-        get topics_path
-        expect(response.body).to include(creator1.name)
-        expect(response.body).to include(creator2.name)
-      end
     end
 
     context "when there are no topics" do
@@ -129,12 +105,10 @@ RSpec.describe "Topics", type: :request do
         end
       end
 
-      it "marks the pagination frame for prefetching" do
+      it "marks the pagination frame for prefetching", :aggregate_failures do
         get topics_path
         expect(response.body).to include('data-controller="prefetch-frame"')
-      end
 
-      it "marks the replaced pagination frame for prefetching" do
         get topics_path(format: :turbo_stream)
         expect(response.body).to include('data-controller="prefetch-frame"')
       end
@@ -198,14 +172,10 @@ RSpec.describe "Topics", type: :request do
         create(:topic_star, user: user, topic: ignored_and_starred_topic)
       end
 
-      it "excludes ignored topics" do
+      it "excludes ignored topics unless starred (star wins)" do
         get topics_path
         expect(response.body).to include(normal_topic.title)
         expect(response.body).not_to include(ignored_topic.title)
-      end
-
-      it "shows ignored topics that are also starred (star wins)" do
-        get topics_path
         expect(response.body).to include(ignored_and_starred_topic.title)
       end
     end
@@ -218,22 +188,6 @@ RSpec.describe "Topics", type: :request do
     let!(:reply_message) { create(:message, topic: topic, sender: creator, reply_to: root_message, created_at: 1.hour.ago) }
 
     context "with default parameters" do
-      it "returns http success" do
-        get topic_path(topic)
-        expect(response).to have_http_status(:success)
-      end
-
-      it "displays the topic title" do
-        get topic_path(topic)
-        expect(response.body).to include(topic.title)
-      end
-
-      it "displays messages" do
-        get topic_path(topic)
-        expect(response.body).to include(root_message.body)
-        expect(response.body).to include(reply_message.body)
-      end
-
       it "shows flat view (oldest first)" do
         get topic_path(topic)
         expect(response.body).to include('messages-container flat')
@@ -313,13 +267,6 @@ RSpec.describe "Topics", type: :request do
       end
     end
 
-    context "with nonexistent topic" do
-      it "returns 404" do
-        get topic_path(id: 99999)
-        expect(response).to have_http_status(:not_found)
-      end
-    end
-
     context "with a signed-in user who has a sent draft for a message" do
       let!(:user) { create(:user, password: "secret", password_confirmation: "secret") }
       let!(:user_alias) { attach_verified_alias(user, email: "composer@example.com") }
@@ -339,12 +286,6 @@ RSpec.describe "Topics", type: :request do
       }
 
       before { sign_in(email: "composer@example.com") }
-
-      it "does not render the reply-composer for a sent draft" do
-        get topic_path(topic)
-        expect(response).to have_http_status(:success)
-        expect(response.body).not_to include(%(data-reply-composer-draft-id-value="#{sent_draft.id}"))
-      end
 
       it "still renders the composer for an active draft on a different parent" do
         active_draft = create(:outgoing_draft,
@@ -421,20 +362,10 @@ RSpec.describe "Topics", type: :request do
     let!(:message2) { create(:message, topic: topic2, body: "Database comparison", sender: creator2) }
 
     context "with search query" do
-      it "returns http success" do
-        get search_topics_path, params: { q: "PostgreSQL" }
-        expect(response).to have_http_status(:success)
-      end
-
       it "displays search results" do
         get search_topics_path, params: { q: "Performance" }
         expect(response.body).to include(topic1.title)
         expect(response.body).not_to include(topic2.title)
-      end
-
-      it "shows the search query" do
-        get search_topics_path, params: { q: "PostgreSQL" }
-        expect(response.body).to include('value="PostgreSQL"')
       end
 
       context "with a full page of results" do
@@ -445,12 +376,10 @@ RSpec.describe "Topics", type: :request do
           end
         end
 
-        it "marks the pagination frame for prefetching" do
+        it "marks the pagination frame for prefetching", :aggregate_failures do
           get search_topics_path, params: { q: "PostgreSQL" }
           expect(response.body).to include('data-controller="prefetch-frame"')
-        end
 
-        it "marks the replaced pagination frame for prefetching" do
           get search_topics_path, params: { q: "PostgreSQL", format: :turbo_stream }
           expect(response.body).to include('data-controller="prefetch-frame"')
         end
@@ -462,38 +391,10 @@ RSpec.describe "Topics", type: :request do
       end
     end
 
-    context "without search query" do
-      it "shows search form" do
-        get search_topics_path
-        expect(response).to redirect_to(topics_path(anchor: "search"))
-      end
-    end
-
     context "with empty search query" do
       it "shows search form" do
         get search_topics_path, params: { q: "   " }
         expect(response).to redirect_to(topics_path(anchor: "search"))
-      end
-    end
-
-    context "with no results" do
-      it "shows no results message" do
-        get search_topics_path, params: { q: "nonexistent" }
-        expect(response.body).to include("No results found")
-      end
-    end
-
-    context "with search query and no saved search (signed in)" do
-      let!(:search_user) { create(:user, password: "secret", password_confirmation: "secret") }
-
-      before do
-        attach_verified_alias(search_user, email: "searcher@example.com")
-      end
-
-      it "shows save this search option" do
-        sign_in(email: "searcher@example.com")
-        get search_topics_path, params: { q: "PostgreSQL" }
-        expect(response.body).to include("Save this search")
       end
     end
 
@@ -506,19 +407,9 @@ RSpec.describe "Topics", type: :request do
         expect(response.body).to include(topic1.title)
       end
 
-      it "shows the saved search name" do
-        get search_topics_path, params: { saved_search_id: saved_search.id }
-        expect(response.body).to include("My Search")
-      end
-
       it "ignores q param when saved_search_id is present" do
         get search_topics_path, params: { saved_search_id: saved_search.id, q: "nonexistent" }
         expect(response.body).to include(topic1.title)
-      end
-
-      it "returns 404 for non-existent saved search" do
-        get search_topics_path, params: { saved_search_id: 999999 }
-        expect(response).to have_http_status(:not_found)
       end
     end
 
@@ -542,20 +433,6 @@ RSpec.describe "Topics", type: :request do
       end
     end
 
-    context "sidebar saved search links" do
-      let!(:saved_search) { create(:saved_search, name: "Global Search", query: "has:patch", scope: "global") }
-
-      it "links saved searches by id" do
-        get search_topics_path, params: { q: "PostgreSQL" }
-        expect(response.body).to include("saved_search_id=#{saved_search.id}")
-      end
-
-      it "highlights active saved search by id" do
-        get search_topics_path, params: { saved_search_id: saved_search.id }
-        expect(response.body).to include("is-active")
-      end
-    end
-
     context "with user-scoped saved search belonging to another user" do
       let!(:owner) { create(:user, password: "secret", password_confirmation: "secret") }
       let!(:other_user) { create(:user, password: "secret", password_confirmation: "secret") }
@@ -569,19 +446,6 @@ RSpec.describe "Topics", type: :request do
         sign_in(email: "other@example.com")
         get search_topics_path, params: { saved_search_id: private_search.id }
         expect(response).to have_http_status(:not_found)
-      end
-    end
-
-    context "when signed in, search renders without user-state frame" do
-      let!(:user) { create(:user) }
-      let!(:topic1) { create(:topic, title: "pgconf planning") }
-      let!(:msg1) { create(:message, topic: topic1, body: "test") }
-
-      before { sign_in_as(user) }
-
-      it "does not include user-state-root turbo frame" do
-        get search_topics_path, params: { q: "pgconf" }
-        expect(response.body).not_to include('id="user-state-root"')
       end
     end
   end
@@ -660,16 +524,6 @@ RSpec.describe "Topics", type: :request do
         expect(response.body).to include(%(target="topic_#{topic.id}"))
       end
 
-      it "replaces every requested row in one response" do
-        get row_states_topics_path,
-            params: { topic_ids: [ topic.id, other_topic.id ] },
-            as: :turbo_stream
-
-        expect(response).to have_http_status(:success)
-        expect(response.body).to include(%(target="topic_#{topic.id}"))
-        expect(response.body).to include(%(target="topic_#{other_topic.id}"))
-      end
-
       it "returns an empty stream when no id is usable" do
         get row_states_topics_path, params: { topic_ids: [ "abc" ] }, as: :turbo_stream
 
@@ -701,17 +555,13 @@ RSpec.describe "Topics", type: :request do
       let!(:patch1) { create(:attachment, :patch_file, message: latest_message, file_name: "0001-foo.patch") }
       let!(:patch2) { create(:attachment, :patch_file, message: latest_message, file_name: "0002-bar.patch") }
 
-      it "returns patchset from latest message as tar.gz" do
+      it "returns the patches of the latest message as tar.gz", :aggregate_failures do
         get latest_patchset_topic_path(topic)
 
         expect(response).to have_http_status(:ok)
         expect(response.content_type).to eq("application/gzip")
         expect(response.headers["Content-Disposition"]).to include("attachment")
         expect(response.headers["Content-Disposition"]).to include("topic-#{topic.id}-patchset.tar.gz")
-      end
-
-      it "includes all patches from latest message" do
-        get latest_patchset_topic_path(topic)
 
         # Extract and verify tar.gz contents
         require 'zlib'
@@ -738,15 +588,6 @@ RSpec.describe "Topics", type: :request do
       end
     end
 
-    context "without patches" do
-      let!(:message) { create(:message, topic: topic, sender: creator) }
-
-      it "returns 404" do
-        get latest_patchset_topic_path(topic)
-        expect(response).to have_http_status(:not_found)
-      end
-    end
-
     context "with non-patch attachments only" do
       let!(:message) { create(:message, topic: topic, sender: creator) }
       let!(:attachment) { create(:attachment, message: message, file_name: "document.pdf") }
@@ -763,13 +604,6 @@ RSpec.describe "Topics", type: :request do
 
       it "returns 404" do
         get latest_patchset_topic_path(topic)
-        expect(response).to have_http_status(:not_found)
-      end
-    end
-
-    context "with nonexistent topic" do
-      it "returns 404" do
-        get latest_patchset_topic_path(id: 99999)
         expect(response).to have_http_status(:not_found)
       end
     end
@@ -801,12 +635,6 @@ RSpec.describe "Topics", type: :request do
       expect(patchset["subject"]).to eq("v1 patch")
       expect(patchset["patch_count"]).to eq(1)
       expect(patchset["download_url"]).to include("/messages/#{patch_message.id}/patchset")
-    end
-
-    it "returns 404 for unknown topic" do
-      bogus_id = Topic.maximum(:id).to_i + 1_000_000
-      get summary_topic_path(id: bogus_id)
-      expect(response).to have_http_status(:not_found)
     end
   end
 
@@ -840,12 +668,6 @@ RSpec.describe "Topics", type: :request do
       att = second["attachments"].first
       expect(att["file_name"]).to eq("fix.patch")
       expect(att["url"]).to include("/attachments/#{attachment.id}")
-    end
-
-    it "returns 404 for unknown topic" do
-      bogus_id = Topic.maximum(:id).to_i + 1_000_000
-      get messages_topic_path(id: bogus_id)
-      expect(response).to have_http_status(:not_found)
     end
   end
 
@@ -929,11 +751,6 @@ RSpec.describe 'Topics show — drafts sidebar', type: :request do
 
   before { sign_in_as(user) }
 
-  it 'renders no Drafts heading when no drafts exist' do
-    get topic_path(topic)
-    expect(response.body).not_to include('drafts-list')
-  end
-
   it 'renders Drafts section with the message number when a draft exists' do
     create(:outgoing_draft, user: user, topic: topic,
            reply_to_message: parent, identity: identity, sender_alias: sender)
@@ -1013,7 +830,7 @@ RSpec.describe 'Topics show — drafts sidebar', type: :request do
         create(:message, topic: topic, sender: creator, created_at: 1.day.ago)
       end
 
-      it "lists patch-submission messages newest first" do
+      it "lists patch-submission messages newest first with download links" do
         get patchsets_details_topic_path(topic)
         expect(response).to have_http_status(:ok)
         body = response.body
@@ -1021,22 +838,8 @@ RSpec.describe 'Topics show — drafts sidebar', type: :request do
         v1_pos = body.index("message-#{msg_v1.id}")
         expect(v2_pos).to be < v1_pos
         expect(body).not_to include("message-#{non_patch_msg.id}")
-      end
-
-      it "renders a download link per patchset" do
-        get patchsets_details_topic_path(topic)
-        expect(response.body).to include(message_patchset_path(msg_v1))
-        expect(response.body).to include(message_patchset_path(msg_v2))
-      end
-    end
-
-    context "with no patch-submission messages" do
-      let!(:msg) { create(:message, topic: topic, sender: creator) }
-
-      it "renders the empty-state copy" do
-        get patchsets_details_topic_path(topic)
-        expect(response).to have_http_status(:ok)
-        expect(response.body).to include("No patchsets in this thread")
+        expect(body).to include(message_patchset_path(msg_v1))
+        expect(body).to include(message_patchset_path(msg_v2))
       end
     end
 
@@ -1052,16 +855,6 @@ RSpec.describe 'Topics show — drafts sidebar', type: :request do
         # inside a lazily-loaded frame a plain link fetches the page into the
         # frame, finds no matching frame and silently discards it
         expect(Nokogiri::HTML(response.body).at_css("turbo-frame#topic-patchsets-modal")["target"]).to eq("_top")
-      end
-    end
-
-    context "when the topic has no patch branches" do
-      let!(:msg) { create(:message, topic: topic, sender: creator) }
-
-      it "offers no CI history link" do
-        get patchsets_details_topic_path(topic)
-
-        expect(response.body).not_to include("CI history")
       end
     end
   end

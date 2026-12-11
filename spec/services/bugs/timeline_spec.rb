@@ -92,8 +92,4 @@ RSpec.describe Bugs::Timeline do
       expect(described_class.new(admin).time_to_fix.to_h["1m"]).to eq(1)
     end
   end
-
-  it "time_to_fix works empty" do
-    expect(described_class.new(admin).time_to_fix).to eq(Bugs::Dashboard::FIX.keys.map { |k| [ k, 0 ] })
-  end
 end

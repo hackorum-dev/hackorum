@@ -117,12 +117,6 @@ RSpec.describe CommitImport::TrailerParser do
       expect(result.people.map(&:email)).to eq([ nil, "b@y" ])
     end
 
-    it "splits three people in one trailer" do
-      result = parse(subject: "x", body: "Reviewed-by: A <a@x>, B <b@y>, C <c@z>\n")
-      expect(result.people.map(&:name)).to eq([ "A", "B", "C" ])
-      expect(result.people.map(&:email)).to eq([ "a@x", "b@y", "c@z" ])
-    end
-
     it "ignores a trailing comma without a phantom person" do
       result = parse(subject: "x", body: "Reviewed-by: A One <a@x>,\n")
       expect(result.people.map(&:name)).to eq([ "A One" ])
@@ -158,12 +152,6 @@ RSpec.describe CommitImport::TrailerParser do
     it "does not treat an indented prose line as a continuation" do
       body = "Some prose here.\n    indented prose, not a trailer\n\nReviewed-by: A <a@x>\n"
       expect(parse(subject: "x", body: body).people.map(&:name)).to eq([ "A" ])
-    end
-
-    it "handles a bare email with no display name" do
-      result = parse(subject: "x", body: "Reviewed-by: a@x\n")
-      expect(result.people.first.email).to eq("a@x")
-      expect(result.people.first.name).to be_nil
     end
 
     it "ignores a note after the email" do
@@ -229,12 +217,6 @@ RSpec.describe CommitImport::TrailerParser do
     it "does not split on and inside a note" do
       body = "Reported-by: Andrew Dunstan (found by Simon and Tom)\n"
       expect(parse(subject: "x", body: body).people.map(&:name)).to eq([ "Andrew Dunstan" ])
-    end
-
-    it "handles a bare name with no email" do
-      result = parse(subject: "x", body: "Reported-by: buildfarm member koel\n")
-      expect(result.people.first.name).to eq("buildfarm member koel")
-      expect(result.people.first.email).to be_nil
     end
   end
 

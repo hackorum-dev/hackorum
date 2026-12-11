@@ -17,46 +17,19 @@ RSpec.describe "Settings::SavedSearches", type: :request do
   end
 
   describe "GET /settings/saved_searches" do
-    it "lists the current user's saved searches" do
-      user = create(:user)
-      search = create(:saved_search, name: "My Search", query: "is:open", scope: "user", user: user)
-      sign_in(user)
-
-      get settings_saved_searches_path
-      expect(response).to have_http_status(:success)
-      expect(response.body).to include("My Search")
-    end
-
-    it "does not list other users' saved searches" do
+    it "lists own searches and user templates, not other users' searches" do
       user = create(:user)
       other = create(:user)
+      create(:saved_search, name: "My Search", query: "is:open", scope: "user", user: user)
       create(:saved_search, name: "Other Search", query: "is:closed", scope: "user", user: other)
-      sign_in(user)
-
-      get settings_saved_searches_path
-      expect(response).to have_http_status(:success)
-      expect(response.body).not_to include("Other Search")
-    end
-
-    it "lists system-defined user templates" do
-      user = create(:user)
       create(:saved_search, name: "Template Search", query: "is:unread", scope: "user", user: nil)
       sign_in(user)
 
       get settings_saved_searches_path
       expect(response).to have_http_status(:success)
+      expect(response.body).to include("My Search")
       expect(response.body).to include("Template Search")
-    end
-
-    it "lists global searches with hide/show controls" do
-      user = create(:user)
-      create(:saved_search, name: "Global Inbox", query: "in:inbox", scope: "global")
-      sign_in(user)
-
-      get settings_saved_searches_path
-      expect(response).to have_http_status(:success)
-      expect(response.body).to include("Global Inbox")
-      expect(response.body).to include("Global Searches")
+      expect(response.body).not_to include("Other Search")
     end
   end
 

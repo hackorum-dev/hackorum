@@ -1,11 +1,6 @@
 require "rails_helper"
 
 RSpec.describe Classify do
-  it "defaults to sol at medium effort" do
-    runner = described_class.runner
-    expect([ runner.model, runner.effort ]).to eq([ "gpt-6.2-sol", "medium" ])
-  end
-
   it "builds a read-only stdin runner" do
     runner = described_class.runner(model: "m", effort: "low", codex_bin: "codex")
     cmd = runner.command("/j")

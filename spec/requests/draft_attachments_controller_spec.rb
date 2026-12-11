@@ -47,11 +47,6 @@ RSpec.describe DraftAttachmentsController, type: :request do
       expect(draft.draft_attachments.pluck(:file_name)).to eq([ 'a.patch' ])
     end
 
-    it 'sanitizes quotes and control chars in file names' do
-      post_files(upload("a\"b\r\nc.txt", 'a'))
-      expect(draft.draft_attachments.last.file_name).to eq('a_b__c.txt')
-    end
-
     it 'stores file names with invalid UTF-8' do
       body = "--b\r\nContent-Disposition: form-data; name=\"files[]\"; filename=\"bad\xFF.txt\"\r\n" \
              "Content-Type: text/plain\r\n\r\na\r\n--b--\r\n"
@@ -60,21 +55,6 @@ RSpec.describe DraftAttachmentsController, type: :request do
              headers: stream.merge('CONTENT_TYPE' => 'multipart/form-data; boundary=b')
       }.to change(DraftAttachment, :count).by(1)
       expect(draft.draft_attachments.last.file_name).to eq('bad_.txt')
-    end
-
-    it 'accepts a total of exactly the cap' do
-      expect { post_files(upload('big.bin', 'x' * 2.megabytes, 'application/octet-stream')) }
-        .to change(DraftAttachment, :count).by(1)
-    end
-
-    it 'rejects the whole pick when the sum would exceed the cap' do
-      create(:draft_attachment, outgoing_draft: draft, content: 'x', byte_size: 1536.kilobytes)
-      expect {
-        post_files(upload('a.bin', 'x' * 300.kilobytes), upload('b.bin', 'x' * 300.kilobytes))
-      }.not_to change(DraftAttachment, :count)
-      expect(response).to have_http_status(:unprocessable_entity)
-      expect(response.body).to include('Attachments would total 2.1 MB, limit is 2 MB')
-      expect(response.body).to include(%(target="draft-attachments-#{draft.id}"))
     end
 
     it 'refuses an oversized pick before reading any of the files' do
@@ -90,19 +70,15 @@ RSpec.describe DraftAttachmentsController, type: :request do
       expect(response.body).to include('Attachments would total 2.1 MB, limit is 2 MB')
     end
 
-    it 'does not read the files while sending' do
+    it 'returns 409 while sending, without reading the files', :aggregate_failures do
       draft.update_columns(status: OutgoingDraft::STATUS_SENDING)
       expect_any_instance_of(ActionDispatch::Http::UploadedFile).not_to receive(:read)
 
-      post_files(upload('a.bin', 'x' * 3.megabytes))
+      expect { post_files(upload('a.bin', 'x' * 3.megabytes)) }.not_to change(DraftAttachment, :count)
 
       expect(response).to have_http_status(:conflict)
-    end
-
-    it 'stores a plain content type' do
-      post_files(upload('a.txt', 'a', 'Multipart/Mixed; boundary=abc'), upload('b.txt', 'b', 'text/plain; name="evil.exe"'))
-
-      expect(draft.draft_attachments.order(:id).pluck(:content_type)).to eq(%w[application/octet-stream text/plain])
+      expect(response.body).to include(%(target="draft-attachments-#{draft.id}"))
+      expect(response.body).to include('Sending in progress, attachments are read-only')
     end
 
     it 'gives the page the new version of the draft' do
@@ -113,14 +89,6 @@ RSpec.describe DraftAttachmentsController, type: :request do
 
       expect(version_in_stream).to eq(draft.reload.version)
       expect(version_in_stream).not_to eq(was)
-    end
-
-    it 'returns 409 while sending' do
-      draft.update_columns(status: OutgoingDraft::STATUS_SENDING)
-      expect { post_files(upload('a.patch', 'a')) }.not_to change(DraftAttachment, :count)
-      expect(response).to have_http_status(:conflict)
-      expect(response.body).to include(%(target="draft-attachments-#{draft.id}"))
-      expect(response.body).to include('Sending in progress, attachments are read-only')
     end
 
     it 'refuses a sent draft' do

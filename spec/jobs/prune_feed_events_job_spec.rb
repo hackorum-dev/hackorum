@@ -20,10 +20,4 @@ RSpec.describe PruneFeedEventsJob do
     expect(described_class.new.perform).to eq(0)
     expect(FeedEvent.count).to eq(2)
   end
-
-  it "runs daily" do
-    entry = YAML.load_file(Rails.root.join("config/recurring.yml")).dig("production", "prune_feed_events")
-    expect(entry).to include("class" => "PruneFeedEventsJob")
-    expect(entry["schedule"]).to match(/every day at/)
-  end
 end

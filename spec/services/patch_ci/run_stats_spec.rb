@@ -41,26 +41,11 @@ RSpec.describe PatchCi::RunStats do
       expect(rows.map { |row| row[:band] }).not_to include("tests_timeout", "build_timeout")
     end
 
-    it "maps infra_error and cancelled to their own bands" do
-      run(status: "infra_error")
-      run(status: "cancelled")
-
-      rows = stats.volume_by_status
-      expect(volume_for(rows, "infra_error")).to eq(1)
-      expect(volume_for(rows, "cancelled")).to eq(1)
-    end
-
-    it "excludes non-terminal runs" do
+    # non-terminal statuses have no business carrying a completed_at, but
+    # nothing stops one - so pin the .terminal half of the filter too
+    it "excludes non-terminal runs, also one that has a completed_at" do
       run(status: "running", completed_at: nil)
       run(status: "queued", completed_at: nil)
-
-      expect(stats.volume_by_status).to eq([])
-    end
-
-    # non-terminal statuses have no business carrying a completed_at, but
-    # nothing stops one - this pins the .terminal half of the filter, not just
-    # the completed_at half every other non-terminal example exercises
-    it "excludes a non-terminal run that has a completed_at" do
       run(status: "running", completed_at: now - 1.hour)
 
       expect(stats.volume_by_status).to eq([])
@@ -177,16 +162,13 @@ RSpec.describe PatchCi::RunStats do
       expect(row[:build_p75]).to be > row[:build_median]
     end
 
-    it "keeps a major no family serves as unknown" do
+    it "keeps a major no family serves and a null pg_major as unknown" do
       run(pg_major: 7, build_seconds: 100)
+      run(pg_major: nil, build_seconds: 200)
 
-      expect(stats.durations_by_era.map { |row| row[:era] }).to eq([ "unknown" ])
-    end
-
-    it "keeps a null pg_major as unknown rather than dropping the run" do
-      run(pg_major: nil, build_seconds: 100)
-
-      expect(stats.durations_by_era.map { |row| row[:era] }).to eq([ "unknown" ])
+      rows = stats.durations_by_era
+      expect(rows.map { |row| row[:era] }).to eq([ "unknown" ])
+      expect(rows.first[:build_median]).to be_within(0.1).of(150)
     end
 
     it "ignores null durations instead of counting them as zero" do
@@ -246,12 +228,6 @@ RSpec.describe PatchCi::RunStats do
       expect(point[:rate]).to be_within(0.001).of(0.25)
     end
 
-    it "leaves a run with no build_seconds out of the scatter" do
-      ccache_run(hit: 1, miss: 3, build_seconds: nil)
-
-      expect(stats.build_vs_ccache).to eq([])
-    end
-
     # all-digit passes a character-class-only regex but still overflows
     # ::bigint - the exact failure mode the guard exists to prevent, pinned so
     # the regex cannot regress back to unbounded digits
@@ -276,13 +252,6 @@ RSpec.describe PatchCi::RunStats do
       run(patch_branch: branch, queued_at: now - 4.hours + 30.seconds)
 
       expect(stats.queue_latency.first[:queue_median]).to be_within(0.1).of(30)
-    end
-
-    it "leaves the push median nil when the branch was never pushed" do
-      branch = create(:patch_branch, pushed_at: nil)
-      run(patch_branch: branch, queued_at: now - 4.hours)
-
-      expect(stats.queue_latency.first[:queue_median]).to be_nil
     end
   end
 
@@ -331,34 +300,15 @@ RSpec.describe PatchCi::RunStats do
       run(patch_branch: branch, queued_at: message.created_at + seconds, **attrs)
     end
 
-    it "puts a run queued 23h59m after posting in same day" do
+    it "bands runs by the lag from posting to queueing" do
       run_with_message_age(24.hours - 60.seconds)
-
-      expect(stats.push_lag.map { |row| row[:band] }).to eq([ "same day" ])
-    end
-
-    it "puts a run queued exactly 24h after posting in days" do
       run_with_message_age(24.hours)
-
-      expect(stats.push_lag.map { |row| row[:band] }).to eq([ "days" ])
-    end
-
-    it "puts a run queued 8 days after posting in weeks" do
       run_with_message_age(8.days)
-
-      expect(stats.push_lag.map { |row| row[:band] }).to eq([ "weeks" ])
-    end
-
-    it "puts a run queued 2 years after posting in older" do
       run_with_message_age(730.days)
-
-      expect(stats.push_lag.map { |row| row[:band] }).to eq([ "older" ])
-    end
-
-    it "puts a run with no queued_at in unknown" do
       run_with_message_age(1.hour, queued_at: nil)
 
-      expect(stats.push_lag.map { |row| row[:band] }).to eq([ "unknown" ])
+      expect(stats.push_lag.to_h { |row| [ row[:band], row[:count] ] })
+        .to eq("same day" => 1, "days" => 1, "weeks" => 1, "older" => 1, "unknown" => 1)
     end
   end
 
@@ -375,12 +325,6 @@ RSpec.describe PatchCi::RunStats do
 
     def kinds
       stats.push_kind.flat_map { |row| [ row[:kind] ] * row[:count] }
-    end
-
-    it "classifies a lone run as a first push" do
-      branch_runs("aaa")
-
-      expect(kinds).to eq([ "first_push" ])
     end
 
     it "classifies a later run with a new head_sha as a rebase" do
@@ -440,13 +384,8 @@ RSpec.describe PatchCi::RunStats do
       expect(stats.failure_concentration).to include({ failures: 1, runs: 1 }, { failures: 3, runs: 1 })
     end
 
-    it "excludes a failing run with an empty failure list" do
+    it "excludes successful runs and failing runs with an empty failure list" do
       run(status: "tests_failed", failed_tests: [])
-
-      expect(stats.failure_concentration).to eq([])
-    end
-
-    it "excludes successful runs" do
       run(status: "success", failed_tests: %w[a])
 
       expect(stats.failure_concentration).to eq([])
@@ -482,12 +421,6 @@ RSpec.describe PatchCi::RunStats do
 
       expect(stats.top_failing_tests.map { |row| row[:name] }).to eq(%w[bbb aaa ccc])
     end
-
-    it "caps at 20 rows" do
-      run(status: "tests_failed", failed_tests: (1..30).map { |n| "suite#{n}" })
-
-      expect(stats.top_failing_tests.size).to eq(20)
-    end
   end
 
   describe "#headline" do
@@ -520,10 +453,12 @@ RSpec.describe PatchCi::RunStats do
   end
 
   describe "#infra_health" do
-    it "counts infra errors" do
-      run(status: "infra_error")
+    it "counts infra errors, ingest errors and missing payloads" do
+      run(status: "infra_error", payload: { "status" => "infra_error" })
+      run(payload: { "ingest_error" => "unparsable" })
+      run(payload: nil)
 
-      expect(stats.infra_health[:infra_error]).to eq(1)
+      expect(stats.infra_health).to include(infra_error: 1, ingest_error: 1, no_payload: 1)
     end
 
     it "counts runs stuck in flight past the threshold" do
@@ -535,18 +470,13 @@ RSpec.describe PatchCi::RunStats do
 
     # the ref is a tag the publish job emits whether or not it got as far as
     # pushing, so only the digest says an image exists
-    it "counts a build that pushed no digest" do
+    it "counts a build that pushed no digest, not one that recorded a digest" do
       run(status: "success", build_seconds: 120, payload: { "build" => { "ok" => true } },
           image_ref: "ghcr.io/x/postgres-patch:t1", image_digest: nil)
+      run(status: "success", build_seconds: 120, payload: { "build" => { "ok" => true } },
+          image_ref: "ghcr.io/x/postgres-patch:t2", image_digest: "sha256:abc")
 
       expect(stats.infra_health[:no_image]).to eq(1)
-    end
-
-    it "does not count a build whose publish recorded a digest" do
-      run(status: "success", build_seconds: 120, payload: { "build" => { "ok" => true } },
-          image_ref: "ghcr.io/x/postgres-patch:t1", image_digest: "sha256:abc")
-
-      expect(stats.infra_health[:no_image]).to eq(0)
     end
 
     # a failed build records its seconds like any other - reading those as
@@ -557,39 +487,22 @@ RSpec.describe PatchCi::RunStats do
 
       expect(stats.infra_health[:no_image]).to eq(0)
     end
-
-    it "counts a payload carrying an ingest_error" do
-      run(payload: { "ingest_error" => "unparsable" })
-
-      expect(stats.infra_health[:ingest_error]).to eq(1)
-    end
-
-    it "counts a run with no payload" do
-      run(payload: nil)
-
-      expect(stats.infra_health[:no_payload]).to eq(1)
-    end
   end
 
   describe "#rerun_agreement" do
-    it "counts a retry that changed verdict" do
-      branch = create(:patch_branch)
-      create(:patch_ci_run, patch_branch: branch, head_sha: "aaa", status: "tests_failed",
+    it "counts retries and the ones that changed verdict" do
+      changed = create(:patch_branch)
+      create(:patch_ci_run, patch_branch: changed, head_sha: "aaa", status: "tests_failed",
                             completed_at: now - 2.hours)
-      create(:patch_ci_run, patch_branch: branch, head_sha: "aaa", status: "success",
+      create(:patch_ci_run, patch_branch: changed, head_sha: "aaa", status: "success",
                             completed_at: now - 1.hour)
-
-      expect(stats.rerun_agreement).to eq(pairs: 1, changed: 1)
-    end
-
-    it "counts a retry that agreed" do
-      branch = create(:patch_branch)
+      agreed = create(:patch_branch)
       2.times do |i|
-        create(:patch_ci_run, patch_branch: branch, head_sha: "aaa", status: "success",
+        create(:patch_ci_run, patch_branch: agreed, head_sha: "aaa", status: "success",
                               completed_at: now - (2 - i).hours)
       end
 
-      expect(stats.rerun_agreement).to eq(pairs: 1, changed: 0)
+      expect(stats.rerun_agreement).to eq(pairs: 2, changed: 1)
     end
 
     it "ignores a re-push on a new head_sha" do

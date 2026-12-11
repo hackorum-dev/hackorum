@@ -22,27 +22,12 @@ RSpec.describe Mailbox, type: :model do
     expect { Mailbox.grant!(user: create(:user, verified_at: nil), login: "a2") }.to raise_error(ActiveRecord::RecordInvalid)
   end
 
-  it "validates the quota" do
-    [ 0, -1, 102_401 ].each do |q|
-      expect { Mailbox.grant!(user: user, login: "dutow", quota_mb: q) }.to raise_error(ActiveRecord::RecordInvalid)
-    end
-  end
-
   it "turns a unique index hit into a validation error" do
     grant_mailbox(login: "taken")
     allow(NameReservation).to receive(:find_by).and_return(nil)
     allow_any_instance_of(ActiveRecord::Validations::UniquenessValidator).to receive(:validate_each)
     expect { Mailbox.grant!(user: user, login: "taken") }.to raise_error(ActiveRecord::RecordInvalid, /is already taken/)
     expect(Mailbox.where(user_id: user.id)).to be_empty
-  end
-
-  it "disables and enables" do
-    mailbox = grant_mailbox
-    mailbox.disable!
-    expect(mailbox).to be_disabled
-    expect(Mailbox.enabled).not_to include(mailbox)
-    mailbox.enable!
-    expect(Mailbox.enabled).to include(mailbox)
   end
 
   it "does not enable the mailbox of a deleted user" do

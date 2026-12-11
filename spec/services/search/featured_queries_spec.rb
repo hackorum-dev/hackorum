@@ -37,11 +37,11 @@ RSpec.describe "Featured and guide search queries", type: :service do
     [ validated.warnings + built.warnings, built.relation ]
   end
 
-  (featured + guide_examples).each do |query|
-    it "runs '#{query}' without warnings" do
+  it "runs every featured and guide query without warnings", :aggregate_failures do
+    (featured + guide_examples).each do |query|
       warnings, relation = run_query(query)
 
-      expect(warnings).to be_empty
+      expect([ query, warnings ]).to eq([ query, [] ])
       expect { relation.to_a }.not_to raise_error
     end
   end

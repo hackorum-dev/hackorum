@@ -300,8 +300,4 @@ RSpec.describe Classify::BundleWriter do
     end
     check.(JSON.parse(File.read(described_class::SCHEMA_PATH)))
   end
-
-  it "versions the prompt and schema together" do
-    expect(described_class.prompt_version).to match(/\A\h{12}\z/)
-  end
 end

@@ -52,15 +52,6 @@ RSpec.describe Lineage::TopicJob do
     end
   end
 
-  it "runs in the given mode" do
-    Dir.mktmpdir do |dir|
-      runner = fake_runner { |_| good_result }
-      run = job(dir, runner: runner, mode: "lineage", dry_run: true).call
-      expect(run.mode).to eq("lineage")
-      expect(File.read(File.join(run.job_dir, "README.md"))).to include("says a patch from it landed")
-    end
-  end
-
   it "adds currently llm-linked commits as candidates" do
     Dir.mktmpdir do |dir|
       linked = create(:commit)

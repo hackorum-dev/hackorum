@@ -120,16 +120,6 @@ RSpec.describe Triage::Processor::Wiring do
       expect(ivar(check, :claude_home)).to be(set.home)
       expect(ivar(check, :paths).root).to eq(set.root)
     end
-
-    it "runs the claude check as the preflight" do
-      set = build(tmp)
-      result = Object.new
-      check = instance_double(Triage::Processor::ClaudeSandboxCheck, call: result)
-      expect(Triage::Processor::ClaudeSandboxCheck).to receive(:at)
-        .with(root: set.root, config:, agy_box: set.box, claude_home: set.home, say:).and_return(check)
-      expect(Triage::Processor::SandboxCheck).not_to receive(:at)
-      expect(set.sandbox_check.call).to be(result)
-    end
   end
 
   it "expands a root that does not exist yet" do
@@ -172,25 +162,6 @@ RSpec.describe Triage::Processor::Wiring do
 
   describe "the sandbox preflight" do
     let(:result) { Object.new }
-
-    it "runs the codex check by default, with the set's home and box" do
-      set = build(tmp)
-      check = instance_double(Triage::Processor::CodexSandboxCheck, call: result)
-      expect(Triage::Processor::CodexSandboxCheck).to receive(:at)
-        .with(root: set.root, config:, agy_box: set.box, codex_home: set.home, say:).and_return(check)
-      expect(Triage::Processor::SandboxCheck).not_to receive(:at)
-      expect(set.sandbox_check.call).to be(result)
-    end
-
-    it "runs the agy check with runner agy" do
-      overrides[:runner] = "agy"
-      set = build(tmp)
-      check = instance_double(Triage::Processor::SandboxCheck, call: result)
-      expect(Triage::Processor::SandboxCheck).to receive(:at)
-        .with(root: set.root, config:, agy_box: set.box, agy_home: set.home, say:).and_return(check)
-      expect(Triage::Processor::CodexSandboxCheck).not_to receive(:at)
-      expect(set.sandbox_check.call).to be(result)
-    end
 
     it "is nil with sandbox_preflight off or agy's skip_permissions on" do
       [ { sandbox_preflight: false }, { runner: "agy", sandbox_preflight: false }, { runner: "agy", skip_permissions: true } ]

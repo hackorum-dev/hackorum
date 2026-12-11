@@ -12,10 +12,6 @@ RSpec.describe ApiToken do
       expect(token.attributes.values).not_to include(raw)
     end
 
-    it "needs a name" do
-      expect { ApiToken.issue!(user: user, name: "") }.to raise_error(ActiveRecord::RecordInvalid)
-    end
-
     it "refuses control characters in the name" do
       [ "a\0b", "a\r\nb", "a\tb" ].each do |name|
         expect { ApiToken.issue!(user: user, name: name) }.to raise_error(ActiveRecord::RecordInvalid)

@@ -63,7 +63,7 @@ RSpec.describe AgenticReviews::ThreadReviews do
       thread.history.first.rows.find { |r| r.fid == fid }
     end
 
-    it "builds fid cells" do
+    it "builds fid cells, open rows first, then closed, each by fid", :aggregate_failures do
       f1 = row_for("F1")
       expect(f1.cells).to eq(1 => [ :open, "red" ], 2 => :gap, 3 => nil, 4 => :fixed, 5 => nil)
       expect([ f1.status, f1.status_version ]).to eq([ :fixed, 4 ])
@@ -81,16 +81,14 @@ RSpec.describe AgenticReviews::ThreadReviews do
       f4 = row_for("F4")
       expect(f4.cells).to eq(1 => nil, 2 => nil, 3 => :fixed, 4 => nil, 5 => nil)
       expect([ f4.status, f4.status_version ]).to eq([ :fixed, 3 ])
-    end
 
-    it "orders open rows first, then closed, each by fid" do
       h = thread.history.first
       expect(h.rows.map(&:fid)).to eq(%w[F2 F3 F5 F1 F4])
       expect(h.reviewer).to eq(reviewer)
       expect(h.reviews_by_version).to eq(1 => r1, 3 => r3, 4 => r4, 5 => r5)
     end
 
-    it "builds the card for the latest patchset" do
+    it "builds the card for the latest patchset, matching TopicSummaries", :aggregate_failures do
       card = thread.card
       expect(card.size).to eq(1)
       c = card.first
@@ -100,15 +98,19 @@ RSpec.describe AgenticReviews::ThreadReviews do
         [ nil, nil, nil ], [ "F3", 1, 1 ], [ "F2", 5, 1 ], [ "F5", 5, 5 ]
       ])
       expect(c.findings.first.text).to eq("no fid")
+      expect(thread.summary).to eq(AgenticReviews::TopicSummaries.load([ topic.id ])[topic.id])
     end
 
-    it "counts fids newly fixed in the card version" do
+    it "counts fids newly fixed in the card version, and keeps gaps while a fid is open", :aggregate_failures do
       r5.destroy!
       expect(thread.summary.mode).to eq(:stale)
       c = thread.card.first
       expect(c.review).to eq(r4)
       expect(c.newly_fixed).to eq(1)
       expect(c.findings.map { |f| [ f.fid, f.since, f.first_seen ] }).to eq([ [ "F3", 1, 1 ] ])
+      expect(row_for("F3").cells).to include(4 => [ :open, "orange" ], 5 => :gap)
+      expect(row_for("F2").cells[5]).to be_nil
+      expect(row_for("F1").cells[5]).to be_nil
     end
 
     it "orders reviewers by latest activity" do
@@ -125,17 +127,6 @@ RSpec.describe AgenticReviews::ThreadReviews do
       expect(thread.by_message[patches[0].id]).to eq([ r1 ])
       expect(thread.reviews).to eq([ r1, r3, r4, r5, b5 ].sort_by(&:reviewed_at))
       expect(thread.card.map(&:review)).to eq([ r5, b5 ])
-    end
-
-    it "matches TopicSummaries" do
-      expect(thread.summary).to eq(AgenticReviews::TopicSummaries.load([ topic.id ])[topic.id])
-    end
-
-    it "keeps gaps after the reviewer's last review while a fid is open" do
-      r5.destroy!
-      expect(row_for("F3").cells).to include(4 => [ :open, "orange" ], 5 => :gap)
-      expect(row_for("F2").cells[5]).to be_nil
-      expect(row_for("F1").cells[5]).to be_nil
     end
 
     it "does not mark a fid withdrawn after it was fixed" do

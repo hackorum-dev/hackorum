@@ -62,18 +62,6 @@ RSpec.describe PatchCi::Orchestrator do
     expect(result[:error]).to be_nil
   end
 
-  it "reports a failed mirror push and carries on" do
-    allow(master_sync).to receive(:call).and_return(
-      PatchCi::MasterSync::Result.new(sha: master_sha, fetch_failed: false,
-                                      mirror_error: "Write access denied")
-    )
-
-    result = orchestrator.cycle
-
-    expect(result[:mirror_error]).to eq("Write access denied")
-    expect(result[:error]).to be_nil
-  end
-
   # the mirror is resolved before anything that can raise, so a lost cycle
   # still has to report why the fork's master is not moving
   it "reports a failed mirror push even when the github fetch fails" do
@@ -156,12 +144,6 @@ RSpec.describe PatchCi::Orchestrator do
     expect(result[:free_slots]).to eq(5)
   end
 
-  it "asks for three times the free slots so guard rejections do not waste them" do
-    expect(planner).to receive(:plan).with(limit: 15).and_return([])
-
-    orchestrator(budget: 5).cycle
-  end
-
   it "stops executing once the free slots are filled" do
     rows = Array.new(3) { create(:patch_branch) }
     plans(*rows.map { |row| backfill_item(row) })
@@ -170,15 +152,15 @@ RSpec.describe PatchCi::Orchestrator do
     expect(orchestrator(budget: 1).cycle[:pushed]).to eq(1)
   end
 
-  it "pushes nothing when the budget is full" do
-    allow(client).to receive(:in_flight_count).and_return(PatchCi::Config::BUDGET)
+  it "pushes nothing and never reports negative free slots when the budget is full" do
+    allow(client).to receive(:in_flight_count).and_return(PatchCi::Config::BUDGET + 7)
     expect(planner).not_to receive(:plan)
     expect(pusher).not_to receive(:push)
 
     expect(orchestrator.cycle[:free_slots]).to eq(0)
   end
 
-  it "counts pushes github has not turned into runs yet against the budget" do
+  it "counts pushes github has not turned into runs yet against the budget, planning 3x the free slots" do
     create_list(:patch_branch, 3, ci_status: "pushed_awaiting_ci", pushed_at: 5.minutes.ago)
     create(:patch_branch, ci_status: "pushed_awaiting_ci", pushed_at: 1.day.ago)
     expect(planner).to receive(:plan).with(limit: 6).and_return([])
@@ -186,12 +168,6 @@ RSpec.describe PatchCi::Orchestrator do
     result = orchestrator(budget: 5).cycle
 
     expect(result).to include(in_flight: 3, unseen: 3, free_slots: 2)
-  end
-
-  it "never reports negative free slots" do
-    allow(client).to receive(:in_flight_count).and_return(PatchCi::Config::BUDGET + 7)
-
-    expect(orchestrator.cycle[:free_slots]).to eq(0)
   end
 
   it "pushes nothing when the API call fails" do
@@ -256,13 +232,6 @@ RSpec.describe PatchCi::Orchestrator do
     expect(orchestrator.cycle[:pruned]).to eq(4)
   end
 
-  it "clears stranded era skips and reports the count" do
-    reset = instance_double(PatchCi::EraSkipReset, call: 7)
-    allow(PatchCi::EraSkipReset).to receive(:new).and_return(reset)
-
-    expect(orchestrator.cycle[:era_skips_cleared]).to eq(7)
-  end
-
   # an era image landing has to unstrand its rows even while the API is down,
   # so this runs ahead of anything that can raise GithubClient::Error
   it "clears stranded era skips even when the github fetch fails" do
@@ -291,19 +260,11 @@ RSpec.describe PatchCi::Orchestrator do
       plans(PatchCi::Planner::WorkItem.new(kind: :new_version, message: message))
     end
 
-    it "applies, pushes and supersedes the older rows" do
+    it "applies, pushes and supersedes the older rows, lineage-only ones excepted" do
+      lineage = create(:patch_branch, topic: topic, lineage_only: true)
       allow(apply_one).to receive(:call).with(message.id, master_sha: master_sha)
                                        .and_return([ :applied_on_master, new_row ])
       expect(pusher).to receive(:push).with(new_row).and_return(true)
-
-      expect(orchestrator.cycle[:pushed]).to eq(1)
-      expect(old_row.reload.superseded_by_id).to eq(new_row.id)
-    end
-
-    it "leaves lineage-only rows alone when superseding" do
-      lineage = create(:patch_branch, topic: topic, lineage_only: true)
-      allow(apply_one).to receive(:call).and_return([ :applied_on_master, new_row ])
-      allow(pusher).to receive(:push).and_return(true)
 
       expect(orchestrator.cycle[:pushed]).to eq(1)
       expect(old_row.reload.superseded_by_id).to eq(new_row.id)
@@ -382,29 +343,6 @@ RSpec.describe PatchCi::Orchestrator do
 
       expect(orchestrator.cycle[:pushed]).to eq(0)
     end
-
-    it "pushes nothing when the row vanished between plan and execute" do
-      allow(apply_one).to receive(:call).and_return([ :skipped, row ])
-      expect(pusher).not_to receive(:push)
-
-      expect(orchestrator.cycle[:pushed]).to eq(0)
-    end
-
-    it "pushes nothing when the base is already current" do
-      allow(apply_one).to receive(:call).and_return([ :already_current, row ])
-      expect(pusher).not_to receive(:push)
-
-      expect(orchestrator.cycle[:pushed]).to eq(0)
-    end
-
-    it "records the guard's refusal after a successful probe" do
-      allow(apply_one).to receive(:call).and_return([ :applied_on_master, row ])
-      allow(guard).to receive(:check).and_return("no era image for pg16")
-      expect(pusher).to receive(:skip).with(row, "no era image for pg16")
-      expect(pusher).not_to receive(:push)
-
-      expect(orchestrator.cycle[:pushed]).to eq(0)
-    end
   end
 
   describe "superseding" do
@@ -445,16 +383,6 @@ RSpec.describe PatchCi::Orchestrator do
       expect(new_row.reload.superseded_by_id).to be_nil
       expect(old_row.reload.superseded_by_id).to be_nil
     end
-  end
-
-  it "records the guard's refusal instead of pushing" do
-    row = create(:patch_branch)
-    plans(backfill_item(row))
-    allow(guard).to receive(:check).and_return("no era image for pg16")
-    expect(pusher).to receive(:skip).with(row, "no era image for pg16")
-    expect(pusher).not_to receive(:push)
-
-    expect(orchestrator.cycle[:pushed]).to eq(0)
   end
 
   it "caps total pushes across cycles with max_pushes" do

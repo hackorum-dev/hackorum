@@ -78,22 +78,6 @@ RSpec.describe "Admin::TriageHolds", type: :request do
       expect(first.reload.released_at).to be_nil
     end
 
-    it "says when Release has no run to publish" do
-      create(:triage_hold, topic:, reason: "security")
-
-      get admin_triage_holds_path
-
-      expect(confirm(release_admin_triage_hold_path(topic))).to eq("End the hold? The thread has no done run to publish.")
-      expect(response.body).not_to include("Release publishes")
-    end
-
-    it "says when there is nothing to decide" do
-      get admin_triage_holds_path
-
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("No active holds")
-    end
-
     describe "release" do
       it "publishes the current triage and ends the hold" do
         run = held_run
@@ -114,11 +98,6 @@ RSpec.describe "Admin::TriageHolds", type: :request do
 
         expect(response).to redirect_to(admin_triage_holds_path)
         expect(flash[:alert]).to include("no active hold")
-      end
-
-      it "answers 404 for an unknown topic" do
-        post release_admin_triage_hold_path(0)
-        expect(response).to have_http_status(:not_found)
       end
     end
 

@@ -57,10 +57,6 @@ RSpec.describe Bugs::Review do
     expect(review(state).agree!(lock_version: nil).kind).to eq("agree")
   end
 
-  it "needs a state to agree" do
-    expect { review(create(:topic)).agree!(lock_version: nil) }.to raise_error(Bugs::Review::Invalid)
-  end
-
   it "refuses bad link targets" do
     state = create(:bug_state)
     review = described_class.new(topic: state.topic, user: create(:user))

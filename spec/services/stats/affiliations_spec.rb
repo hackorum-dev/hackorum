@@ -20,9 +20,4 @@ RSpec.describe Stats::Affiliations do
     PersonAffiliation.create!(person: dave, company: "New Co", source: "contributors_page")
     expect(described_class.new([ dave.id ]).company_for(dave.id, Time.zone.parse("2026-02-01"))).to eq("New Co")
   end
-
-  it "labels the unknown bucket" do
-    expect(described_class.label(nil)).to eq(described_class::UNKNOWN)
-    expect(described_class.label("Acme")).to eq("Acme")
-  end
 end

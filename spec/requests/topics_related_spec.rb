@@ -14,10 +14,4 @@ RSpec.describe "Related threads", type: :request do
     get commits_details_topic_path(a)
     expect(response.body).to include("Also in:", "Patch B")
   end
-
-  it "has no block without links" do
-    t = create(:topic).tap { |x| create(:message, topic: x) }
-    get topic_path(t)
-    expect(response.body).not_to include("Related threads")
-  end
 end

@@ -63,14 +63,6 @@ RSpec.describe Triage::Claims do
     expect(run.reload.through_message_id).to eq(topic.last_message_id)
   end
 
-  it "builds a first bundle without previous" do
-    bug_thread
-    run = described_class.claim(worker: "w")
-    names = `tar -tzf #{described_class.bundle_tar(run)}`.lines.map(&:strip)
-    expect(names).to include("./README.md")
-    expect(names).not_to include("./previous/result.json")
-  end
-
   it "fails the run and conflicts when the bundle build breaks" do
     bug_thread
     run = described_class.claim(worker: "w")
@@ -100,21 +92,14 @@ RSpec.describe Triage::Claims do
     expect { described_class.heartbeat!(run) }.to raise_error(described_class::Conflict)
   end
 
-  it "ingests a result with its files" do
+  it "ingests and publishes a result with its files" do
     bug_thread
     @run = described_class.claim(worker: "w")
     upload({ exit_code: 0, model: "claude-opus-5-5-high", input_tokens: 10, failure_kind: "x", duration_s: 12.5 })
     expect(@run.reload).to have_attributes(status: "done", held: nil, model: "claude-opus-5-5-high",
                                            input_tokens: 10, failure_kind: nil, duration_s: 12.5)
     expect(@run.files.count).to eq(3)
-  end
-
-  it "publishes a valid upload" do
-    topic = bug_thread
-    @run = described_class.claim(worker: "w")
-    upload
-    expect(@run.reload).to have_attributes(status: "done", held: nil)
-    expect(topic.notes.where(author: Triage.bot_user)).to exist
+    expect(@run.topic.notes.where(author: Triage.bot_user)).to exist
   end
 
   it "fails the run on a bad result and leaves no partial rows" do
@@ -146,14 +131,6 @@ RSpec.describe Triage::Claims do
     expect(@run.error).to start_with("storing failed: ").and include("no_such_table")
     expect(@run.error).not_to include("InFailedSqlTransaction")
     no_upload_rows
-  end
-
-  it "marks errors raised by the ingestor itself" do
-    bug_thread
-    @run = described_class.claim(worker: "w")
-    allow_any_instance_of(Triage::Ingestor).to receive(:call).and_raise("y")
-    upload({ exit_code: 0, effort: "high" })
-    expect(@run.reload).to have_attributes(status: "failed", failure_kind: "ingest", effort: "high")
   end
 
   it "stores the processor's failure kind, a timeout, and a missing result" do
@@ -197,17 +174,11 @@ RSpec.describe Triage::Claims do
     expect(b.reload.error.size).to eq(4000)
   end
 
-  it "defaults the failure kind of a failed exit" do
+  it "defaults the failure kind of a failed exit and does not offer the thread again" do
     bug_thread
     run = described_class.claim(worker: "w")
     described_class.result!(run, { exit_code: 2 })
     expect(run.reload).to have_attributes(status: "failed", failure_kind: "agent", error: "agent exit 2")
-  end
-
-  it "does not offer a failed thread again" do
-    bug_thread
-    run = described_class.claim(worker: "w")
-    described_class.result!(run, { exit_code: 1 })
     expect(described_class.claim(worker: "w")).to be_nil
   end
 

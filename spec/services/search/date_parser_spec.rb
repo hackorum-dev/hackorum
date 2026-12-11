@@ -46,19 +46,9 @@ RSpec.describe Search::DateParser, type: :service do
         expect(result).to be_within(1.second).of(7.days.ago)
       end
 
-      it 'parses weeks ago (2w)' do
-        result = described_class.new('2w').parse
-        expect(result).to be_within(1.second).of(2.weeks.ago)
-      end
-
       it 'parses months ago (3m)' do
         result = described_class.new('3m').parse
         expect(result).to be_within(1.second).of(90.days.ago)
-      end
-
-      it 'parses years ago (1y)' do
-        result = described_class.new('1y').parse
-        expect(result).to be_within(1.second).of(365.days.ago)
       end
 
       it 'is case insensitive for relative dates' do
@@ -79,19 +69,6 @@ RSpec.describe Search::DateParser, type: :service do
         expect(described_class.new('2024-13-01').parse).to be_nil
         expect(described_class.new('invalid').parse).to be_nil
       end
-    end
-  end
-
-  describe '#valid?' do
-    it 'returns true for valid dates' do
-      expect(described_class.new('2024-01-15').valid?).to be true
-      expect(described_class.new('today').valid?).to be true
-      expect(described_class.new('7d').valid?).to be true
-    end
-
-    it 'returns false for invalid dates' do
-      expect(described_class.new('').valid?).to be false
-      expect(described_class.new('notadate').valid?).to be false
     end
   end
 

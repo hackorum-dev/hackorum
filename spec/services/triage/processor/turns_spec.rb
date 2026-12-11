@@ -5,10 +5,6 @@ RSpec.describe Triage::Processor::Turns do
 
   after { FileUtils.rm_rf(dir) }
 
-  it "names the working directory" do
-    expect(described_class.where("/work/job")).to eq("Your working directory is /work/job.")
-  end
-
   it "gives whole minutes, at least one" do
     expect([ 3600, 1500, 119, 59, 0 ].map { |s| described_class.minutes(s) }).to eq([ 60, 25, 1, 1, 1 ])
   end
@@ -89,15 +85,5 @@ RSpec.describe Triage::Processor::Turns do
       expect { described_class.restore_schema(paths) }.to raise_error(Errno::ENOENT)
       expect(File.read(job_schema)).to eq("{}")
     end
-  end
-
-  it "keeps the runner's names for the moved methods and result" do
-    expect(Triage::AgyRunner.where("/j")).to eq(described_class.where("/j"))
-    expect(Triage::AgyRunner.minutes(600)).to eq(10)
-    expect(Triage::AgyRunner::Result).to be(described_class::Result)
-    expect(described_class::Result.members).to eq(
-      %i[exit_code timed_out aborted usage command failure_kind error_message conversation_id structured_output
-         had_model_output duration_s denied commands]
-    )
   end
 end

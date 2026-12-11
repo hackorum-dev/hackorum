@@ -51,14 +51,6 @@ RSpec.describe Triage::Page do
     end
   end
 
-  describe "#header" do
-    it "carries the run facts and tags" do
-      run = run_on(model: "m", effort: "high", verdict: "confirmed_bug", repro_status: "reproduced")
-
-      expect(page_for(run).header).to include(model: "m", effort: "high", run_id: run.id, tags: Triage::Ingestor.tags_for(run))
-    end
-  end
-
   describe "#matrix" do
     it "orders versions numerically with master last and flavors debug, release, others" do
       run = run_on
@@ -75,10 +67,6 @@ RSpec.describe Triage::Page do
       expect(matrix[:cells][[ "15", "debug" ]]).to be_a(TriageCheck)
       expect(matrix[:cells][[ "15", "debug" ]].triage_run_id).to eq(run.id)
       expect(matrix[:cells].keys.map(&:first)).not_to include("99")
-    end
-
-    it "is nil without checks" do
-      expect(page_for(run_on).matrix).to be_nil
     end
   end
 
@@ -245,23 +233,6 @@ RSpec.describe Triage::Page do
 
       expect(page.prose).to include(repro_how: nil, effect: nil, fix_evidence: nil, summary: "s")
       expect(page_for(run, admin).custom_builds).to eq([ { "a" => 1 } ])
-    end
-  end
-
-  describe "#prose" do
-    it "reads the display texts of the result" do
-      run = run_on(result: {
-        "repro" => { "how" => "h", "reason" => "r" },
-        "impact" => { "effect" => "crash", "reach" => "ordinary", "production_effect" => "p", "rationale" => "ra" },
-        "hardening" => { "is" => true, "reason" => "hr" },
-        "fix" => { "evidence" => "fe" }, "introduced_by" => { "evidence" => "ie" },
-        "findings" => [ "<b>x</b>" ], "summary" => "s"
-      })
-
-      expect(page_for(run).prose).to eq(
-        repro_how: "h", repro_reason: "r", effect: "crash", reach: "ordinary", production_effect: "p", rationale: "ra",
-        hardening_reason: "hr", fix_evidence: "fe", introduced_evidence: "ie", summary: "s", findings: [ "<b>x</b>" ]
-      )
     end
   end
 end

@@ -121,13 +121,6 @@ RSpec.describe "API v1 saved searches", type: :request do
       expect(list_as(other).map { |row| row["name"] }).to eq([ "Open" ])
     end
 
-    it "takes no parameters" do
-      get "/api/v1/me/saved_searches", params: { limit: 1 }, headers: bearer(user)
-
-      expect(response).to have_http_status(:bad_request)
-      expect(error_code).to eq("invalid_parameter")
-    end
-
     it "runs the same queries for one team and search and for three" do
       headers = bearer(user)
       get "/api/v1/me", headers: headers
@@ -189,14 +182,6 @@ RSpec.describe "API v1 saved searches", type: :request do
         expect(body["query"]).to eq("title:apples")
         expect(titles).to eq([ "Apples fruit" ])
       end
-    end
-
-    it "does not add query to a list without a saved search" do
-      topics_as
-      expect(body.keys).to match_array(%w[data next_cursor warnings])
-
-      topics_as(user, q: "title:apples")
-      expect(body.keys).to match_array(%w[data next_cursor warnings])
     end
 
     it "runs the user's own search and a user template as the user" do

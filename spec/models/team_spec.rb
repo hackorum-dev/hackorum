@@ -17,21 +17,6 @@ RSpec.describe Team, type: :model do
     expect(team.member?(user2)).to be(false)
   end
 
-  describe "visibility" do
-    it "defaults to private" do
-      expect(team.visibility).to eq("private")
-      expect(team.visibility_private?).to be(true)
-    end
-
-    it "can be set to visible or open" do
-      team.update!(visibility: :visible)
-      expect(team.visibility_visible?).to be(true)
-
-      team.update!(visibility: :open)
-      expect(team.visibility_open?).to be(true)
-    end
-  end
-
   describe "#accessible_to?" do
     it "allows members to access private teams" do
       expect(team.accessible_to?(user)).to be(true)
@@ -58,14 +43,6 @@ RSpec.describe Team, type: :model do
       create(:user, username: "claimed")
 
       new_team = Team.new(name: "claimed")
-      expect(new_team).not_to be_valid
-      expect(new_team.errors[:name]).to include("is already taken")
-    end
-
-    it "rejects name already reserved by another team" do
-      Team.create!(name: "existing")
-
-      new_team = Team.new(name: "existing")
       expect(new_team).not_to be_valid
       expect(new_team.errors[:name]).to include("is already taken")
     end

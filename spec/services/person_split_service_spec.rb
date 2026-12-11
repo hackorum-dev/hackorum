@@ -12,7 +12,7 @@ RSpec.describe PersonSplitService do
     described_class.new(person: person, emails: emails, membership_ids: membership_ids).call
   end
 
-  it "moves every alias of the emails, in any case, to a new person" do
+  it "moves every alias of the emails, in any case, to a new person, and sets default aliases on both sides" do
     result = split
 
     expect(result.success?).to be true
@@ -20,6 +20,8 @@ RSpec.describe PersonSplitService do
     expect(greg.reload.person_id).to eq(new_person.id)
     expect(greg_caps.reload.person_id).to eq(new_person.id)
     expect(bruce.reload.person_id).to eq(person.id)
+    expect(new_person.reload.default_alias.email.downcase.strip).to eq("stark@mit.edu")
+    expect(person.reload.default_alias).to eq(bruce)
   end
 
   it "moves the author of the feed events of the moved messages" do
@@ -85,13 +87,6 @@ RSpec.describe PersonSplitService do
 
     expect(greg_membership.reload.person_id).to eq(new_person.id)
     expect(bruce_membership.reload.person_id).to eq(person.id)
-  end
-
-  it "sets default aliases on both sides" do
-    new_person = split.person
-
-    expect(new_person.reload.default_alias.email.downcase.strip).to eq("stark@mit.edu")
-    expect(person.reload.default_alias).to eq(bruce)
   end
 
   it "refuses to move every alias" do

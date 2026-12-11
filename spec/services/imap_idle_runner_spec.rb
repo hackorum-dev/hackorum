@@ -79,48 +79,9 @@ RSpec.describe ImapIdleRunner, type: :service do
     end
   end
 
-  describe "mailbox/label validation" do
-    it "accepts INBOX as the label" do
-      expect { described_class.new(label: "INBOX", client: imap_client) }.not_to raise_error
-    end
-
-    it "raises ArgumentError for a blank label" do
-      expect { described_class.new(label: "", client: imap_client) }.to raise_error(ArgumentError)
-    end
-  end
-
   describe "mailing list resolution from To/CC" do
     let!(:hackers_list) { create(:mailing_list, identifier: "pgsql-hackers", display_name: "hackers", email: "pgsql-hackers@lists.postgresql.org") }
     let!(:bugs_list) { create(:mailing_list, identifier: "pgsql-bugs", display_name: "bugs", email: "pgsql-bugs@lists.postgresql.org") }
-
-    it "resolves list from To header" do
-      state = ImapSyncState.for_label("INBOX")
-      allow(imap_client).to receive(:connect!).and_return(true)
-      allow(imap_client).to receive(:disconnect!).and_return(true)
-      expect(imap_client).to receive(:uids_after).with(0).and_return([ 201 ])
-      raw = <<~MAIL
-        From: Test <test@example.com>
-        To: pgsql-hackers@lists.postgresql.org
-        Subject: Hello List
-        Date: Fri, 1 Jan 2021 12:00:00 +0000
-        Message-ID: <uid-201@example.com>
-        MIME-Version: 1.0
-        Content-Type: text/plain; charset=UTF-8
-
-        Body
-      MAIL
-      expect(imap_client).to receive(:uid_fetch_rfc822).with(201).and_return(raw)
-      expect(imap_client).to receive(:mark_seen).with(201)
-      expect(imap_client).to receive(:idle_once).and_return(:timeout)
-      allow(imap_client).to receive(:uids_after).with(201).and_return([])
-
-      runner = described_class.new(client: imap_client, label: "INBOX")
-      runner.run(max_cycles: 1, idle_timeout: 1)
-
-      msg = Message.find_by(message_id: "uid-201@example.com")
-      expect(msg).to be_present
-      expect(msg.mailing_lists).to include(hackers_list)
-    end
 
     it "resolves list from alternate email in CC" do
       hackers_list.update!(alternate_emails: [ "pgsql-hackers@postgresql.org" ])

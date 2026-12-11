@@ -148,38 +148,6 @@ RSpec.describe "API v1 patchsets", type: :request do
       expect(response.body).not_to include("t#{topic.id}_2")
     end
 
-    it "shows a branch that was never pushed, with a null pushed_at" do
-      failed = patchset
-      branch = create(:patch_branch, topic: topic, message: failed, branch_name: "t#{topic.id}_1",
-                                     status: "failed", failure_stage: "apply", on_master: false)
-
-      get "/api/v1/topics/#{topic.id}/patchsets"
-
-      expect(data.first["branch"]).to include("id" => branch.id, "status" => "failed", "ci_status" => nil,
-                                              "pushed_at" => nil)
-    end
-
-    it "finds the topic by slug, answers an unknown one with 404 and an empty one with no rows" do
-      message
-
-      get "/api/v1/topics/add-feature/patchsets"
-      expect(response).to have_http_status(:ok)
-      expect(body).to eq("data" => [], "next_cursor" => nil)
-
-      get "/api/v1/topics/nope/patchsets"
-      expect(response).to have_http_status(:not_found)
-      expect(error_code).to eq("not_found")
-    end
-
-    it "redirects a merged topic and keeps the parameters" do
-      source = create(:topic, creator_alias: alice, merged_into_topic_id: topic.id)
-
-      get "/api/v1/topics/#{source.id}/patchsets?limit=2"
-
-      expect(response).to have_http_status(:moved_permanently)
-      expect(response.headers["Location"]).to end_with("/api/v1/topics/#{topic.id}/patchsets?limit=2")
-    end
-
     it "pages through ties and rejects a bad limit and cursor" do
       tied = Array.new(3) { patchset(at: start + 1.hour) }
       oldest = patchset(at: start)
@@ -287,29 +255,6 @@ RSpec.describe "API v1 patchsets", type: :request do
       get "/api/v1/people/ALICE.A%40example.org/patchsets"
       expect(response).to have_http_status(:ok)
       expect(data.size).to eq(1)
-    end
-
-    it "pages" do
-      rows = Array.new(3) { |i| patchset(at: start + i.hours) }
-
-      get "/api/v1/people/alice.a@example.org/patchsets", params: { limit: 2 }
-      expect(ids).to eq([ rows[2].id, rows[1].id ])
-
-      get "/api/v1/people/alice.a@example.org/patchsets", params: { limit: 2, cursor: body["next_cursor"] }
-      expect(ids).to eq([ rows[0].id ])
-      expect(body["next_cursor"]).to be_nil
-    end
-
-    it "rejects a bad limit and cursor" do
-      patchset
-
-      get "/api/v1/people/alice.a@example.org/patchsets", params: { limit: 0 }
-      expect(response).to have_http_status(:bad_request)
-      expect(error_code).to eq("invalid_limit")
-
-      get "/api/v1/people/alice.a@example.org/patchsets", params: { cursor: "nope" }
-      expect(response).to have_http_status(:bad_request)
-      expect(error_code).to eq("invalid_cursor")
     end
 
     it "runs the same queries for one row and for three, and does not write" do

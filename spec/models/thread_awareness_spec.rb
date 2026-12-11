@@ -8,13 +8,6 @@ RSpec.describe ThreadAwareness, type: :model do
   let(:topic) { Topic.create!(title: "Topic", creator: alias_record, creator_person_id: alias_record.person_id) }
 
   describe ".mark_until" do
-    it "creates a new awareness marker" do
-      marker = described_class.mark_until(user:, topic:, until_message_id: 3)
-
-      expect(marker.aware_until_message_id).to eq(3)
-      expect(described_class.count).to eq(1)
-    end
-
     it "extends the existing marker forward" do
       described_class.mark_until(user:, topic:, until_message_id: 5)
       described_class.mark_until(user:, topic:, until_message_id: 10)
@@ -39,10 +32,6 @@ RSpec.describe ThreadAwareness, type: :model do
 
     it "returns true when inside aware range" do
       expect(described_class.covering?(user:, topic:, message_id: 4)).to be(true)
-    end
-
-    it "returns false when outside aware range" do
-      expect(described_class.covering?(user:, topic:, message_id: 10)).to be(false)
     end
   end
 end

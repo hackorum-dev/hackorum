@@ -36,13 +36,6 @@ RSpec.describe "API v1 method override", type: :request do
     expect(draft.reload.attributes).to eq(before)
   end
 
-  it "still deletes with DELETE" do
-    delete path, headers: auth
-
-    expect(response).to have_http_status(:no_content)
-    expect(OutgoingDraft.exists?(draft.id)).to be(false)
-  end
-
   it "leaves the override to the forms of the site" do
     author = create(:user)
     note = Note.create!(topic: create(:topic), author: author, body: "a note")

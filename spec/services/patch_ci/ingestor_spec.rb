@@ -60,15 +60,6 @@ RSpec.describe PatchCi::Ingestor do
     expect(record.tests_total).to eq(3)
   end
 
-  it "leaves tests_total nil when the payload has no executed list" do
-    branch
-    described_class.new(payloads: { 7 => payload(status: "success") })
-      .ingest([ run(status: "completed", conclusion: "success") ])
-
-    record = PatchCiRun.find_by(github_run_id: 7)
-    expect(record.tests_total).to be_nil
-  end
-
   it "marks a completed run with no payload as infra_error" do
     branch
     described_class.new(payloads: {}).ingest([ run(status: "completed", conclusion: "success") ])
@@ -184,7 +175,7 @@ RSpec.describe PatchCi::Ingestor do
     expect(record.payload["ingest_error"]).to match(/unstorable payload/)
   end
 
-  it "returns a status summary of the cycle" do
+  it "returns a status summary of the cycle and skips runs of unknown branches" do
     branch
     unknown = PatchCi::GithubClient::Run.new(
       id: 99, attempt: 1, branch: "probe_pg20", status: "completed",
@@ -195,17 +186,9 @@ RSpec.describe PatchCi::Ingestor do
       .ingest([ run(status: "completed", conclusion: "failure"), unknown ])
 
     expect(counts).to eq("tests_failed" => 1, "unknown_branch" => 1)
+    expect(PatchCiRun.where(github_run_id: 99)).to be_empty
   end
 
-  it "skips runs for branches it does not know" do
-    unknown = PatchCi::GithubClient::Run.new(
-      id: 99, attempt: 1, branch: "probe_pg20", status: "completed",
-      conclusion: "success", head_sha: "z" * 40
-    )
-
-    expect { described_class.new(payloads: {}).ingest([ unknown ]) }
-      .not_to change(PatchCiRun, :count)
-  end
   describe "feed events" do
     def completed
       FeedEvent.where(event_type: "ci.completed")

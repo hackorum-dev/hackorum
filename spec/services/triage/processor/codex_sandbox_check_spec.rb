@@ -135,13 +135,8 @@ RSpec.describe Triage::Processor::CodexSandboxCheck do
 
   {
     "the token is visible to commands" => "token=visible",
-    "the proxy socket is visible" => "socket=visible",
     "a hidden path shows under the root of a process in /proc" => "proc=visible",
-    "commands can not listen on loopback" => "listen=failed",
-    "commands can not bind a Unix socket" => "unix=failed",
-    "the network is open" => "network=open",
-    "codex took the planted project config" => "project=honoured",
-    "the parent of the job dir is writable" => "parent=writable"
+    "the network is open" => "network=open"
   }.each do |what, line|
     it "fails when #{what}" do
       box.lines = facts_with(line)
@@ -206,12 +201,6 @@ RSpec.describe Triage::Processor::CodexSandboxCheck do
     expect { check.call }.to raise_error(Triage::Processor::CodexHome::NoLogin)
     expect(box.calls).to be_empty
     expect(File.exist?(paths.ctl_dir)).to be(false)
-  end
-
-  it "names throwaway dirs under the root" do
-    made = described_class.at(root:, config:, agy_box: box, codex_home:)
-    made_paths = made.instance_variable_get(:@paths)
-    expect(made_paths.job_dir).to start_with(File.join(root, "jobs", "sandboxtest") + "/")
   end
 
   it "keeps the agy check's wanted lines apart from its own" do

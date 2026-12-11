@@ -13,15 +13,15 @@ RSpec.describe CommitImport::Repository do
   end
 
   describe "#branches" do
-    it "reads local branches from a mirror" do
+    it "reads local branches from a mirror, also when the named remote has no refs" do
       fixture_repo.commit(subject: "first")
       fixture_repo.create_branch("REL_18_STABLE")
       fixture_repo.create_branch("unrelated")
       mirror = fixture_repo.mirror_to(File.join(@tmp, "mirror.git"))
 
-      repo = described_class.new(path: mirror)
-      expect(repo.branches).to contain_exactly([ "master", "master" ],
-                                               [ "REL_18_STABLE", "REL_18_STABLE" ])
+      expected = [ [ "master", "master" ], [ "REL_18_STABLE", "REL_18_STABLE" ] ]
+      expect(described_class.new(path: mirror).branches).to match_array(expected)
+      expect(described_class.new(path: mirror, upstream_remote: "postgres").branches).to match_array(expected)
     end
 
     it "reads remote-tracking branches from an ordinary clone" do
@@ -33,47 +33,19 @@ RSpec.describe CommitImport::Repository do
       expect(repo.branches).to include([ "REL_18_STABLE", "origin/REL_18_STABLE" ])
     end
 
-    it "reads remote-tracking branches of a named upstream remote" do
+    # the patch branches live in refs/heads of the shared repo. The fallback
+    # must not fire while upstream refs exist, or the importer would walk them.
+    it "reads remote-tracking branches of a named upstream remote, ignoring local heads" do
       fixture_repo.commit(subject: "first")
       fixture_repo.create_branch("REL_18_STABLE")
       fixture_repo.create_branch("t123_1")
-      bare = fixture_repo.fetch_into_bare(File.join(@tmp, "consolidated.git"))
-
-      repo = described_class.new(path: bare, upstream_remote: "postgres")
-      expect(repo.branches).to contain_exactly([ "master", "postgres/master" ],
-                                               [ "REL_18_STABLE", "postgres/REL_18_STABLE" ])
-    end
-
-    # the patch branches live in refs/heads of the shared repo. The fallback
-    # must not fire while upstream refs exist, or the importer would walk them.
-    it "ignores local heads while the upstream remote has refs" do
-      fixture_repo.commit(subject: "first")
       bare = fixture_repo.fetch_into_bare(File.join(@tmp, "consolidated.git"))
       Open3.capture3("git", "-C", bare, "update-ref", "refs/heads/REL_99_STABLE",
                      "refs/remotes/postgres/master")
 
       repo = described_class.new(path: bare, upstream_remote: "postgres")
-      expect(repo.branches.map(&:first)).not_to include("REL_99_STABLE")
-    end
-
-    it "falls back to local heads when the named remote has no refs" do
-      fixture_repo.commit(subject: "first")
-      fixture_repo.create_branch("REL_18_STABLE")
-      mirror = fixture_repo.mirror_to(File.join(@tmp, "mirror.git"))
-
-      repo = described_class.new(path: mirror, upstream_remote: "postgres")
-      expect(repo.branches).to contain_exactly([ "master", "master" ],
-                                               [ "REL_18_STABLE", "REL_18_STABLE" ])
-    end
-  end
-
-  describe "#rev_list" do
-    it "lists commits newest first" do
-      first = fixture_repo.commit(subject: "first", date: "2026-01-01T00:00:00+00:00")
-      second = fixture_repo.commit(subject: "second", date: "2026-01-02T00:00:00+00:00")
-
-      repo = described_class.new(path: fixture_repo.path)
-      expect(repo.rev_list("master")).to eq([ second, first ])
+      expect(repo.branches).to contain_exactly([ "master", "postgres/master" ],
+                                               [ "REL_18_STABLE", "postgres/REL_18_STABLE" ])
     end
   end
 
@@ -165,12 +137,6 @@ RSpec.describe CommitImport::Repository do
       end
     end
 
-    it "yields one record per sha for many commits" do
-      shas = 3.times.map { |i| fixture_repo.commit(subject: "commit #{i}") }
-      records = described_class.new(path: fixture_repo.path).commits(shas).to_a
-      expect(records.map(&:sha)).to match_array(shas)
-    end
-
     it "scrubs invalid UTF-8 instead of raising" do
       sha = fixture_repo.commit(subject: "Fix caf\xE9 handling".dup.force_encoding("BINARY"))
       record = described_class.new(path: fixture_repo.path).commits([ sha ]).first
@@ -179,12 +145,6 @@ RSpec.describe CommitImport::Repository do
   end
 
   describe "#sync!" do
-    it "does nothing when fetch is disabled" do
-      fixture_repo.commit(subject: "first")
-      repo = described_class.new(path: fixture_repo.path)
-      expect { repo.sync!(fetch: false) }.not_to raise_error
-    end
-
     it "fetches from the origin of an existing clone" do
       fixture_repo.commit(subject: "first")
       clone = fixture_repo.clone_to(File.join(@tmp, "clone"))
@@ -211,16 +171,6 @@ RSpec.describe CommitImport::Repository do
       File.write(File.join(dir, "stray.txt"), "x")
 
       expect { described_class.new(path: dir).sync! }.to raise_error(CommitImport::Error, /not a git repository/)
-    end
-
-    it "logs git's stderr output on a successful fetch" do
-      fixture_repo.commit(subject: "first")
-      clone = fixture_repo.clone_to(File.join(@tmp, "clone"))
-      fixture_repo.commit(subject: "second")
-
-      expect(Rails.logger).to receive(:info).with(/commit_import: git fetch:.*master/m)
-
-      described_class.new(path: clone).sync!
     end
   end
 

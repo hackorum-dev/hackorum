@@ -60,9 +60,4 @@ RSpec.describe Topics::ParticipantActivity do
     expect(activity(viewer_person_id: koval.id).viewer).to be_nil
     expect(activity.viewer).to be_nil
   end
-
-  it "labels a participant's bucket" do
-    expect(activity.bucket_label(participants[1])).to eq("Committers")
-    expect(activity.bucket_label(participants[0])).to eq("Others")
-  end
 end

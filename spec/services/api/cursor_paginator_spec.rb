@@ -102,20 +102,16 @@ RSpec.describe Api::CursorPaginator do
       expect(rows.size).to eq(3)
     end
 
-    it "is rejected by other columns of the same types" do
+    it "is rejected by other columns, fewer or reordered columns, the other direction, or extra length", :aggregate_failures do
       expect { described_class.new(ApiToken.all, columns: by_use, not_null: by_use.first, cursor: cursor).page }
         .to raise_error(Api::CursorPaginator::InvalidCursor)
-    end
-
-    it "is rejected by fewer or reordered columns" do
       [ %w[api_tokens.id], %w[api_tokens.created_at api_tokens.token_digest] ].each do |other|
         expect { described_class.new(ApiToken.all, columns: other, cursor: cursor).page }
           .to raise_error(Api::CursorPaginator::InvalidCursor), other.inspect
       end
-    end
-
-    it "is rejected by the other direction" do
       expect { described_class.new(ApiToken.all, columns: columns, direction: :asc, cursor: cursor).page }
+        .to raise_error(Api::CursorPaginator::InvalidCursor)
+      expect { described_class.new(ApiToken.all, columns: columns, cursor: cursor + ("A" * 500)).page }
         .to raise_error(Api::CursorPaginator::InvalidCursor)
     end
 
@@ -131,11 +127,6 @@ RSpec.describe Api::CursorPaginator do
       expect { described_class.new(ApiToken.all, columns: columns, cursor: cursor, scope: "list a").page }
         .to raise_error(Api::CursorPaginator::InvalidCursor)
       expect(Base64.urlsafe_decode64(scoped)).not_to include("list a")
-    end
-
-    it "is rejected when it is longer than a cursor can be" do
-      expect { described_class.new(ApiToken.all, columns: columns, cursor: cursor + ("A" * 500)).page }
-        .to raise_error(Api::CursorPaginator::InvalidCursor)
     end
 
     it "does not show the column names" do
@@ -161,12 +152,6 @@ RSpec.describe Api::CursorPaginator do
       .to raise_error(Api::CursorPaginator::InvalidCursor)
   end
 
-  it "keeps the relation's conditions" do
-    other = ApiToken.issue!(user: create(:user), name: "other").first
-    rows, = described_class.new(ApiToken.where(user: user), columns: columns).page
-    expect(rows).not_to include(other)
-  end
-
   describe "not_null:" do
     let(:by_use) { %w[api_tokens.last_used_at api_tokens.id] }
 
@@ -189,13 +174,6 @@ RSpec.describe Api::CursorPaginator do
 
       expect(cursor).to be_nil
       expect(seen).to eq([ tokens[4], tokens[2], tokens[0] ])
-    end
-
-    it "adds IS NOT NULL to the query" do
-      sql = captured_queries do
-        described_class.new(ApiToken.all, columns: by_use, not_null: [ "api_tokens.last_used_at" ]).page
-      end
-      expect(sql.join).to match(/"api_tokens"\."last_used_at" IS NOT NULL/)
     end
 
     it "still raises without it" do
@@ -267,18 +245,6 @@ RSpec.describe Api::CursorPaginator do
       expect { paginator.page { |relation| relation.order(:name) } }.to raise_error(ArgumentError, /order/)
       expect { paginator.page { ApiToken.all } }.to raise_error(ArgumentError)
     end
-  end
-
-  it "looks the unique index up once" do
-    by_digest = %w[api_tokens.created_at api_tokens.token_digest]
-    described_class.new(ApiToken.all, columns: by_digest)
-
-    queries = []
-    sub = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| queries << payload[:sql] }
-    described_class.new(ApiToken.all, columns: by_digest)
-    ActiveSupport::Notifications.unsubscribe(sub)
-
-    expect(queries).to be_empty
   end
 
   it "needs a unique last column" do

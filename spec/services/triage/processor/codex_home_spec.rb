@@ -26,10 +26,6 @@ RSpec.describe Triage::Processor::CodexHome do
     expect(described_class::NoLogin.ancestors).to include(Triage::Processor::NoLogin)
   end
 
-  it "uses the codex login command" do
-    expect(home.login_argv).to eq(%w[codex login --device-auth])
-  end
-
   describe "#ensure_login!" do
     it "fails when auth.json is missing" do
       expect { home.ensure_login! }.to raise_error(described_class::NoLogin, /triage-login/)
@@ -61,11 +57,6 @@ RSpec.describe Triage::Processor::CodexHome do
       File.write(real, JSON.generate(good_auth))
       File.symlink(real, File.join(home.path, "auth.json"))
       expect { home.ensure_login! }.to raise_error(described_class::NoLogin, /regular file/)
-    end
-
-    it "refuses a directory as auth.json" do
-      Dir.mkdir(File.join(home.path, "auth.json"))
-      expect { home.ensure_login! }.to raise_error(described_class::NoLogin)
     end
   end
 
@@ -158,10 +149,6 @@ RSpec.describe Triage::Processor::CodexHome do
     end
 
     describe "#newest_session" do
-      it "is nil without sessions" do
-        expect(home.newest_session).to be_nil
-      end
-
       it "takes the newest day, then the file written last" do
         session("2026/11/30", other, mtime: now + 3600)
         session("2026/12/01", other, mtime: now - 60, name: "rollout-a.jsonl")

@@ -56,7 +56,7 @@ RSpec.describe "Search negation", type: :service do
     relation(query).pluck(:title).sort
   end
 
-  {
+  negations = {
     "-from:john" => %w[Johns],
     "-body:zebra" => %w[Johns],
     "-zebra" => %w[Johns],
@@ -75,17 +75,13 @@ RSpec.describe "Search negation", type: :service do
     "-read:reviewers" => %w[Partial Read],
     "-reading:reviewers" => [],
     "-new:reviewers" => %w[Fresh Johns]
-  }.each do |query, excluded|
-    it "#{query} leaves out #{excluded.join(', ').presence || 'nothing'}" do
-      expect(titles(query)).to eq((all_titles - excluded).sort)
+  }
+
+  it "each negated selector leaves out its matches", :aggregate_failures do
+    negations.each do |query, excluded|
+      expect([ query, titles(query) ]).to eq([ query, (all_titles - excluded).sort ])
     end
-  end
-
-  it "unread:<team> is what no member has read to the end" do
     expect(titles("unread:reviewers")).to eq(%w[Aware Fresh Johns])
-  end
-
-  it "new:<team> is what no member has seen" do
     expect(titles("new:reviewers")).to eq(%w[Fresh Johns])
   end
 
@@ -114,10 +110,10 @@ RSpec.describe "Search negation", type: :service do
       expect(titles(%q(-"zebra crossing"))).to eq(all_titles.sort - %w[Johns])
     end
 
-    queries.each do |query|
-      it "#{query} has no NOT IN subquery" do
+    it "has no NOT IN subquery for negated selectors", :aggregate_failures do
+      queries.each do |query|
         sql = relation(query).to_sql
-        expect(sql).not_to match(/NOT IN \((?!SELECT topic_id FROM topic_ignores)|NOT \(topics\.id IN/i)
+        expect([ query, sql ]).not_to match([ query, /NOT IN \((?!SELECT topic_id FROM topic_ignores)|NOT \(topics\.id IN/i ])
         expect { relation(query).load }.not_to raise_error
       end
     end

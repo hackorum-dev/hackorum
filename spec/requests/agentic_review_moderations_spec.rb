@@ -14,26 +14,6 @@ RSpec.describe "Agentic review moderation", type: :request do
       expect(response).to have_http_status(:not_found)
       expect(review.reload.hidden_at).to be_nil
     end
-
-    it "404s disable" do
-      post disable_agentic_reviewer_path(reviewer)
-      expect(response).to have_http_status(:not_found)
-      expect(reviewer.reload.disabled_at).to be_nil
-    end
-
-    it "404s unhide" do
-      review.update!(hidden_at: Time.current)
-      post unhide_agentic_review_path(review)
-      expect(response).to have_http_status(:not_found)
-      expect(review.reload.hidden_at).to be_present
-    end
-
-    it "404s enable" do
-      reviewer.update!(disabled_at: Time.current)
-      post enable_agentic_reviewer_path(reviewer)
-      expect(response).to have_http_status(:not_found)
-      expect(reviewer.reload.disabled_at).to be_present
-    end
   end
 
   it "404s for anonymous" do

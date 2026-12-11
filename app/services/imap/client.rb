@@ -69,17 +69,6 @@ module Imap
       @selected
     end
 
-    # Return array of UIDs strictly greater than given uid (or all if uid <= 0)
-    def uid_search_greater_than(uid)
-      ensure_imap!
-      criteria = if uid.to_i > 0
-                   [ "UID", "#{uid.to_i + 1}:*" ]
-      else
-                   [ "ALL" ]
-      end
-      @imap.uid_search(criteria)
-    end
-
     def uid_fetch_rfc822(uid)
       ensure_imap!
       data = @imap.uid_fetch(uid, "RFC822")

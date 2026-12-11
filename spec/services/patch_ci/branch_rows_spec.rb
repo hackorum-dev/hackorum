@@ -31,19 +31,13 @@ RSpec.describe PatchCi::BranchRows do
     expect(row.latest_run_summary.tests_total).to eq(229)
   end
 
-  it "leaves the summary nil for a row that never ran" do
+  it "leaves the summary nil and queries no runs when no row has one" do
     create(:patch_branch)
 
-    row = rows.load(PatchBranch.current).first
+    loaded = nil
+    sql = captured_queries { loaded = rows.load(PatchBranch.current) }
 
-    expect(row.latest_run_summary).to be_nil
-  end
-
-  it "does not query runs at all when no row has one" do
-    create(:patch_branch)
-
-    sql = captured_queries { rows.load(PatchBranch.current) }
-
+    expect(loaded.first.latest_run_summary).to be_nil
     expect(sql.none? { |q| q.include?("patch_ci_runs") }).to be(true)
   end
 
@@ -57,33 +51,20 @@ RSpec.describe PatchCi::BranchRows do
     expect(run_queries.none? { |q| q.include?("payload") }).to be(true)
     # a revert to SELECT * would drop the word "payload" and pass vacuously
     expect(run_queries.none? { |q| q.include?(%("patch_ci_runs".*)) }).to be(true)
+    # reading it off a summary must fail rather than fetch 256KB of json per row
+    expect { rows.load(PatchBranch.current).first.latest_run_summary.payload }
+      .to raise_error(ActiveModel::MissingAttributeError)
   end
 
-  # the select excludes payload, so reading it off a summary must fail rather
-  # than fetch 256KB of json per row
-  it "raises on the payload of an attached summary" do
-    with_run(payload: { secret: "x" * 100 })
-
-    row = rows.load(PatchBranch.current).first
-
-    expect { row.latest_run_summary.payload }.to raise_error(ActiveModel::MissingAttributeError)
-  end
-
-  it "loads the topic, so rendering a page does not query topics per row" do
+  it "loads many rows with one branch query and one run query, topics included" do
     3.times { with_run }
 
-    loaded = rows.load(PatchBranch.current)
-    sql = captured_queries { loaded.each { |row| row.topic.title } }
-
-    expect(sql.none? { |q| q.include?(%(FROM "topics")) }).to be(true)
-  end
-
-  it "loads many rows with one branch query and one run query" do
-    3.times { with_run }
-
-    sql = captured_queries { rows.load(PatchBranch.current) }
+    loaded = nil
+    sql = captured_queries { loaded = rows.load(PatchBranch.current) }
 
     expect(sql.count { |q| q.include?("health_bucket") }).to eq(1)
     expect(sql.count { |q| q.include?("patch_ci_runs") && q.start_with?("SELECT") }).to eq(1)
+    render_sql = captured_queries { loaded.each { |row| row.topic.title } }
+    expect(render_sql.none? { |q| q.include?(%(FROM "topics")) }).to be(true)
   end
 end

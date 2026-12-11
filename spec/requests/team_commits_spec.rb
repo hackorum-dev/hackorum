@@ -103,7 +103,7 @@ RSpec.describe 'Team commit activity', type: :request do
       sign_in(email: 'first@example.com')
     end
 
-    it 'lists both members on one row and counts the commit once' do
+    it 'lists both members on one row and counts the commit once', :aggregate_failures do
       get team_commits_path('commit-team')
 
       expect(response.body).to include('Credited members')
@@ -131,6 +131,7 @@ RSpec.describe 'Team commit activity', type: :request do
         [ 'First Member', [ 'Committer' ], person_path('first@example.com'), 'First Member' ],
         [ 'Second Member', [ 'Author', 'Reviewer' ], person_path('second@example.com'), 'Second Member' ]
       )
+      expect(doc.at_css('.summary-group-total').text.squish).to start_with('1 commit')
     end
 
     it 'lists llm-sourced credits marked LLM' do
@@ -152,30 +153,12 @@ RSpec.describe 'Team commit activity', type: :request do
       parsed = rows.find { |tr| tr.text.include?('Widen the executor check') }
       expect(parsed.at_css('.commit-credit-llm')).to be_nil
     end
-
-    it 'counts the shared commit once in the summary total' do
-      get team_commits_path('commit-team')
-
-      doc = Nokogiri::HTML(response.body)
-      expect(doc.at_css('.summary-group-total').text.squish).to start_with('1 commit')
-    end
   end
 
   describe 'the team profile page' do
     before do
       attach_verified_alias(member, email: 'member@example.com')
       sign_in(email: 'member@example.com')
-    end
-
-    it 'shows both tabs with email active' do
-      get team_profile_path('commit-team')
-
-      doc = Nokogiri::HTML(response.body)
-      tabs = doc.css('nav.profile-tabs button.profile-tab')
-      expect(tabs.map { |t| t.text.strip }).to eq([ 'Email activity', 'Commit activity' ])
-      expect(tabs.first['class']).to include('is-active')
-      expect(tabs.first['aria-selected']).to eq('true')
-      expect(tabs.last['class'].to_s).not_to include('is-active')
     end
 
     it 'defers the commit frame' do

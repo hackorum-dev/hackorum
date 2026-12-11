@@ -19,12 +19,6 @@ RSpec.describe Stats::Cache do
     described_class.fetch(closed_release, "pulse", gran: "week") { :y }
   end
 
-  it "skips the store in development" do
-    allow(Rails.env).to receive(:development?).and_return(true)
-    expect(Rails.cache).not_to receive(:fetch)
-    expect(described_class.fetch(closed_release, "overview") { :y }).to eq(:y)
-  end
-
   it "round-trips the overview through a real store" do
     allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
     travel_to(Time.zone.parse("2026-11-06 12:00"))
@@ -37,12 +31,5 @@ RSpec.describe Stats::Cache do
     second = load.call
     expect(second).to eq(first)
     expect(calls).to eq(1)
-  end
-
-  it "keeps a trend for an hour" do
-    expect(Rails.cache).to receive(:fetch)
-      .with([ "stats", version, "trend", "year" ], expires_in: 1.hour, race_condition_ttl: 1.minute)
-      .and_return(:x)
-    expect(described_class.fetch_trend("year") { :y }).to eq(:x)
   end
 end

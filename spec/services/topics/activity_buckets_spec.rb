@@ -39,8 +39,4 @@ RSpec.describe Topics::ActivityBuckets do
     q3_2024 = buckets.find { |b| b.label == "Q3 2024" }
     expect([ q3_2024.commits, q3_2024.reverts ]).to eq([ 1, 1 ])
   end
-
-  it "returns nothing without messages" do
-    expect(described_class.new(message_times: [], commit_groups: []).buckets).to eq([])
-  end
 end

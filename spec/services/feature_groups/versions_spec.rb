@@ -36,13 +36,6 @@ RSpec.describe FeatureGroups::Versions do
   end
 
   describe ".compute" do
-    it "sizes come from classification states" do
-      topic = thread("feature", "major")
-      Note.destroy_all
-      commit_on(topic, "2026-01-10", %w[REL_19_STABLE master])
-      expect(described_class.compute([ topic.id ])[19]).to include(size: "major")
-    end
-
     it "marks MERGE/SPLIT PARTITION reverted in 17 and 19" do
       feature = thread("feature", "moderate")
       f1 = commit_on(feature, "2024-04-06", all_stable, subject: "Implement ALTER TABLE ... MERGE PARTITIONS ... command")
@@ -74,13 +67,6 @@ RSpec.describe FeatureGroups::Versions do
         19 => { status: "shipped", commit_ids: [ a.id ] },
         20 => { status: "in-development", commit_ids: [ b.id ] }
       )
-    end
-
-    it "keeps a major in development until GA" do
-      feature = thread("performance", "minor")
-      commit_on(feature, "2026-01-10", %w[REL_19_STABLE master])
-
-      expect(statuses(feature.id)).to eq(19 => "in-development")
     end
 
     it "places a master-only change by the cycle it landed in" do

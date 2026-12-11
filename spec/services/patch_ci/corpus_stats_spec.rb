@@ -42,16 +42,13 @@ RSpec.describe PatchCi::CorpusStats do
       expect(band_count(rows, "30-90d")).to eq(1)
     end
 
-    it "puts a base older than five years in >5y" do
+    it "puts a base older than five years in >5y and a null base_committed_at in unknown" do
       branch(base_age_days: 2000)
-
-      expect(band_count(stats.base_age_distribution, ">5y")).to eq(1)
-    end
-
-    it "puts a null base_committed_at in unknown" do
       branch(base_age_days: nil)
 
-      expect(band_count(stats.base_age_distribution, "unknown")).to eq(1)
+      rows = stats.base_age_distribution
+      expect(band_count(rows, ">5y")).to eq(1)
+      expect(band_count(rows, "unknown")).to eq(1)
     end
 
     it "emits every band even when empty, so the histogram has no holes" do
@@ -69,14 +66,6 @@ RSpec.describe PatchCi::CorpusStats do
       expect(band_count(rows, "1-7d", series: "active")).to eq(1)
     end
 
-    it "keeps an inactive thread out of the active series" do
-      branch(base_age_days: 1, active: false)
-
-      rows = stats.base_age_distribution
-      expect(band_count(rows, "1-7d", series: "all")).to eq(1)
-      expect(band_count(rows, "1-7d", series: "active")).to eq(0)
-    end
-
     it "keeps a merged topic out of the active series" do
       row = branch(base_age_days: 1, active: true)
       row.topic.update_columns(merged_into_topic_id: create(:topic).id)
@@ -84,18 +73,13 @@ RSpec.describe PatchCi::CorpusStats do
       expect(band_count(stats.base_age_distribution, "1-7d", series: "active")).to eq(0)
     end
 
-    it "includes a thread one day inside the active window" do
-      row = branch(base_age_days: 1)
-      row.topic.update_columns(last_message_at: (PatchCi::Config::ACTIVE_THREAD_DAYS - 1).days.ago)
+    it "includes a thread one day inside the active window, not one day outside" do
+      inside = branch(base_age_days: 1)
+      inside.topic.update_columns(last_message_at: (PatchCi::Config::ACTIVE_THREAD_DAYS - 1).days.ago)
+      outside = branch(base_age_days: 1)
+      outside.topic.update_columns(last_message_at: (PatchCi::Config::ACTIVE_THREAD_DAYS + 1).days.ago)
 
       expect(band_count(stats.base_age_distribution, "1-7d", series: "active")).to eq(1)
-    end
-
-    it "excludes a thread one day outside the active window" do
-      row = branch(base_age_days: 1)
-      row.topic.update_columns(last_message_at: (PatchCi::Config::ACTIVE_THREAD_DAYS + 1).days.ago)
-
-      expect(band_count(stats.base_age_distribution, "1-7d", series: "active")).to eq(0)
     end
 
     it "excludes superseded patchsets" do
@@ -385,24 +369,10 @@ RSpec.describe PatchCi::CorpusStats do
       expect(row[:without_verdict]).to eq(1)
     end
 
-    it "omits an era with no patchsets" do
-      branch(base_age_days: 1, pg_major: 20, active: true)
-
-      expect(stats.coverage_by_era.map { |row| row[:era] }).to eq([ "trixie" ])
-    end
-
     it "excludes inactive threads" do
       branch(base_age_days: 1, pg_major: 20, ci_status: "success", active: false)
 
       expect(stats.coverage_by_era).to eq([])
-    end
-  end
-
-  describe "#wont_retry_reasons" do
-    it "reads the breakdown off BranchHealth" do
-      branch(base_age_days: 1, ci_status: "ci_none", ci_skip_reason: "unsupported major")
-
-      expect(stats.wont_retry_reasons).to include("unsupported major" => 1)
     end
   end
 
@@ -447,23 +417,17 @@ RSpec.describe PatchCi::CorpusStats do
       expect(row[:count]).to eq(1)
     end
 
-    it "counts an llm-linked topic as committed" do
-      committed = create(:topic)
-      create(:patch_branch, topic: committed)
-      create(:commit_topic, topic: committed, source: "llm", confidence: 0.9)
-
-      rows = stats.patchsets_per_topic
-      expect(rows.find { |row| row[:series] == "committed" }[:count]).to eq(1)
-    end
-
-    it "splits by whether the topic was committed" do
+    it "splits by whether the topic was committed, by trailer or llm link" do
       committed = create(:topic)
       create(:patch_branch, topic: committed)
       create(:commit_topic, topic: committed)
+      llm = create(:topic)
+      create(:patch_branch, topic: llm)
+      create(:commit_topic, topic: llm, source: "llm", confidence: 0.9)
       create(:patch_branch, topic: create(:topic))
 
       rows = stats.patchsets_per_topic
-      expect(rows.find { |row| row[:series] == "committed" }[:count]).to eq(1)
+      expect(rows.find { |row| row[:series] == "committed" }[:count]).to eq(2)
       expect(rows.find { |row| row[:series] == "not committed" }[:count]).to eq(1)
     end
   end

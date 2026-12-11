@@ -28,22 +28,22 @@ RSpec.describe Outgoing::MessageBuilder do
             subject: 'Re: hello', body: 'hi' }.merge(overrides))
   end
 
-  it 'builds RFC822 with proper From, To, Subject, Body' do
+  it 'builds a single-part RFC822 reply with headers, body and a Message-Id of the outgoing domain', :aggregate_failures do
     with_env('HACKORUM_OUTGOING_DOMAIN' => 'hackorum.local') do
       result = described_class.build(build_draft)
       mail = Mail.new(result.encoded)
       expect(mail.from).to include('a@b')
       expect(mail.to).to eq([ 'test@example.com' ])
+      expect(mail.cc).to be_nil
       expect(mail.subject).to eq('Re: hello')
       expect(mail.body.to_s.strip).to eq('hi')
-    end
-  end
-
-  it 'sets Message-Id with the configured outgoing domain' do
-    with_env('HACKORUM_OUTGOING_DOMAIN' => 'hackorum.local') do
-      result = described_class.build(build_draft)
+      expect(mail.in_reply_to).to eq('parent-id@x')
+      expect(mail.content_type).to start_with('text/plain')
+      expect(mail.content_type).to include('charset=UTF-8') | include('charset=utf-8')
+      expect(mail.multipart?).to be false
+      expect(mail.attachments).to be_empty
       expect(result.message_id).to match(/\A<[0-9a-f-]{36}@hackorum.local>\z/)
-      expect(Mail.new(result.encoded).message_id).to eq(result.message_id.gsub(/[<>]/, ''))
+      expect(mail.message_id).to eq(result.message_id.gsub(/[<>]/, ''))
     end
   end
 
@@ -51,21 +51,6 @@ RSpec.describe Outgoing::MessageBuilder do
     result = described_class.build(build_draft(rfc_message_id: '<fixed@x>'))
     expect(result.message_id).to eq('<fixed@x>')
     expect(Mail.new(result.encoded).message_id).to eq('fixed@x')
-  end
-
-  it 'falls back to default outgoing domain when env unset' do
-    with_env('HACKORUM_OUTGOING_DOMAIN' => nil) do
-      result = described_class.build(build_draft)
-      expect(result.message_id).to end_with("@#{Outgoing::MessageBuilder::DEFAULT_DOMAIN}>")
-    end
-  end
-
-  it 'sets In-Reply-To to parent message_id' do
-    with_env('HACKORUM_OUTGOING_DOMAIN' => 'hackorum.local') do
-      result = described_class.build(build_draft)
-      mail = Mail.new(result.encoded)
-      expect(mail.in_reply_to).to eq('parent-id@x')
-    end
   end
 
   it 'walks the reply chain to build References' do
@@ -98,47 +83,15 @@ RSpec.describe Outgoing::MessageBuilder do
     end
   end
 
-  it 'joins all recipients into Result#recipient' do
+  it 'sets To and Cc headers from the resolver and joins them into Result#recipient' do
     allow(Outgoing::RecipientResolver).to receive(:for)
       .with(kind_of(OutgoingDraft))
       .and_return(recipients(to: [ 'a@x' ], cc: [ 'list@x', 'c@x' ]))
-    with_env('HACKORUM_OUTGOING_DOMAIN' => 'hackorum.local') do
-      result = described_class.build(build_draft)
-      expect(result.recipient).to eq('a@x, list@x, c@x')
-    end
-  end
-
-  it 'sets To and Cc headers from the resolver' do
-    allow(Outgoing::RecipientResolver).to receive(:for)
-      .with(kind_of(OutgoingDraft))
-      .and_return(recipients(to: [ 'a@x' ], cc: [ 'list@x', 'c@x' ]))
-    with_env('HACKORUM_OUTGOING_DOMAIN' => 'hackorum.local') do
-      mail = Mail.new(described_class.build(build_draft).encoded)
-      expect(mail.to).to eq([ 'a@x' ])
-      expect(mail.cc).to eq([ 'list@x', 'c@x' ])
-    end
-  end
-
-  it 'omits the Cc header when there are no cc recipients' do
-    with_env('HACKORUM_OUTGOING_DOMAIN' => 'hackorum.local') do
-      mail = Mail.new(described_class.build(build_draft).encoded)
-      expect(mail.cc).to be_nil
-    end
-  end
-
-  it 'sets text/plain content type' do
-    with_env('HACKORUM_OUTGOING_DOMAIN' => 'hackorum.local') do
-      result = described_class.build(build_draft)
-      mail = Mail.new(result.encoded)
-      expect(mail.content_type).to start_with('text/plain')
-      expect(mail.content_type).to include('charset=UTF-8') | include('charset=utf-8')
-    end
-  end
-
-  it 'stays single-part without attachments' do
-    mail = Mail.new(described_class.build(build_draft).encoded)
-    expect(mail.multipart?).to be false
-    expect(mail.attachments).to be_empty
+    result = described_class.build(build_draft)
+    mail = Mail.new(result.encoded)
+    expect(mail.to).to eq([ 'a@x' ])
+    expect(mail.cc).to eq([ 'list@x', 'c@x' ])
+    expect(result.recipient).to eq('a@x, list@x, c@x')
   end
 
   context 'with attachments' do
@@ -154,17 +107,14 @@ RSpec.describe Outgoing::MessageBuilder do
       Mail.new(described_class.build(draft).encoded)
     end
 
-    it 'is multipart/mixed with the text part first' do
+    it 'is multipart/mixed with the text part first, and carries name, type and exact bytes of each file' do
       mail = built_mail
       expect(mail.mime_type).to eq('multipart/mixed')
       text = mail.parts.first
       expect(text.mime_type).to eq('text/plain')
       expect(text.content_type_parameters['charset']).to match(/\Autf-8\z/i)
       expect(text.decoded.strip).to eq('hi')
-    end
 
-    it 'carries name, type and exact bytes of each file' do
-      mail = built_mail
       expect(mail.attachments.map(&:filename)).to eq(%w[fix.patch blob.bin])
 
       patch, blob = mail.attachments

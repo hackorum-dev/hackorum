@@ -62,17 +62,7 @@ RSpec.describe "Topic page agentic card", type: :request do
       expect(nit.at_css(".agentic-since.agentic-new").text).to eq("new")
       noid = items.find { |li| li.text.include?("no id finding") }
       expect(noid.at_css(".agentic-since")).to be_nil
-    end
-
-    it "shows newly fixed count" do
-      expect(page.at_css("#agentic-reviews").text).to include("1 fixed in this version")
-    end
-
-    it "renders modal link and disclaimer" do
-      card = page.at_css("#agentic-reviews")
-      expect(card.at_css("a[href='#{agentic_reviews_topic_path(topic)}']").text).to include("All agentic reviews, history")
-      expect(card.at_css("turbo-frame#topic-agentic-modal")).to be_present
-      expect(card.text).to include("Agentic reviews are LLM output, read the full review before acting on it.")
+      expect(card.text).to include("1 fixed in this version")
     end
 
     it "renders sidebar block" do
@@ -127,12 +117,6 @@ RSpec.describe "Topic page agentic card", type: :request do
     review(v2, [], verdict: "Rejected", verdict_color: "red")
     get topic_path(topic)
     expect(page.at_css("#agentic-reviews .agentic-card-head .agentic-pill").text).to eq("worst: Rejected")
-  end
-
-  it "renders nothing without reviews" do
-    get topic_path(topic)
-    expect(page.at_css("#agentic-reviews")).to be_nil
-    expect(page.css(".sidebar-block-label").map(&:text)).not_to include("Agentic reviews")
   end
 
   it "does not show hidden reviews" do

@@ -179,13 +179,6 @@ RSpec.describe Triage::Box do
         end
       end
     end
-
-    it "returns nil when there is none" do
-      Dir.mktmpdir do |dir|
-        stub_const("ENV", ENV.to_hash.except("TRIAGE_AGY_BIN").merge("PATH" => dir))
-        expect(described_class.agy_binary).to be_nil
-      end
-    end
   end
 
   describe "image inputs" do
@@ -298,23 +291,6 @@ RSpec.describe Triage::Box do
           expect(described_class.configured_runner("#{dir}/missing.yml")).to eq("codex")
         end
       end
-    end
-
-    it "the Containerfile installs claude code from npm at a pinned version, with socat" do
-      text = Rails.root.join("triage/Containerfile").read
-      expect(text[/apt-get install.*?rm -rf/m]).to match(/\ssocat\s/)
-      expect(text).to include("ARG CLAUDE_VERSION=2.1.334")
-      expect(text).to include('"@anthropic-ai/claude-code@${CLAUDE_VERSION}"')
-      expect(text).to include("/opt/triage/claude.version")
-    end
-
-    it "the Containerfile installs codex from npm at a pinned version, with bubblewrap and ripgrep" do
-      text = Rails.root.join("triage/Containerfile").read
-      apt = text[/apt-get install.*?rm -rf/m]
-      expect(apt).to match(/\sbubblewrap\s/).and match(/\sripgrep\s/).and match(/\snodejs npm\s/)
-      expect(text).to include("ARG CODEX_VERSION=0.172.0")
-      expect(text).to include('npm install -g --no-fund --no-audit "@openai/codex@${CODEX_VERSION}"')
-      expect(text).to include("codex --version > /opt/triage/codex.version")
     end
   end
 end

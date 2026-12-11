@@ -40,13 +40,11 @@ RSpec.describe Bugs::ThreadFacts do
 
   def row(topic) = BugThread.find_by(topic_id: topic.id)
 
-  it "builds rows for bug threads and stated topics" do
+  it "builds rows for bug threads and stated topics and computes flags", :aggregate_failures do
     count = described_class.rebuild!
     expect(BugThread.pluck(:topic_id)).to match_array([ full, linked, old_state, triaged ].map(&:id))
     expect(count).to eq(4)
-  end
 
-  it "computes flags" do
     described_class.rebuild!
     r = row(full)
     expect([ r.has_replies, r.has_patch, r.in_commitfest, r.fixed_at ]).to eq([ true, true, true, nil ])

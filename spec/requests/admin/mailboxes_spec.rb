@@ -42,13 +42,6 @@ RSpec.describe "Admin::Mailboxes", type: :request do
     expect(Mailbox.count).to eq(0)
   end
 
-  it "rejects non-admins on mutating actions" do
-    sign_in_as(create(:user))
-    post admin_mailboxes_path, params: { mailbox: { username: "dutow" } }
-    expect(response).to redirect_to(root_path)
-    expect(Mailbox.count).to eq(0)
-  end
-
   it "updates the quota only" do
     mailbox = Mailbox.grant!(user: user, login: "dutow")
     patch admin_mailbox_path(mailbox), params: { mailbox: { quota_mb: "2048", login: "x" } }

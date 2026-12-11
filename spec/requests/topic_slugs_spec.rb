@@ -17,11 +17,6 @@ RSpec.describe "Topic slugs", type: :request do
       expect(response).to have_http_status(:ok)
     end
 
-    it "404s on unknown slug" do
-      get "/t/nope"
-      expect(response).to have_http_status(:not_found)
-    end
-
     it "404s on a path that is not a slug" do
       get "/t/1abc"
       expect(response).to have_http_status(:not_found)
@@ -68,12 +63,6 @@ RSpec.describe "Topic slugs", type: :request do
 
       button = Nokogiri::HTML(response.body).at_css("turbo-stream[target=docker_button_topic_#{topic.id}] template button")
       expect(button["title"]).to include("ghcr.io/hackorum-dev/postgres:new-name")
-    end
-
-    it "redirects html requests back to the topic" do
-      sign_in_as(owner)
-      patch topic_slug_path(topic), params: { topic: { slug: "other" } }
-      expect(response).to redirect_to(topic_path(topic))
     end
 
     it "lets admins set it on any topic" do

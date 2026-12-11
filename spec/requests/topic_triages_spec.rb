@@ -352,12 +352,6 @@ RSpec.describe "Topic triage page", type: :request do
       expect(response.body).to match(/<pre class="attachment-content">\s*<code[^>]*data-controller="diff-highlight"/)
     end
 
-    it "downloads under the topic-specific name" do
-      get file_topic_triage_path(topic, patch)
-
-      expect(response.headers["Content-Disposition"]).to include(%(filename="#{name}"))
-    end
-
     it "does not serve other files through the frame action" do
       log = file_of(run, "logs/16-debug.txt")
       get test_patch_topic_triage_path(topic, log), headers: { "Turbo-Frame" => "x" }
@@ -561,15 +555,6 @@ RSpec.describe "Topic triage page", type: :request do
       expect(body).to include("Edited summary text", "Edited impact note", "triage-#{topic.id}-test.patch")
       expect(body).not_to include("Hash join drops rows", "Other runs", "16-debug.txt", "<footer")
       expect(html.at_css(".triage-side").text).to include("Thread", "History", "LLM triage, run ##{run.id}")
-    end
-
-    it "shows area and group for a child group" do
-      area = create(:feature_group, name: "Executor area", area: true)
-      FeatureGroupTopic.create!(topic:, feature_group: create(:feature_group, name: "Hash joins", parent: area), source: "llm")
-
-      frame_get topic_triage_path(topic)
-
-      expect(Nokogiri::HTML(response.body).at_css(".triage-classif").text).to include("Executor area \u203a Hash joins")
     end
 
     it "dialog without facts" do

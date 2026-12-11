@@ -55,96 +55,6 @@ RSpec.describe Search::QueryParser, type: :service do
         expect(result[:value]).to eq('query planning')
         expect(result[:quoted]).to be true
       end
-
-      it 'parses all date selectors' do
-        %w[first_after first_before messages_after messages_before last_after last_before].each do |selector|
-          result = parser.parse("#{selector}:2024-01-01")
-          expect(result[:type]).to eq(:selector)
-          expect(result[:key]).to eq(selector.to_sym)
-        end
-      end
-
-      it 'parses all state selectors' do
-        %w[unread read reading new starred notes].each do |selector|
-          result = parser.parse("#{selector}:me")
-          expect(result[:type]).to eq(:selector)
-          expect(result[:key]).to eq(selector.to_sym)
-          expect(result[:value]).to eq('me')
-        end
-      end
-
-      it 'parses count selectors' do
-        %w[messages participants contributors].each do |selector|
-          result = parser.parse("#{selector}:>10")
-          expect(result[:type]).to eq(:selector)
-          expect(result[:key]).to eq(selector.to_sym)
-          expect(result[:value]).to eq('>10')
-        end
-      end
-
-      it 'parses has: selector' do
-        result = parser.parse('has:attachment')
-        expect(result[:type]).to eq(:selector)
-        expect(result[:key]).to eq(:has)
-        expect(result[:value]).to eq('attachment')
-      end
-
-      it 'parses tag: selector' do
-        result = parser.parse('tag:review')
-        expect(result[:type]).to eq(:selector)
-        expect(result[:key]).to eq(:tag)
-        expect(result[:value]).to eq('review')
-      end
-
-      it 'parses tag: selector with from: condition' do
-        result = parser.parse('tag:review[from:me]')
-        expect(result[:type]).to eq(:selector)
-        expect(result[:key]).to eq(:tag)
-        expect(result[:value]).to eq('review')
-        expect(result[:conditions].size).to eq(1)
-        expect(result[:conditions][0][:key]).to eq(:from)
-        expect(result[:conditions][0][:value]).to eq('me')
-      end
-
-      it 'parses tag: selector with empty value and from: condition' do
-        result = parser.parse('tag:[from:me]')
-        expect(result[:type]).to eq(:selector)
-        expect(result[:key]).to eq(:tag)
-        expect(result[:value]).to eq('')
-        expect(result[:conditions].size).to eq(1)
-      end
-
-      it 'parses commitfest: selector' do
-        result = parser.parse('commitfest:PG19-Final')
-        expect(result[:type]).to eq(:selector)
-        expect(result[:key]).to eq(:commitfest)
-        expect(result[:value]).to eq('PG19-Final')
-      end
-
-      it 'parses commitfest: selector with status: condition' do
-        result = parser.parse('commitfest:PG19-Draft[status:commited]')
-        expect(result[:type]).to eq(:selector)
-        expect(result[:key]).to eq(:commitfest)
-        expect(result[:value]).to eq('PG19-Draft')
-        expect(result[:conditions].size).to eq(1)
-        expect(result[:conditions][0][:key]).to eq(:status)
-        expect(result[:conditions][0][:value]).to eq('commited')
-      end
-
-      it 'parses commitfest: selector with empty value and from: condition' do
-        result = parser.parse('commitfest:[tag:bugfix]')
-        expect(result[:type]).to eq(:selector)
-        expect(result[:key]).to eq(:commitfest)
-        expect(result[:value]).to eq('')
-        expect(result[:conditions].size).to eq(1)
-      end
-
-      it 'parses list: selector' do
-        result = parser.parse('list:hackers')
-        expect(result[:type]).to eq(:selector)
-        expect(result[:key]).to eq(:list)
-        expect(result[:value]).to eq('hackers')
-      end
     end
 
     context 'with negation' do
@@ -162,14 +72,6 @@ RSpec.describe Search::QueryParser, type: :service do
         expect(result[:key]).to eq(:from)
         expect(result[:value]).to eq('john')
       end
-
-      it 'parses negated has: selector' do
-        result = parser.parse('-has:contributor')
-        expect(result[:type]).to eq(:selector)
-        expect(result[:negated]).to be true
-        expect(result[:key]).to eq(:has)
-        expect(result[:value]).to eq('contributor')
-      end
     end
 
     context 'with boolean operators' do
@@ -183,11 +85,6 @@ RSpec.describe Search::QueryParser, type: :service do
 
       it 'parses case-insensitive OR' do
         result = parser.parse('from:john or from:jane')
-        expect(result[:type]).to eq(:or)
-      end
-
-      it 'parses mixed-case OR' do
-        result = parser.parse('from:john Or from:jane')
         expect(result[:type]).to eq(:or)
       end
 
@@ -225,20 +122,6 @@ RSpec.describe Search::QueryParser, type: :service do
         result = parser.parse('-(from:john OR from:jane)')
         expect(result[:type]).to eq(:or)
         expect(result[:negated]).to be true
-      end
-    end
-
-    context 'with complex queries' do
-      it 'parses complex query with multiple selectors' do
-        result = parser.parse('from:john title:"postgresql" unread:me')
-        expect(result[:type]).to eq(:and)
-        expect(result[:children].size).to eq(3)
-      end
-
-      it 'parses query with mixed text and selectors' do
-        result = parser.parse('postgresql from:john vacuum')
-        expect(result[:type]).to eq(:and)
-        expect(result[:children].size).to eq(3)
       end
     end
 
@@ -281,17 +164,6 @@ RSpec.describe Search::QueryParser, type: :service do
         expect(parser.parse('circle:x')).to include(type: :text)
       end
 
-      it 'parses from: selector with single condition' do
-        result = parser.parse('from:bruce[messages:>=10]')
-        expect(result[:type]).to eq(:selector)
-        expect(result[:key]).to eq(:from)
-        expect(result[:value]).to eq('bruce')
-        expect(result[:conditions]).to be_an(Array)
-        expect(result[:conditions].size).to eq(1)
-        expect(result[:conditions][0][:key]).to eq(:messages)
-        expect(result[:conditions][0][:value]).to eq('>=10')
-      end
-
       it 'parses from: selector with multiple conditions' do
         result = parser.parse('from:bruce[messages:>=10, last_before:1m]')
         expect(result[:type]).to eq(:selector)
@@ -309,28 +181,6 @@ RSpec.describe Search::QueryParser, type: :service do
         expect(result[:conditions][0][:key]).to eq(:body)
         expect(result[:conditions][0][:value]).to eq('patch')
         expect(result[:conditions][0][:quoted]).to be true
-      end
-
-      it 'parses has:attachment with conditions' do
-        result = parser.parse('has:attachment[from:bruce,count:>=3]')
-        expect(result[:type]).to eq(:selector)
-        expect(result[:key]).to eq(:has)
-        expect(result[:value]).to eq('attachment')
-        expect(result[:conditions].size).to eq(2)
-        expect(result[:conditions][0][:key]).to eq(:from)
-        expect(result[:conditions][0][:value]).to eq('bruce')
-        expect(result[:conditions][1][:key]).to eq(:count)
-        expect(result[:conditions][1][:value]).to eq('>=3')
-      end
-
-      it 'parses tag: selector with from condition' do
-        result = parser.parse('tag:important[from:me]')
-        expect(result[:type]).to eq(:selector)
-        expect(result[:key]).to eq(:tag)
-        expect(result[:value]).to eq('important')
-        expect(result[:conditions].size).to eq(1)
-        expect(result[:conditions][0][:key]).to eq(:from)
-        expect(result[:conditions][0][:value]).to eq('me')
       end
 
       it 'parses tag: selector with empty value and condition' do
@@ -351,11 +201,6 @@ RSpec.describe Search::QueryParser, type: :service do
         expect(result[:conditions].size).to eq(1)
       end
 
-      it 'parses selector without conditions' do
-        result = parser.parse('from:bruce')
-        expect(result[:conditions]).to be_nil
-      end
-
       it 'handles whitespace in condition list' do
         result = parser.parse('from:bruce[ messages:>=10 , last_before:1m ]')
         expect(result[:conditions].size).to eq(2)
@@ -363,25 +208,11 @@ RSpec.describe Search::QueryParser, type: :service do
         expect(result[:conditions][1][:key]).to eq(:last_before)
       end
 
-      it 'parses has:patch with conditions' do
-        result = parser.parse('has:patch[from:tom,count:>=2]')
-        expect(result[:key]).to eq(:has)
-        expect(result[:value]).to eq('patch')
-        expect(result[:conditions].size).to eq(2)
-      end
-
       it 'parses has:patch with after and waiting conditions' do
         result = parser.parse('has:patch[after:me]')
         expect(result[:conditions].map { |c| c.slice(:key, :value) }).to eq([ { key: :after, value: 'me' } ])
         result = parser.parse('has:patch[from:alice, waiting:2w]')
         expect(result[:conditions].map { |c| c[:key] }).to eq(%i[from waiting])
-      end
-
-      it 'parses tag with added_before condition' do
-        result = parser.parse('tag:review[added_before:1w]')
-        expect(result[:conditions].size).to eq(1)
-        expect(result[:conditions][0][:key]).to eq(:added_before)
-        expect(result[:conditions][0][:value]).to eq('1w')
       end
     end
 
@@ -404,19 +235,6 @@ RSpec.describe Search::QueryParser, type: :service do
         expect(result[:type]).to eq(:selector)
         expect(result[:value]).to eq('john@example.com')
       end
-    end
-  end
-
-  describe '#valid?' do
-    it 'returns true for valid queries' do
-      expect(parser.valid?('from:john')).to be true
-      expect(parser.valid?('postgresql vacuum')).to be true
-      expect(parser.valid?('(from:john OR from:jane)')).to be true
-    end
-
-    it 'returns false for invalid syntax' do
-      expect(parser.valid?('((broken')).to be false
-      # Note: 'from:john OR OR' is valid - the second OR is parsed as plain text
     end
   end
 

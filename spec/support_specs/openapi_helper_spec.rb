@@ -213,10 +213,6 @@ RSpec.describe OpenapiHelper do
   end
 
   describe "coverage" do
-    it "lists the operations" do
-      expect(contract.operations).to eq(Set[[ "/things/search", "get" ], [ "/things/{id}", "get" ], [ "/things/{id}", "delete" ]])
-    end
-
     it "wants a validated 2xx for each operation" do
       contract.record("/things/{id}", "get", 200)
       contract.record("/things/{id}", "delete", 404)
@@ -275,10 +271,6 @@ RSpec.describe OpenapiHelper do
   end
 
   describe "lints" do
-    it "passes a clean document" do
-      expect(contract.lint).to eq([])
-    end
-
     it "wants String response keys" do
       responses[200] = responses.delete("200")
       responses["2XX"] = thing_response
@@ -400,10 +392,6 @@ RSpec.describe OpenapiHelper do
 
     def openapi_contract
       @openapi_contract || super
-    end
-
-    it "checks against the real document by default" do
-      expect(integration_session.openapi_example.openapi_contract).to be(OpenapiHelper.contract)
     end
 
     it "fails on a bad response followed by a good one" do

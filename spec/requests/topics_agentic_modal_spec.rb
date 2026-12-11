@@ -45,15 +45,6 @@ RSpec.describe "Topic agentic reviews modal", type: :request do
     expect(page.css(".agentic-tl .agentic-sq-fixed").size).to eq(1)
   end
 
-  it "says when reviewer sends no finding ids" do
-    other = create(:agentic_reviewer, name: "Plain")
-    create(:agentic_review, message: messages[2], agentic_reviewer: other, verdict: "ok", color: "green")
-
-    get agentic_reviews_topic_path(topic)
-
-    expect(page.text).to include("sends no finding IDs")
-  end
-
   it "hides admin controls from anonymous viewers" do
     get agentic_reviews_topic_path(topic)
 

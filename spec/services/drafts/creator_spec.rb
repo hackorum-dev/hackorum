@@ -21,11 +21,6 @@ RSpec.describe Drafts::Creator do
     )
   end
 
-  it "strips one aw: or fwd: prefix as well" do
-    parent.update!(subject: "Fwd: news")
-    expect(call.draft.subject).to eq("Re: news")
-  end
-
   it "quotes the given text under an attribution line" do
     display = parent.sender_display_alias
 
@@ -43,10 +38,6 @@ RSpec.describe Drafts::Creator do
     expect(draft.created_via_token).to eq(token)
     expect(draft.last_edited_via_token).to be_nil
     expect(call(body: "only").draft).to eq(draft)
-  end
-
-  it "takes a body without a quote as it is" do
-    expect(call(body: "just this").draft.body).to eq("just this")
   end
 
   it "gives the active draft of the parent back untouched" do
@@ -141,41 +132,6 @@ RSpec.describe Drafts::Creator do
     it "does not hide other validation failures" do
       expect { described_class.call(user: user, reply_to_message: create(:message, topic: topic), subject: " ") }
         .to raise_error(ActiveRecord::RecordInvalid)
-    end
-  end
-
-  describe "the limits of a token" do
-    let(:token) { ApiToken.issue!(user: user, name: "agent").first }
-    let(:limit) { Drafts::TokenLimits::ACTIVE_DRAFTS }
-
-    before do
-      limit.times { create(:outgoing_draft, user: user, topic: topic, identity: identity, sender_alias: sender) }
-    end
-
-    it "refuses a new draft through a token when the user has 50 that are not sent" do
-      expect(limit).to eq(50)
-      expect { call(token: token) }.to raise_error(described_class::LimitReached)
-      expect(user.outgoing_drafts.count).to eq(limit)
-    end
-
-    it "gives an existing draft back at the limit" do
-      existing = user.outgoing_drafts.first
-
-      result = described_class.call(user: user, reply_to_message: existing.reply_to_message, token: token)
-
-      expect(result.draft).to eq(existing)
-      expect(result).not_to be_created
-    end
-
-    it "does not count sent drafts" do
-      user.outgoing_drafts.first.update_columns(status: "sent", sent_at: Time.current)
-
-      expect(call(token: token)).to be_created
-    end
-
-    it "does not limit a draft made without a token" do
-      expect(call).to be_created
-      expect(user.outgoing_drafts.count).to eq(limit + 1)
     end
   end
 

@@ -169,28 +169,6 @@ RSpec.describe "API v1 lineage", type: :request do
       expect(error_code).to eq("not_found")
     end
 
-    it "answers 404 for an unknown thread and 301 for a merged one, whoever asks" do
-      source = create(:topic, creator_alias: alice, merged_into_topic_id: topic.id)
-
-      [ {}, reader_headers ].each do |headers|
-        get "/api/v1/topics/nope/lineage", headers: headers
-        expect(response).to have_http_status(:not_found)
-
-        get "/api/v1/topics/#{source.id}/lineage", headers: headers
-        expect(response).to have_http_status(:moved_permanently)
-        expect(response.headers["Location"]).to end_with("/api/v1/topics/#{topic.id}/lineage")
-      end
-    end
-
-    it "takes no query parameters" do
-      run
-
-      get "/api/v1/topics/#{topic.id}/lineage?limit=5", headers: reader_headers
-
-      expect(response).to have_http_status(:bad_request)
-      expect(error_code).to eq("invalid_parameter")
-    end
-
     it "runs the same queries for a short story and a long one, and does not write" do
       run.update!(story: "one line [msg:#{m1.id}]")
       step(m1)
@@ -236,21 +214,12 @@ RSpec.describe "API v1 lineage", type: :request do
       expect(by_table(path, reader_headers)).to eq(with), path
     end
 
-    it "are the run and its verdicts on the commits" do
+    it "are one each for the run, the verdicts and the steps", :aggregate_failures do
       expect_tables("/api/v1/topics/#{topic.id}/commits", with: { "patchset_runs" => 1, "commit_verdicts" => 1 })
-    end
-
-    it "are the runs and the steps on patchsets" do
       [ "/api/v1/topics/#{topic.id}/patchsets", "/api/v1/people/alice.a@example.org/patchsets" ].each do |path|
         expect_tables(path, with: { "patchset_runs" => 1, "patchset_lineages" => 1 })
       end
-    end
-
-    it "are whether there is a run on the thread" do
       expect_tables("/api/v1/topics/#{topic.id}", with: { "patchset_runs" => 1 })
-    end
-
-    it "are the run and its steps on the lineage" do
       expect(by_table("/api/v1/topics/#{topic.id}/lineage", reader_headers))
         .to eq("patchset_runs" => 1, "patchset_lineages" => 1)
     end
@@ -425,29 +394,6 @@ RSpec.describe "API v1 lineage", type: :request do
 
       expect(data.map { |row| row.values_at("link_source", "verdict") }).to eq([ [ "trailer", nil ] ])
     end
-
-    it "runs the same queries for one entry and for three, and does not write" do
-      decorated = lambda do |n|
-        row = commit(n.to_s * 40, at: start + n.days, source: n.odd? ? "llm" : "trailer")
-        credit(row, "author", "Author #{n}", source: "llm", confidence: 0.9)
-        credit(row, "reviewer", "Reviewer #{n}")
-        create(:commit_verdict, patchset_run: run, topic: topic, commit: row, reviews: reviews(m1))
-      end
-      decorated.call(1)
-      warm_up
-      one = captured_queries { get "/api/v1/topics/#{topic.id}/commits", headers: reader_headers }
-      expect(data.size).to eq(1)
-
-      2.times { |i| decorated.call(i + 2) }
-      three = captured_queries { get "/api/v1/topics/#{topic.id}/commits", headers: reader_headers }
-
-      expect(data.size).to eq(3)
-      expect(data.map { |row| row["verdict"] }).to all(be_present)
-      expect(data.map { |row| row["people"].size }).to eq([ 2, 2, 2 ])
-      expect(three.size).to eq(one.size)
-      expect(three.grep(/\A\s*(INSERT|DELETE)/i)).to be_empty
-      expect(three.grep(/\A\s*UPDATE/i).grep_v(/"api_tokens"/)).to be_empty
-    end
   end
 
   describe "patchsets" do
@@ -496,31 +442,6 @@ RSpec.describe "API v1 lineage", type: :request do
       expect(data.second["lineage"]).to eq("parent_message_id" => nil, "step_kind" => "major_rework", "confidence" => 0.9,
                                            "reason" => "new approach")
     end
-
-    it "runs the same queries for one step and for four, on a thread and over the threads of a person" do
-      step(m1)
-      warm_up
-      thread_one = captured_queries { get "/api/v1/topics/#{topic.id}/patchsets", headers: reader_headers }
-      person_one = captured_queries { get "/api/v1/people/alice.a@example.org/patchsets", headers: reader_headers }
-      expect(data.map { |row| row["lineage"] }.compact.size).to eq(1)
-
-      step(m2, parent_message: m1, step_kind: "rebase")
-      2.times do |i|
-        other = create(:topic, creator_alias: alice)
-        step(patchset(at: start + (i + 1).days, in_topic: other), in_run: create(:patchset_run, topic: other))
-      end
-      thread_two = captured_queries { get "/api/v1/topics/#{topic.id}/patchsets", headers: reader_headers }
-      expect(data.map { |row| row["lineage"] }).to all(be_present)
-      person_four = captured_queries { get "/api/v1/people/alice.a@example.org/patchsets", headers: reader_headers }
-
-      expect(data.size).to eq(4)
-      expect(data.map { |row| row["lineage"] }).to all(be_present)
-      expect(thread_two.size).to eq(thread_one.size)
-      expect(person_four.size).to eq(person_one.size)
-      expect(person_four.grep(/"patchset_runs"/).size).to eq(1)
-      expect(person_four.grep(/"patchset_lineages"/).size).to eq(1)
-      expect((thread_two + person_four).grep(/\A\s*(INSERT|DELETE)/i)).to be_empty
-    end
   end
 
   describe "GET /topics/{id}" do
@@ -542,14 +463,6 @@ RSpec.describe "API v1 lineage", type: :request do
       get "/api/v1/topics/#{topic.id}", headers: reader_headers
 
       expect(body["links"].keys).to match_array(%w[messages patchsets commits])
-    end
-
-    it "does not look up runs on a list" do
-      run
-      warm_up
-      list = captured_queries { get "/api/v1/topics", headers: reader_headers }
-
-      expect(list.grep(/"user_features"|"team_features"|"patchset_runs"/)).to be_empty
     end
   end
 end

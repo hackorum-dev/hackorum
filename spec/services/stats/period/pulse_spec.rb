@@ -25,11 +25,27 @@ RSpec.describe Stats::Period::Pulse do
     expect(pulse[:events].first).to eq(at: "2025-09-22T20:00:00Z", label: "18.0 GA")
   end
 
-  it "counts commits by author, split by committer status at the time" do
+  it "counts commits, messages, new threads, patch submissions, active people, first-timers and landings", :aggregate_failures do
     s = strip("commits")
     expect(s[:split]).to be(true)
     expect(nonzero(s[:committers])).to eq("Jan 2026" => 1, "Feb 2026" => 1, "Jul 2026" => 1)
     expect(nonzero(s[:others])).to eq("Oct 2025" => 1)
+
+    s = strip("messages")
+    expect(nonzero(s[:committers])).to eq("Dec 2025" => 1)
+    expect(nonzero(s[:others])).to eq("Sep 2025" => 3, "Oct 2025" => 2, "Dec 2025" => 1, "Mar 2026" => 1)
+
+    expect(nonzero(strip("new_threads")[:committers])).to eq("Dec 2025" => 1, "Jun 2026" => 1)
+    expect(nonzero(strip("new_threads")[:others])).to eq("Sep 2025" => 1)
+    expect(nonzero(strip("patch_submissions")[:committers])).to eq({})
+    expect(nonzero(strip("patch_submissions")[:others])).to eq("Sep 2025" => 1, "Oct 2025" => 2)
+    expect(nonzero(strip("active_people")[:committers])).to eq("Dec 2025" => 1)
+    # bob posts in Sep 2025 in both the early and the middle window: counted once
+    expect(nonzero(strip("active_people")[:others])).to eq("Sep 2025" => 2, "Oct 2025" => 1, "Dec 2025" => 1, "Mar 2026" => 1)
+
+    expect(strip("first_time_posters")[:split]).to be(false)
+    expect(nonzero(strip("first_time_posters")[:values])).to eq("Sep 2025" => 1, "Dec 2025" => 1)
+    expect(nonzero(strip("threads_landing")[:values])).to eq("Oct 2025" => 1, "Jan 2026" => 1, "Jul 2026" => 1)
   end
 
   it "does not give an unresolved author's commit to the committer" do
@@ -69,29 +85,11 @@ RSpec.describe Stats::Period::Pulse do
     expect(nonzero(s[:others])).to eq("Oct 2025" => 1)
   end
 
-  it "counts messages with the phase rule" do
-    s = strip("messages")
-    expect(nonzero(s[:committers])).to eq("Dec 2025" => 1)
-    expect(nonzero(s[:others])).to eq("Sep 2025" => 3, "Oct 2025" => 2, "Dec 2025" => 1, "Mar 2026" => 1)
-  end
-
-  it "counts new threads, patch submissions and active people" do
-    expect(nonzero(strip("new_threads")[:committers])).to eq("Dec 2025" => 1, "Jun 2026" => 1)
-    expect(nonzero(strip("new_threads")[:others])).to eq("Sep 2025" => 1)
-    expect(nonzero(strip("patch_submissions")[:committers])).to eq({})
-    expect(nonzero(strip("patch_submissions")[:others])).to eq("Sep 2025" => 1, "Oct 2025" => 2)
-    expect(nonzero(strip("active_people")[:committers])).to eq("Dec 2025" => 1)
-    # bob posts in Sep 2025 in both the early and the middle window: counted once
-    expect(nonzero(strip("active_people")[:others])).to eq("Sep 2025" => 2, "Oct 2025" => 1, "Dec 2025" => 1, "Mar 2026" => 1)
-  end
-
-  it "leaves threads merged into another one out" do
+  it "leaves merged threads and commit notification threads out", :aggregate_failures do
     merged = create(:topic, creator_alias: fx.people["alice"].default_alias, created_at: Time.zone.parse("2026-02-10 10:00"))
     merged.update_columns(merged_into_topic_id: fx.topics[:t4].id)
     expect(nonzero(strip("new_threads")[:committers])).to eq("Dec 2025" => 1, "Jun 2026" => 1)
-  end
 
-  it "leaves commit notification threads out" do
     list = create(:mailing_list, identifier: "pgsql-committers", display_name: "committers", hidden_by_default: true)
     notice = create(:topic, title: "pgsql: Fix thing", creator_alias: fx.people["alice"].default_alias, created_at: Time.zone.parse("2026-02-10 10:00"))
     create(:topic_mailing_list, topic: notice, mailing_list: list)
@@ -101,21 +99,13 @@ RSpec.describe Stats::Period::Pulse do
     expect(nonzero(strip("active_people")[:committers])).to eq("Dec 2025" => 1)
   end
 
-  it "counts first-time posters and landing threads without a split" do
-    expect(strip("first_time_posters")[:split]).to be(false)
-    expect(nonzero(strip("first_time_posters")[:values])).to eq("Sep 2025" => 1, "Dec 2025" => 1)
-    expect(nonzero(strip("threads_landing")[:values])).to eq("Oct 2025" => 1, "Jan 2026" => 1, "Jul 2026" => 1)
-  end
-
-  it "buckets by week too" do
+  it "buckets by week too and renders a year as one middle window", :aggregate_failures do
     weekly = described_class.new(Stats::Period::Release.new(19), gran: "week").to_h
     expect(weekly[:buckets].size).to eq(79)
     others = weekly[:strips].find { |s| s[:key] == "messages" }[:others]
     counts = weekly[:buckets].map { |b| b[:label] }.zip(others).reject { |_, v| v.zero? }.to_h
     expect(counts).to include("2025-09-01" => 1, "2025-09-08" => 1)
-  end
 
-  it "renders a year as one middle window with its events" do
     data = described_class.new(Stats::Period::Year.new(2025), gran: "month").to_h
     expect(data[:buckets].size).to eq(12)
     expect(data[:buckets].map { |b| b[:phase] }.uniq).to eq([ :middle ])

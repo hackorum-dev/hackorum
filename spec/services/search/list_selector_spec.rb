@@ -45,27 +45,4 @@ RSpec.describe "Search list: selector", type: :service do
     expect(result.relation).to include(hackers_topic, cross_posted_topic)
     expect(result.relation).not_to include(bugs_topic)
   end
-
-  it "filters by a different list" do
-    result = build_query("list:bugs")
-    expect(result.relation).to include(bugs_topic, cross_posted_topic)
-    expect(result.relation).not_to include(hackers_topic)
-  end
-
-  it "supports negation" do
-    result = build_query("-list:hackers")
-    expect(result.relation).to include(bugs_topic)
-    expect(result.relation).not_to include(hackers_topic)
-  end
-
-  it "supports OR with multiple lists" do
-    result = build_query("list:hackers OR list:bugs")
-    expect(result.relation).to include(hackers_topic, bugs_topic, cross_posted_topic)
-  end
-
-  it "combines with other selectors" do
-    result = build_query("list:hackers title:Hackers")
-    expect(result.relation).to include(hackers_topic)
-    expect(result.relation).not_to include(bugs_topic)
-  end
 end

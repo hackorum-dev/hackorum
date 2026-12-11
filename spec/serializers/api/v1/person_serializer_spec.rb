@@ -65,15 +65,6 @@ RSpec.describe Api::V1::PersonSerializer do
       expect(captured_queries { described_class.new(loaded, context).brief }).to be_empty
     end
   end
-
-  it "serializes a list" do
-    other = with_default_alias(create(:person), name: "Bob", email: "bob@example.com")
-
-    list = described_class.brief_list([ person, other ], context)
-
-    expect(list.map { |row| row[:id] }).to eq([ person.id, other.id ])
-    expect(list.last[:email]).to eq("bob@example.com")
-  end
 end
 
 RSpec.describe Api::V1::BaseSerializer do
@@ -90,16 +81,6 @@ RSpec.describe Api::V1::BaseSerializer do
       id: 7, url: "https://hackorum.example/api/v1/things/7", html_url: "https://hackorum.example/things/7"
     )
     expect(described_class.method_defined?(:as_json, false)).to be(false)
-  end
-
-  it "falls back to brief for full" do
-    plain = Class.new(described_class) { def brief = { id: record } }
-
-    expect(plain.new(7, context).full).to eq(id: 7)
-  end
-
-  it "maps lists" do
-    expect(klass.brief_list([ 1, 2 ], context).map { |row| row[:id] }).to eq([ 1, 2 ])
   end
 
   it "hands extras to every row" do

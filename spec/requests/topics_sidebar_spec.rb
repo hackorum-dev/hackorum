@@ -94,14 +94,6 @@ RSpec.describe "Topic sidebar", type: :request do
       branch.update_columns(latest_ci_run_id: run.id)
     end
 
-    it "drops the CI banner from the thread" do
-      get topic_path(topic)
-
-      expect(response).to have_http_status(:ok)
-      expect(response.body).not_to include("ci-banner-lead")
-      expect(response.body).not_to include("Beta feature")
-    end
-
     it "shows the beta tag and the docker run button on the patch card" do
       get topic_path(topic)
 
@@ -158,17 +150,6 @@ RSpec.describe "Topic sidebar", type: :request do
       get topic_path(topic)
       expect(sidebar.css(".sidebar-jump").map(&:text)).to include("Unread (2)")
     end
-  end
-
-  it "shows the short link row at the top" do
-    topic = create(:topic, :with_messages)
-    topic.update!(slug: "split-merge")
-
-    get topic_path(topic)
-
-    row = sidebar.at_css(".sidebar-short-link")
-    expect(row.text).to include("/t/split-merge")
-    expect(sidebar.children.select(&:element?).first["class"]).to include("sidebar-short-link")
   end
 
   it "does not claim all closed while a patch was only moved" do

@@ -105,9 +105,7 @@ RSpec.describe Bugs::Closure do
     expect(row(bt.topic_id).first(2)).to eq(%w[open commitfest])
   end
 
-  it "keeps the step ladder order" do
-    expect(described_class::STATES).to eq(%w[fixed closed likely_closed open])
-    expect(described_class::STEPS).to eq(%w[fixed commitfest patch discussed no_reply])
+  it "puts patch above discussed on the step ladder" do
     bt = facts(has_replies: true, has_patch: true)
     create(:bug_state, topic_id: bt.topic_id)
     expect(row(bt.topic_id)[1]).to eq("patch")

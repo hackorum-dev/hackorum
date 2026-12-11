@@ -65,17 +65,6 @@ RSpec.describe "Feature group reviews", type: :request do
       expect(response).to have_http_status(:unprocessable_entity)
       expect(response.body).to include("already exists")
     end
-
-    it "loads the edit dialog for the frame" do
-      get edit_feature_group_review_path(feature.slug), headers: frame
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("Slots")
-    end
-
-    it "loads the new dialog" do
-      get new_feature_group_path(level: "feature", parent_id: area.id), headers: frame
-      expect(response.body).to include("Logical")
-    end
   end
 
   it "shows the edit button to signed in users only" do

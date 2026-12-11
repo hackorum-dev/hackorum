@@ -223,11 +223,12 @@ RSpec.describe Lineage::Queue do
       expect(scope).to eq([])
     end
 
-    %w[failed timeout claimed].each do |status|
-      it "skips a topic whose newest run is #{status}" do
-        create(:commit_topic, topic: topic, commit: create(:commit), source: "trailer")
-        create(:patchset_run, topic: topic, status: status, mode: "update", created_at: 1.hour.ago, claimed_at: Time.current)
-        expect(scope).to eq([])
+    it "skips a topic whose newest run is failed, timeout or claimed" do
+      create(:commit_topic, topic: topic, commit: create(:commit), source: "trailer")
+      newest = create(:patchset_run, topic: topic, status: "failed", mode: "update", created_at: 1.hour.ago, claimed_at: Time.current)
+      %w[failed timeout claimed].each do |status|
+        newest.update!(status: status)
+        expect(scope).to eq([]), status
       end
     end
 

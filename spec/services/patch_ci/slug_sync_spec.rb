@@ -45,7 +45,7 @@ RSpec.describe PatchCi::SlugSync do
                                                 { "slug" => "bbb", "topic_id" => b.id } ])
   end
 
-  it "pushes the slug list and the stub" do
+  it "pushes a tree of exactly the slug list and the stub" do
     topic = create(:topic, slug: "my-feature")
 
     result = sync.call
@@ -54,27 +54,25 @@ RSpec.describe PatchCi::SlugSync do
     expect(JSON.parse(remote_file("slugs.json"))).to eq([ { "slug" => "my-feature", "topic_id" => topic.id } ])
     expect(remote_file(".github/workflows/hackorum-slugs.yml"))
       .to include("hackorum-dev/postgres-ci/.github/workflows/slug-tags.yml@main")
+    out, = Open3.capture3("git", "-C", @remote_dir, "ls-tree", "-r", "--name-only", "refs/heads/hackorum-slugs")
+    expect(out.split("\n")).to contain_exactly(".github/workflows/hackorum-slugs.yml", "slugs.json")
     state = PatchCiRepoState.current
     expect(state.slug_sync_digest).to be_present
     expect(state.slug_sync_pushed_at).to eq(now)
   end
 
-  it "pushes a tree with exactly the two files" do
-    create(:topic, slug: "my-feature")
-    sync.call
-
-    out, = Open3.capture3("git", "-C", @remote_dir, "ls-tree", "-r", "--name-only", "refs/heads/hackorum-slugs")
-    expect(out.split("\n")).to contain_exactly(".github/workflows/hackorum-slugs.yml", "slugs.json")
-  end
-
-  it "skips an unchanged set within the resync window" do
+  it "skips an unchanged set within the resync window, pushes a fresh commit after it" do
     create(:topic, slug: "my-feature")
     sync.call
     first = remote_sha
-    clock[0] = now + 1.hour
 
+    clock[0] = now + 1.hour
     expect(sync.call.pushed).to be(false)
     expect(remote_sha).to eq(first)
+
+    clock[0] = now + 24.hours
+    expect(sync.call.pushed).to be(true)
+    expect(remote_sha).not_to eq(first)
   end
 
   it "pushes when the set changes" do
@@ -85,16 +83,6 @@ RSpec.describe PatchCi::SlugSync do
 
     expect(sync.call.pushed).to be(true)
     expect(remote_file("slugs.json")).to include("renamed")
-  end
-
-  it "pushes a fresh commit after the resync window" do
-    create(:topic, slug: "my-feature")
-    sync.call
-    first = remote_sha
-    clock[0] = now + 24.hours
-
-    expect(sync.call.pushed).to be(true)
-    expect(remote_sha).not_to eq(first)
   end
 
   it "does nothing without slugs on a fresh state" do

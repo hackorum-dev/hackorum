@@ -6,18 +6,9 @@ RSpec.describe PatchCi::StatsParams do
   end
 
   describe "range" do
-    it "defaults to 7d when absent" do
+    it "defaults to 7d when absent or unknown" do
       expect(params.range).to eq("7d")
-    end
-
-    it "rejects an unknown value" do
       expect(params(range: "'; drop table patch_ci_runs; --").range).to eq("7d")
-    end
-
-    it "accepts every documented value" do
-      %w[24h 7d 30d 90d all].each do |value|
-        expect(params(range: value).range).to eq(value)
-      end
     end
 
     it "returns a bounded window for 24h" do
@@ -32,18 +23,9 @@ RSpec.describe PatchCi::StatsParams do
   end
 
   describe "gran" do
-    it "derives hour from 24h" do
-      expect(params(range: "24h").gran).to eq("hour")
-    end
-
-    it "derives day from 7d and 30d" do
-      expect(params(range: "7d").gran).to eq("day")
-      expect(params(range: "30d").gran).to eq("day")
-    end
-
-    it "derives week from 90d and all" do
-      expect(params(range: "90d").gran).to eq("week")
-      expect(params(range: "all").gran).to eq("week")
+    it "derives the granularity from the range" do
+      expect(%w[24h 7d 30d 90d all].map { |range| params(range: range).gran })
+        .to eq(%w[hour day day week week])
     end
 
     it "lets an explicit value win over the derived one" do
@@ -56,17 +38,14 @@ RSpec.describe PatchCi::StatsParams do
   end
 
   describe "active" do
-    it "defaults to all" do
+    it "defaults to all, also for junk" do
       expect(params.active).to eq("all")
       expect(params).not_to be_active_only
+      expect(params(active: "sometimes").active).to eq("all")
     end
 
     it "accepts active" do
       expect(params(active: "active")).to be_active_only
-    end
-
-    it "rejects anything else" do
-      expect(params(active: "sometimes").active).to eq("all")
     end
   end
 

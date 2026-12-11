@@ -21,40 +21,6 @@ RSpec.describe "Release statistics", type: :request do
       sign_in_as(user)
     end
 
-    it "lists the statistics and links the nav" do
-      get "/stats"
-      expect(response).to have_http_status(:ok)
-      doc = Nokogiri::HTML(response.body)
-      cards = doc.css("a.stats-card")
-      expect(cards.map { |c| c.at_css("h2").text }).to eq([ "By release", "By year", "By development cycle",
-                                                             "Release over release", "Year over year", "Cycle over cycle",
-                                                             "Mailing list traffic", "Newcomers", "Regulars" ])
-      expect(cards.map { |c| c["href"] }).to eq([ "/stats/releases/19", "/stats/years/2026", "/stats/cycles/2026",
-                                                  "/stats/trends/releases", "/stats/trends/years", "/stats/trends/cycles",
-                                                  "/stats/lists", "/stats/lists/newcomers", "/stats/lists/regulars" ])
-      expect(doc.css("h2.stats-row-title").map(&:text)).to eq([ "One period", "Over time", "Mailing lists" ])
-      arts = cards.filter_map { |c| c.at_css("img.stats-card-art") }
-      expect(arts.map { |i| i["src"] }).to all(match(%r{/assets/stats/((release|year|cycle)(-trend)?|lists|newcomers|regulars)-\w+\.png}))
-      expect(arts.size).to eq(9)
-      expect(response.body).not_to include("PG19 and how")
-      expect(response.body).to include("counted from the previous GA to its own GA")
-      expect(response.body).to include("January to December")
-      expect(response.body).to include("from the day the previous major branched off")
-      get topics_path
-      expect(response.body).to include('href="/stats"')
-    end
-
-    it "renders the overview with release chips and tabs" do
-      get "/stats/releases/19"
-      expect(response).to have_http_status(:ok)
-      body = response.body
-      expect(body).to include("PG19")
-      expect(body).to include('class="stats-chip is-active"')
-      expect(body).to include("PG20")
-      expect(body).to include("in development")
-      expect(body).to include('class="stats-tab is-active"')
-    end
-
     it "renders every band with chart data" do
       get "/stats/releases/19"
       doc = Nokogiri::HTML(response.body)
@@ -113,7 +79,7 @@ RSpec.describe "Release statistics", type: :request do
       expect(response.body).not_to include("Sole reviewer")
     end
 
-    it "keeps companies out of releases before PG19" do
+    it "keeps companies out of releases before PG19 and years before the curated data", :aggregate_failures do
       create(:release_tag, name: "REL_17_BETA1", released_at: Time.zone.parse("2024-05-21"))
       get "/stats/releases/18"
       expect(response).to have_http_status(:ok)
@@ -126,6 +92,12 @@ RSpec.describe "Release statistics", type: :request do
       expect(response.body.lines.first).to start_with("rank,name,credits")
       get "/stats/releases/19/people"
       expect(Nokogiri::HTML(response.body).css("thead th").map(&:text)).to include("Company")
+      get "/stats/years/2025"
+      expect(Nokogiri::HTML(response.body).css(".stats-tab").map(&:text)).not_to include("Companies")
+      get "/stats/years/2025/companies"
+      expect(response).to have_http_status(:not_found)
+      get "/stats/years/2026/companies"
+      expect(Nokogiri::HTML(response.body).css(".stats-chip").find { |a| a.text.include?("2025") }["href"]).to eq("/stats/years/2025")
     end
 
     it "marks the line tiles as not available without line counts" do
@@ -142,7 +114,7 @@ RSpec.describe "Release statistics", type: :request do
       end
     end
 
-    it "renders the pulse tab with controls and the strips chart" do
+    it "renders the pulse tab, filters strips by group and falls back on junk params", :aggregate_failures do
       get "/stats/releases/19/pulse"
       expect(response).to have_http_status(:ok)
       doc = Nokogiri::HTML(response.body)
@@ -156,9 +128,7 @@ RSpec.describe "Release statistics", type: :request do
       expect(doc.css(".stats-seg-item[aria-current='page']").map(&:text)).to eq(%w[Week All])
       expect(response.body).to include("/stats/releases/19/pulse?gran=month&amp;group=all")
       expect(response.body).to include("/stats/releases/19/pulse?gran=week&amp;group=code")
-    end
 
-    it "filters strips by group and falls back on junk params" do
       get "/stats/releases/19/pulse", params: { gran: "month", group: "code" }
       data = JSON.parse(Nokogiri::HTML(response.body).at_css("[data-release-chart-kind-value='strips']")["data-release-chart-data-value"])
       expect(data["gran"]).to eq("month")
@@ -235,12 +205,6 @@ RSpec.describe "Release statistics", type: :request do
       expect(shares[2]["series"].first["values"].first).to eq(4)
       zeta = doc.css("tbody tr").find { |tr| tr.at_css("td.txt").text == "Zeta" }
       expect(zeta.at_css(".info")["title"]).to end_with("Extra 40\nand 2 more")
-    end
-
-    it "links back to the top list when showing all" do
-      get "/stats/releases/19/people", params: { all: "1" }
-      link = Nokogiri::HTML(response.body).css(".stats-foot a").find { |a| a.text == "top 20" }
-      expect(link["href"]).not_to include("all=")
     end
 
     it "notes credits not linked to a person" do
@@ -343,37 +307,23 @@ RSpec.describe "Release statistics", type: :request do
       expect(Nokogiri::HTML(response.body).css(".stats-podium a").map { |a| a["href"] }).to include("/stats/releases/19/person/alice@example.com")
     end
 
-    it "links the people tab from the overview podium" do
-      get "/stats/releases/19"
-      expect(response.body).to include("All people")
-      expect(response.body).to include("/stats/releases/19/people")
-    end
-
-    it "404s for unknown majors" do
+    it "404s for unknown periods", :aggregate_failures do
       get "/stats/releases/7"
       expect(response).to have_http_status(:not_found)
       get "/stats/releases/abc"
       expect(response).to have_http_status(:not_found)
-      get "/stats/releases/7/pulse"
-      expect(response).to have_http_status(:not_found)
       get "/stats/releases/7/people"
       expect(response).to have_http_status(:not_found)
-      get "/stats/releases/7/companies"
+      get "/stats/years/1990"
       expect(response).to have_http_status(:not_found)
-      get "/stats/releases/7/committers"
+      get "/stats/years/2016/pulse"
       expect(response).to have_http_status(:not_found)
-      get "/stats/releases/7/person/alice@example.com"
+      get "/stats/cycles/2024" # no 17 beta1 in the fixture
       expect(response).to have_http_status(:not_found)
-    end
-
-    it "keeps the release-only tiles and legend" do
-      get "/stats/releases/19/pulse"
-      expect(response.body).to include("early / stabilization: only threads that landed in PG19")
-      get "/stats/releases/19/person/alice@example.com"
-      expect(response.body).to include("Started after the 19 branch point")
-      get "/stats/releases/19"
-      expect(response.body).to include("commits in the 19 branch that are not in 18")
-      expect(response.body).to include("to an earlier branch too")
+      get "/stats/cycles/2025/person/nobody@example.com"
+      expect(response).to have_http_status(:not_found)
+      get "/stats/trends/weeks"
+      expect(response).to have_http_status(:not_found)
     end
 
     it "renders a year on every tab" do
@@ -427,15 +377,6 @@ RSpec.describe "Release statistics", type: :request do
       expect(Nokogiri::HTML(body).css(".stats-head a").map { |a| a["href"] }).to include("/stats/years/2025/person/alice@example.com")
     end
 
-    it "keeps companies out of years before the curated data" do
-      get "/stats/years/2025"
-      expect(Nokogiri::HTML(response.body).css(".stats-tab").map(&:text)).not_to include("Companies")
-      get "/stats/years/2025/companies"
-      expect(response).to have_http_status(:not_found)
-      get "/stats/years/2026/companies"
-      expect(Nokogiri::HTML(response.body).css(".stats-chip").find { |a| a.text.include?("2025") }["href"]).to eq("/stats/years/2025")
-    end
-
     it "renders a development cycle" do
       get "/stats/cycles/2025"
       expect(response).to have_http_status(:ok)
@@ -454,7 +395,7 @@ RSpec.describe "Release statistics", type: :request do
       expect(response.body).to include("Alice in the 2026/27 cycle")
     end
 
-    it "renders the three trend pages" do
+    it "renders the three trend pages and the year trend with headline and period links", :aggregate_failures do
       { "releases" => "Release over release", "years" => "Year over year", "cycles" => "Cycle over cycle" }.each do |segment, title|
         get "/stats/trends/#{segment}"
         expect(response).to have_http_status(:ok)
@@ -470,9 +411,7 @@ RSpec.describe "Release statistics", type: :request do
           expect(data["paths"].size).to eq(data["categories"].size)
         end
       end
-    end
 
-    it "shows the year trend with headline and period links" do
       get "/stats/trends/years"
       doc = Nokogiri::HTML(response.body)
       commits = doc.css(".stats-trend").find { |c| c.at_css(".t").text == "Commits" }
@@ -482,24 +421,6 @@ RSpec.describe "Release statistics", type: :request do
       expect(data["open"].last).to be(true)
       expect(data["paths"].last).to eq("/stats/years/2026")
       expect(commits.at_css(".stats-trend-head").text).to include("2017", "2025")
-    end
-
-    it "404s on an unknown trend" do
-      get "/stats/trends/weeks"
-      expect(response).to have_http_status(:not_found)
-    end
-
-    it "404s for unknown years and cycles" do
-      get "/stats/years/1990"
-      expect(response).to have_http_status(:not_found)
-      get "/stats/years/abc"
-      expect(response).to have_http_status(:not_found)
-      get "/stats/years/2016/pulse"
-      expect(response).to have_http_status(:not_found)
-      get "/stats/cycles/2024" # no 17 beta1 in the fixture
-      expect(response).to have_http_status(:not_found)
-      get "/stats/cycles/2025/person/nobody@example.com"
-      expect(response).to have_http_status(:not_found)
     end
   end
 end

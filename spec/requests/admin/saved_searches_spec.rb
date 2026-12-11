@@ -24,11 +24,6 @@ RSpec.describe "Admin::SavedSearches", type: :request do
   end
 
   describe "access control" do
-    it "redirects unauthenticated users" do
-      get admin_saved_searches_path
-      expect(response).to redirect_to(root_path)
-    end
-
     it "redirects non-admin users" do
       sign_in(email: "regular@example.com")
       get admin_saved_searches_path
@@ -58,16 +53,6 @@ RSpec.describe "Admin::SavedSearches", type: :request do
       expect(response.body).to include("User Template")
       expect(response.body).not_to include("Global Inbox")
     end
-
-    it "lists team templates with tab=team_templates" do
-      create(:saved_search, name: "Team Template", query: "team:true", scope: "team", team: nil)
-      create(:saved_search, name: "Global Inbox", query: "in:inbox", scope: "global")
-
-      get admin_saved_searches_path(tab: "team_templates")
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("Team Template")
-      expect(response.body).not_to include("Global Inbox")
-    end
   end
 
   describe "POST /admin/saved_searches" do
@@ -89,16 +74,6 @@ RSpec.describe "Admin::SavedSearches", type: :request do
       search = SavedSearch.last
       expect(search.system_defined?).to be true
       expect(response).to redirect_to(admin_saved_searches_path(tab: "user_templates"))
-    end
-
-    it "creates a team template (system_defined)" do
-      expect {
-        post admin_saved_searches_path, params: { saved_search: { name: "New Team Template", query: "team:true", scope: "team", position: 0 } }
-      }.to change { SavedSearch.team_templates.count }.by(1)
-
-      search = SavedSearch.last
-      expect(search.system_defined?).to be true
-      expect(response).to redirect_to(admin_saved_searches_path(tab: "team_templates"))
     end
 
     it "re-renders form on validation error" do

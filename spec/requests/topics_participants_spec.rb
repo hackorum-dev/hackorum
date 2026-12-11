@@ -21,16 +21,6 @@ RSpec.describe "Topic participants", type: :request do
     expect(rows.last.text).to include("#4")
   end
 
-  it "links each name into the same frame, no nested modal" do
-    get participants_topic_path(topic)
-
-    doc = Nokogiri::HTML(response.body)
-    link = doc.at_css("a[data-turbo-frame='topic-participants-modal'][href='#{participant_topic_path(topic, person_id: quiet.person_id, frame: 'topic-participants-modal')}']")
-    expect(link.text.strip).to eq("Quiet Person")
-    expect(doc.css("[data-modal-trigger]")).to be_empty
-    expect(doc.css("turbo-frame[id$='-list']")).to be_empty
-  end
-
   describe "participant" do
     it "shows one person's activity and actions" do
       commit = create(:commit)

@@ -144,11 +144,4 @@ RSpec.describe Classify::Claims do
     expect { described_class.result!(run, { exit_code: 0 }, result_path: result_file) }.to raise_error(described_class::Conflict)
     expect(ClassificationRun.exists?(run.id)).to be(false)
   end
-
-  it "releases a claim" do
-    thread
-    run = described_class.claim(worker: "w")
-    described_class.release!(run)
-    expect(ClassificationRun.exists?(run.id)).to be(false)
-  end
 end

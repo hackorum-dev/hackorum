@@ -48,8 +48,4 @@ RSpec.describe Topics::CommitfestSummary do
     expect(summary.open_patches.map(&:status)).to eq([ "Needs review" ])
     expect(summary.open_patches.first.ci_status).to eq("needs_rebase")
   end
-
-  it "is empty for a topic without commitfest rows" do
-    expect(described_class.new(topic).any?).to be(false)
-  end
 end

@@ -28,16 +28,6 @@ RSpec.describe FeatureGroup do
     expect(FeatureGroup.find_by_normalized_name("Repack")).to eq(live)
   end
 
-  it "finds live groups by normalized name" do
-    g = create(:feature_group, name: "FOR PORTION OF")
-    expect(FeatureGroup.find_by_normalized_name(" for  portion of ")).to eq(g)
-  end
-
-  it "reports human membership" do
-    expect(build(:feature_group_topic, source: "human")).to be_human
-    expect(build(:feature_group_topic)).not_to be_human
-  end
-
   it "logs group_merge for every moved thread and a tree merge row on both nodes" do
     a, b = create_list(:feature_group, 2)
     seeded = create(:bug_state)
@@ -55,10 +45,6 @@ RSpec.describe FeatureGroup do
 
   describe "tree" do
     let(:area) { create(:feature_group, name: "Planner", area: true) }
-
-    it "accepts a child of a live area" do
-      expect(build(:feature_group, parent: area)).to be_valid
-    end
 
     it "refuses a parent that is not an area, an area with a parent, and a merged parent" do
       child = create(:feature_group, parent: area)

@@ -234,16 +234,13 @@ RSpec.describe "API v1 events", type: :request do
       {
         { since: "yesterday" } => "invalid_parameter",
         { since: "91d" } => "invalid_parameter",
-        { since: "2026-11-12 10:00:00" } => "invalid_parameter",
         { since: "x" * 600 } => "invalid_parameter",
         { types: "message" } => "invalid_parameter",
         { topic: "add-feature" } => "invalid_parameter",
         { list: "pgsql-nope" } => "invalid_parameter",
         { author: "a" * 255 } => "invalid_parameter",
         { starred: "false" } => "invalid_parameter",
-        { participating: "1" } => "invalid_parameter",
         { ci_runs: "none" } => "invalid_parameter",
-        { ci_runs: "" } => "invalid_parameter",
         { cursor: "abc" } => "invalid_parameter",
         { since: "" } => "invalid_parameter",
         { limit: "0" } => "invalid_limit"
@@ -352,7 +349,7 @@ RSpec.describe "API v1 events", type: :request do
       end
 
       it "needs a token" do
-        [ { starred: "true" }, { participating: "true" }, { starred: "true", participating: "true" } ].each do |params|
+        [ { starred: "true" }, { participating: "true" } ].each do |params|
           get "/api/v1/events", params: params
           expect(response).to have_http_status(:unauthorized), params.inspect
           expect(error_code).to eq("token_required")

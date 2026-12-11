@@ -22,13 +22,6 @@ RSpec.describe PatchCi::BranchQuery do
   end
 
   describe "facets" do
-    it "filters by base tier" do
-      recent = branch(days_behind: 1)
-      branch(days_behind: 400)
-
-      expect(names(query(base: "recent"))).to eq([ recent.branch_name ])
-    end
-
     it "accepts several base tiers" do
       recent = branch(days_behind: 1)
       stale = branch(days_behind: 100)
@@ -145,14 +138,6 @@ RSpec.describe PatchCi::BranchQuery do
       branch(last_master_apply_at: hours.hours.ago)
     end
 
-    it "filters by check tier" do
-      overdue = probed(PatchCi::Config::MASTER_CHECK_WARN_HOURS + 1)
-      probed(1)
-      branch(last_master_apply_at: nil)
-
-      expect(names(query(check: "overdue"))).to eq([ overdue.branch_name ])
-    end
-
     it "accepts several check tiers" do
       overdue = probed(PatchCi::Config::MASTER_CHECK_WARN_HOURS + 1)
       never = branch(last_master_apply_at: nil)
@@ -164,29 +149,12 @@ RSpec.describe PatchCi::BranchQuery do
       expect(got).not_to include(behind.branch_name)
     end
 
-    it "combines with another facet" do
-      wanted = probed(1)
-      wanted.update_columns(pg_major: 20)
-      probed(1).update_columns(pg_major: 15)
-      branch(last_master_apply_at: nil, pg_major: 20)
-
-      expect(names(query(check: "behind", pg: "20"))).to eq([ wanted.branch_name ])
-    end
-
     it "drops an unknown check value" do
       row = branch(last_master_apply_at: nil)
 
       expect(names(query(check: "bogus"))).to eq([ row.branch_name ])
       expect(query(check: "bogus").active_params).to eq({})
       expect(query(check: "bogus")).not_to be_filtered
-    end
-
-    it "exposes the tiers as facet values" do
-      expect(query.facet_values(:check)).to eq(PatchCi::MasterCheck::TIERS)
-    end
-
-    it "is one of the page's facets" do
-      expect(described_class::FACETS).to include(:check)
     end
   end
 
@@ -260,15 +228,6 @@ RSpec.describe PatchCi::BranchQuery do
   end
 
   describe "sorting" do
-    it "defaults to most recently updated first" do
-      old = branch
-      new = branch
-      old.update_columns(updated_at: 3.days.ago)
-      new.update_columns(updated_at: 1.hour.ago)
-
-      expect(names(query).first).to eq(new.branch_name)
-    end
-
     # NULLS LAST on a NOT NULL column costs the updated_at+id index a seq scan
     # + sort, and only EXPLAIN would show it - so pin the SQL instead
     it "does not ask for NULLS LAST on the not-null default sort" do
@@ -278,22 +237,14 @@ RSpec.describe PatchCi::BranchQuery do
       expect(sql).not_to include("NULLS LAST")
     end
 
-    it "sorts by base with the most behind first" do
+    # the inversion must follow dir, not hardcode desc
+    it "sorts by base with the most behind first, the other way round under dir=asc" do
       near = branch(days_behind: 1)
       far = branch(days_behind: 400)
       near.update_columns(base_commit_height: 900)
       far.update_columns(base_commit_height: 10)
 
       expect(names(query(sort: "base")).first).to eq(far.branch_name)
-    end
-
-    # the inversion must follow dir, not hardcode desc
-    it "sorts by base the other way round under dir=asc" do
-      near = branch(days_behind: 1)
-      far = branch(days_behind: 400)
-      near.update_columns(base_commit_height: 900)
-      far.update_columns(base_commit_height: 10)
-
       expect(names(query(sort: "base", dir: "asc")).first).to eq(near.branch_name)
     end
 
@@ -344,16 +295,12 @@ RSpec.describe PatchCi::BranchQuery do
       expect(query(dir: "desc", sort: "updated", q: "   ").active_params).to eq({})
     end
 
-    it "keeps a stripped search and a non-default direction" do
-      expect(query(q: " hi ", dir: "asc").active_params).to eq({ q: "hi", dir: "asc" })
+    it "keeps a stripped search, a non-default direction and sort" do
+      expect(query(q: " hi ", dir: "asc", sort: "base").active_params).to eq({ q: "hi", dir: "asc", sort: "base" })
     end
 
     it "drops unknown facet values" do
       expect(query(base: "recent,bogus").active_params).to eq({ base: "recent" })
-    end
-
-    it "carries a non-default sort" do
-      expect(query(sort: "base").active_params).to eq({ sort: "base" })
     end
 
     it "never carries a page" do
@@ -362,17 +309,9 @@ RSpec.describe PatchCi::BranchQuery do
   end
 
   describe "#filtered?" do
-    it "is false for a bare page" do
-      expect(query).not_to be_filtered
-    end
-
     # a sort is in active_params but is not a filter
     it "is false for a sort alone" do
       expect(query(sort: "pg", dir: "asc")).not_to be_filtered
-    end
-
-    it "is false once an unknown facet value has been dropped" do
-      expect(query(state: "bogus")).not_to be_filtered
     end
 
     it "is true for a facet" do

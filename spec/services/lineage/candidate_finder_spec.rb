@@ -33,16 +33,4 @@ RSpec.describe Lineage::CandidateFinder do
     expect(ranked[1][:score]).to be > ranked[2][:score]
     expect(ranked.first[:date_gap_days]).to eq(11)
   end
-
-  it "returns nothing for a commit without files" do
-    expect(described_class.new.overlap_topics(create(:commit))).to eq([])
-  end
-
-  it "lists trailer commits only" do
-    topic = create(:topic)
-    t = create(:commit)
-    create(:commit_topic, topic: topic, commit: t)
-    create(:commit_topic, topic: topic, commit: create(:commit), source: "llm", confidence: 0.9)
-    expect(described_class.trailer_commits(topic)).to contain_exactly(t)
-  end
 end

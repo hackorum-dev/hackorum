@@ -9,7 +9,7 @@ RSpec.describe Stats::Period::People do
 
   def row(name) = people[:rows].find { |r| r[:name] == name }
 
-  it "builds one row per credited person" do
+  it "builds one row per credited person and totals the header line", :aggregate_failures do
     expect(people[:rows].map { |r| r[:name] }).to contain_exactly("Alice", "Bob", "Carol", "Dave")
     expect(row("Dave").slice(:committer, :authored, :reviewed, :committed, :messages, :threads, :company))
       .to eq(committer: true, authored: 2, reviewed: 0, committed: 1, messages: 0, threads: 0, company: nil)
@@ -19,6 +19,8 @@ RSpec.describe Stats::Period::People do
       .to eq(committer: false, authored: 1, reviewed: 0, committed: 0, messages: 5, threads: 2, company: "Gamma")
     expect(row("Carol").slice(:authored, :reviewed, :messages, :threads, :company)).to eq(authored: 0, reviewed: 1, messages: 1, threads: 1, company: "Acme")
     expect(row("Bob")[:email]).to eq("bob@example.com")
+
+    expect(people[:totals]).to eq(authors: 3, reviewers: 1, people: 4)
   end
 
   def scope_commit(at)
@@ -74,9 +76,5 @@ RSpec.describe Stats::Period::People do
     expect(row("Alice").slice(:authored, :committed)).to eq(authored: 1, committed: 4)
     expect(row("Bob").slice(:messages, :threads)).to eq(messages: 5, threads: 2)
     expect(people[:totals]).to eq(authors: 4, reviewers: 1, people: 4)
-  end
-
-  it "totals the header line" do
-    expect(people[:totals]).to eq(authors: 3, reviewers: 1, people: 4)
   end
 end

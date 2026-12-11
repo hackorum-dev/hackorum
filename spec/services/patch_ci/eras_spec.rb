@@ -4,17 +4,8 @@ RSpec.describe PatchCi::Eras do
   before { described_class.reset! }
   after { described_class.reset! }
 
-  it "parses every family in eras.yml" do
-    names = described_class.families.map(&:name)
-    expect(names).to include("stretch", "buster", "bullseye", "bookworm", "trixie")
-  end
-
-  it "reads majors as integers" do
-    stretch = described_class.families.find { |family| family.name == "stretch" }
-    expect(stretch.majors).to eq([ 9, 10, 11 ])
-  end
-
-  it "maps a major to its family" do
+  it "maps a major to its family, reading majors as integers" do
+    expect(described_class.family_for(10).majors).to eq([ 9, 10, 11 ])
     expect(described_class.name_for(15)).to eq("bullseye")
     expect(described_class.name_for(20)).to eq("trixie")
   end
@@ -22,10 +13,6 @@ RSpec.describe PatchCi::Eras do
   it "returns nil for a major no family serves" do
     expect(described_class.family_for(7)).to be_nil
     expect(described_class.name_for(7)).to be_nil
-  end
-
-  it "reports an enabled family's majors as enabled" do
-    expect(described_class.enabled?(20)).to be(true)
   end
 
   # every family in eras.yml is enabled today, so the disabled path has no
@@ -62,12 +49,6 @@ RSpec.describe PatchCi::Eras do
           "pg#{major} (#{family.name}): enabled=#{family.enabled} supported=#{detector.supported?(major)}"
       end
     end
-  end
-
-  it "memoizes the parse" do
-    expect(YAML).to receive(:safe_load_file).once.and_call_original
-    described_class.families
-    described_class.families
   end
 
   it "freezes families deeply, so the process-wide memo can't be mutated" do

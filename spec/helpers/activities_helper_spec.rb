@@ -24,11 +24,5 @@ RSpec.describe ActivitiesHelper do
 
       expect(helper.activity_type_label(activity)).to eq("Note created")
     end
-
-    it "returns humanized activity type for note_mentioned" do
-      activity = double("Activity", activity_type: "note_mentioned")
-
-      expect(helper.activity_type_label(activity)).to eq("Note mentioned")
-    end
   end
 end

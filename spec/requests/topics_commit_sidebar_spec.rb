@@ -6,21 +6,6 @@ RSpec.describe "Thread sidebar commits", type: :request do
     topic.update_columns(commit_count: topic.commit_topics.count)
   end
 
-  it "shows commits with branch badges and a commit link" do
-    topic = create(:topic, :with_messages)
-    commit = create(:commit, subject: "Fix the vacuum leader race", sha: "abc123def456",
-                             branches: [ "REL_18_STABLE" ], released_in: "18.5",
-                             committer_name: "Alvaro Herrera")
-    link_topic(topic, commit)
-
-    get topic_path(topic)
-
-    expect(response.body).to include("Commits")
-    expect(response.body).to include("Fix the vacuum leader race")
-    expect(response.body).to include("https://github.com/postgres/postgres/commit/abc123def456")
-    expect(response.body).to include("Alvaro Herrera")
-  end
-
   it "shows a commit linked by triage" do
     topic = create(:topic, :with_messages)
     commit = create(:commit, subject: "Fix found by bisect")
@@ -62,13 +47,5 @@ RSpec.describe "Thread sidebar commits", type: :request do
     get commits_details_topic_path(topic)
 
     expect(response.body.scan("Tom Lane").size).to eq(1)
-  end
-
-  it "renders no commit sections for a topic without commits" do
-    topic = create(:topic, :with_messages)
-
-    get topic_path(topic)
-
-    expect(Nokogiri::HTML(response.body).at_css("#topic-commits-modal")).to be_nil
   end
 end

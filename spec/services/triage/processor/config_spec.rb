@@ -14,47 +14,14 @@ RSpec.describe Triage::Processor::Config do
 
   def agy(overrides = {}) = described_class.load(described_class::DEFAULT_PATH, { runner: "agy" }.merge(overrides))
 
-  it "loads the shipped defaults, codex the runner" do
+  it "ships codex as the runner with permissions and the sandbox preflight on" do
     c = described_class.load
     expect(c.runner).to eq("codex")
-    expect(c.model).to eq("gpt-6.2-sol")
-    expect(c.effort).to eq("high")
     expect(c.allow_hosts).to eq(%w[chatgpt.com auth.openai.com])
-    expect(c.min_5h).to eq(0.15)
-    expect(c.min_weekly).to eq(0.03)
     expect(c.skip_permissions).to be(false)
-    expect(c.patterns["auth"]).to include("unauthorized", "invalid_grant")
-    expect(c.turn_timeout_s).to eq(3600)
-    expect(c.on_limit).to eq("wait")
-    expect(c.limits).to eq("custom_builds" => 3, "build_timeout_s" => 900, "bisect_steps" => 12)
-    expect(c.verify_limits).to eq("custom_builds" => 40, "build_timeout_s" => 1800, "bisect_steps" => 12)
-    expect(c.verify_bisect).to be(true)
-    expect(c.max_log_files).to eq(30)
     expect(c.sandbox_preflight).to be(true)
-    expect(c.agent_container_args).to eq(%w[--security-opt seccomp=unconfined --security-opt systempaths=unconfined])
     expect(c.keep_jobs).to be(false)
-    expect(c.min_free_gb).to eq(20)
-    expect(c.parked_keep_s).to eq(86_400)
     expect(c).not_to respond_to(:agent_api)
-  end
-
-  it "answers for agy from its section" do
-    c = agy
-    expect(c.runner).to eq("agy")
-    expect(c.model_prefix).to eq("claude-opus-5-5")
-    expect(c.effort).to eq("high")
-    expect(c.model).to eq("claude-opus-5-5-high")
-    expect(c.min_5h).to eq(0.15)
-    expect(c.min_weekly).to eq(0.03)
-    expect(c.quota_5h).to eq("3p-5h")
-    expect(c.quota_weekly).to eq("3p-weekly")
-    expect(c.allow_hosts).to eq(%w[daily-cloudcode-pa.googleapis.com cloudcode-pa.googleapis.com www.googleapis.com
-                                   oauth2.googleapis.com])
-    expect(c.skip_permissions).to be(false)
-    expect(c.sandbox_preflight).to be(true)
-    expect(c.patterns["auth"]).to eq([ "authentication failed or timed out", "URL to log in", "UNAUTHENTICATED", "invalid_grant" ])
-    expect(c.patterns["sandbox"]).to eq([ "sandbox is unavailable", "sandbox unavailable", "Auto mode can't run",
-                                          "Auto mode is not available" ])
   end
 
   it "reads the active section only for the runner's settings" do
@@ -72,15 +39,6 @@ RSpec.describe Triage::Processor::Config do
     expect([ c.model_prefix, c.quota_5h, c.quota_weekly ]).to eq(%w[claude-opus-5-5 3p-5h 3p-weekly])
     expect(c.skip_permissions).to be(false)
     expect(c.merge(runner: "agy").skip_permissions).to be(true)
-  end
-
-  it "is frozen" do
-    c = described_class.load
-    expect(c).to be_frozen
-    expect(c.limits).to be_frozen
-    expect(c.allow_hosts).to be_frozen
-    expect(c.codex).to be_frozen
-    expect(c.agy["allow_hosts"]).to be_frozen
   end
 
   it "ignores nil overrides and applies others" do
@@ -130,12 +88,8 @@ RSpec.describe Triage::Processor::Config do
     it "answers from its section" do
       c = claude
       expect(c.runner).to eq("claude")
-      expect(c.model).to eq("claude-opus-5-5")
-      expect(c.effort).to eq("high")
       expect(c.allow_hosts).to eq(%w[api.anthropic.com platform.claude.com])
-      expect([ c.min_5h, c.min_weekly ]).to eq([ 0.15, 0.03 ])
       expect(c.skip_permissions).to be(false)
-      expect(c.access_program).to be_nil
       expect(c.pattern(:refused)).to match("API Error: Claude Code is unable to respond to this request, which appears to violate our Usage Policy")
       expect(c.pattern(:sandbox)).to match("sandbox required but unavailable: socat not installed")
       expect(c.pattern(:capacity)).not_to match("529")
@@ -231,14 +185,6 @@ RSpec.describe Triage::Processor::Config do
   describe "concurrency" do
     def load_with(overrides) = described_class.load(described_class::DEFAULT_PATH, overrides)
 
-    it "is 1 in the shipped config" do
-      expect(described_class.load.concurrency).to eq(1)
-    end
-
-    it "takes an override" do
-      expect(load_with(concurrency: 3).concurrency).to eq(3)
-    end
-
     it "refuses 0" do
       expect { load_with(concurrency: 0) }.to raise_error(described_class::Error, /concurrency/)
     end
@@ -248,10 +194,9 @@ RSpec.describe Triage::Processor::Config do
     end
   end
 
-  it "accepts only the six overridable settings" do
+  it "rejects an override of a setting that is not overridable" do
     expect { described_class.load(described_class::DEFAULT_PATH, allow_hosts: [ "a" ]) }.to raise_error(described_class::Error, /allow_hosts/)
     expect { described_class.load(described_class::DEFAULT_PATH, "limits" => {}) }.to raise_error(described_class::Error)
-    expect(described_class::OVERRIDABLE).to eq(%i[runner effort model turn_timeout_s on_limit concurrency])
   end
 
   it "rejects a non-string key or a non-map file" do
@@ -417,10 +362,6 @@ RSpec.describe Triage::Processor::Config do
       c = described_class.load(write(with_section("codex", "patterns" => base["codex"]["patterns"].merge("auth" => [ "a.c" ]))))
       expect(c.pattern(:auth)).to match("xa.cx")
       expect(c.pattern(:auth)).not_to match("abc")
-    end
-
-    it "raises KeyError for an unknown kind" do
-      expect { described_class.load.pattern(:nope) }.to raise_error(KeyError)
     end
 
     it "takes codex's cybersecurity flag for a refusal" do

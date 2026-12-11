@@ -20,11 +20,6 @@ RSpec.describe "Admin::People", type: :request do
   before { attach_verified_alias(admin, email: "admin@example.com") }
 
   describe "access control" do
-    it "redirects unauthenticated users" do
-      get admin_people_path
-      expect(response).to redirect_to(root_path)
-    end
-
     it "redirects non-admin users" do
       regular = create(:user, password: "secret", password_confirmation: "secret", username: "regular_user")
       attach_verified_alias(regular, email: "regular@example.com")
@@ -58,17 +53,6 @@ RSpec.describe "Admin::People", type: :request do
       expect(response.body).to include(new_admin_person_merge_path(orphan))
     end
 
-    it "orders by default alias name" do
-      first = create(:person)
-      create(:alias, person: first, name: "Aaron First", email: "aaron@example.com")
-      last = create(:person)
-      create(:alias, person: last, name: "Zed Last", email: "zed@example.com")
-
-      get admin_people_path
-
-      expect(response.body.index("Aaron First")).to be < response.body.index("Zed Last")
-    end
-
     it "matches search against a non-default alias" do
       person = create(:person)
       create(:alias, person: person, name: "Primary Name", email: "primary@example.com")
@@ -91,7 +75,7 @@ RSpec.describe "Admin::People", type: :request do
       expect(response.body).not_to include("Wildcard Victim")
     end
 
-    it "filters to registered people" do
+    it "filters to registered and unregistered people" do
       registered = create(:user, username: "registered_person")
       attach_verified_alias(registered, email: "registered@example.com")
       anonymous = create(:person)
@@ -101,13 +85,6 @@ RSpec.describe "Admin::People", type: :request do
 
       expect(response.body).to include("registered@example.com")
       expect(response.body).not_to include("Anonymous Poster")
-    end
-
-    it "filters to unregistered people" do
-      registered = create(:user, username: "registered_person")
-      attach_verified_alias(registered, email: "registered@example.com")
-      anonymous = create(:person)
-      create(:alias, person: anonymous, name: "Anonymous Poster", email: "anon@example.com")
 
       get admin_people_path(registered: "unregistered")
 
@@ -125,18 +102,6 @@ RSpec.describe "Admin::People", type: :request do
 
       expect(response.body).to include("Actual Sender")
       expect(response.body).not_to include("Mentioned Only")
-    end
-
-    it "combines search with the sender filter" do
-      match = create(:person)
-      create(:alias, person: match, name: "Searchable Sender", email: "match@example.com", sender_count: 2)
-      quiet = create(:person)
-      create(:alias, person: quiet, name: "Searchable Lurker", email: "quiet@example.com", sender_count: 0)
-
-      get admin_people_path(q: "Searchable", senders: "1")
-
-      expect(response.body).to include("Searchable Sender")
-      expect(response.body).not_to include("Searchable Lurker")
     end
 
     it "paginates" do

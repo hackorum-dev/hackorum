@@ -8,20 +8,6 @@ RSpec.describe PatchBranches::GitRepo do
   let(:fixture) { GitFixtureRepo.new(@dir) }
   let(:repo) { described_class.new(fixture.path) }
 
-  it "runs git commands and captures output" do
-    fixture.commit(subject: "first")
-    result = repo.run("log", "--oneline")
-    expect(result).to be_success
-    expect(result.stdout).to include("first")
-  end
-
-  it "pipes stdin to git" do
-    result = repo.run("hash-object", "-w", "--stdin", stdin: "hello\n")
-    expect(result).to be_success
-    sha = result.stdout.strip
-    expect(repo.run("cat-file", "blob", sha).stdout).to eq("hello\n")
-  end
-
   it "leaves invalid UTF-8 alone with raw" do
     invalid = (+"a\xC3(b").force_encoding(Encoding::BINARY)
     File.binwrite(File.join(@dir, "bin.dat"), invalid)
@@ -33,13 +19,10 @@ RSpec.describe PatchBranches::GitRepo do
     expect(repo.run("cat-file", "blob", sha).stdout.bytes).not_to eq(invalid.bytes)
   end
 
-  it "reports failures without raising" do
+  it "reports failures without raising, and run! raises with the output" do
     result = repo.run("rev-parse", "--verify", "nope")
     expect(result).not_to be_success
     expect(result.output).not_to be_empty
-  end
-
-  it "run! raises with the output" do
     expect { repo.run!("rev-parse", "--verify", "nope") }
       .to raise_error(PatchBranches::GitRepo::Error, /nope/)
   end

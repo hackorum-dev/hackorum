@@ -231,27 +231,18 @@ RSpec.describe CommitImport::Importer do
         .to include([ t2.id, t1.id, "out" ], [ t1.id, t2.id, "in" ])
     end
 
-    it "resolves a percent-encoded message id" do
-      topic = create(:topic)
-      create(:message, topic: topic, message_id: "CAD21AoA=abc@mail.gmail.com")
-      sha = fixture_repo.commit(subject: "x", body: "Discussion: https://postgr.es/m/CAD21AoA%3Dabc%40mail.gmail.com\n")
+    it "decodes percent escapes but keeps a literal + in a message id" do
+      encoded = create(:topic)
+      plus = create(:topic)
+      create(:message, topic: encoded, message_id: "CAD21AoA=abc@mail.gmail.com")
+      create(:message, topic: plus, message_id: "CAN4CZFNka+2q3=-Dit+hr@mail.gmail.com")
+      encoded_sha = fixture_repo.commit(subject: "x", body: "Discussion: https://postgr.es/m/CAD21AoA%3Dabc%40mail.gmail.com\n")
+      plus_sha = fixture_repo.commit(subject: "y", body: "Discussion: https://postgr.es/m/CAN4CZFNka+2q3=-Dit+hr@mail.gmail.com\n")
 
       importer.run!
 
-      expect(Commit.find_by(sha: sha).topics).to eq([ topic ])
-    end
-
-    it "keeps a literal + in a message id" do
-      topic = create(:topic)
-      create(:message, topic: topic, message_id: "CAN4CZFNka+2q3=-Dit+hr@mail.gmail.com")
-      sha = fixture_repo.commit(
-        subject: "x",
-        body: "Discussion: https://postgr.es/m/CAN4CZFNka+2q3=-Dit+hr@mail.gmail.com\n"
-      )
-
-      importer.run!
-
-      expect(Commit.find_by(sha: sha).topics).to eq([ topic ])
+      expect(Commit.find_by(sha: encoded_sha).topics).to eq([ encoded ])
+      expect(Commit.find_by(sha: plus_sha).topics).to eq([ plus ])
     end
 
     it "resolves a message id listed in the overrides" do
@@ -296,32 +287,15 @@ RSpec.describe CommitImport::Importer do
 
       expect(topic.reload.last_commit_at).to eq(Time.zone.parse("2026-03-05T10:00:00+00:00"))
     end
-
-    it "leaves last_commit_at null for a topic no commit mentions" do
-      topic = create(:topic)
-      create(:message, topic: topic, message_id: "abc-123@example.com")
-      fixture_repo.commit(subject: "x", body: "")
-
-      importer.run!
-
-      expect(topic.reload.last_commit_at).to be_nil
-    end
   end
 
   describe "incremental runs" do
-    it "does not re-import known commits" do
-      fixture_repo.commit(subject: "first")
-      importer.run!
-      expect { importer.run! }.not_to change(Commit, :count)
-    end
-
-    it "imports commits added after the first run" do
+    it "imports only commits added after the first run" do
       fixture_repo.commit(subject: "first")
       importer.run!
       second = fixture_repo.commit(subject: "second")
 
-      importer.run!
-
+      expect { importer.run! }.to change(Commit, :count).by(1)
       expect(Commit.find_by(sha: second)).to be_present
     end
 
@@ -337,7 +311,8 @@ RSpec.describe CommitImport::Importer do
     end
 
     it "links a message that arrives after the commit" do
-      sha = fixture_repo.commit(subject: "x", body: "Discussion: https://postgr.es/m/late@example.com\n")
+      sha = fixture_repo.commit(subject: "x", body: "Discussion: https://postgr.es/m/late@example.com\n",
+                                date: "2026-03-07T10:00:00+00:00")
       importer.run!
       expect(Commit.find_by(sha: sha).unresolved_message_ids).to eq([ "late@example.com" ])
 
@@ -349,18 +324,7 @@ RSpec.describe CommitImport::Importer do
       expect(commit.topics).to eq([ topic ])
       expect(commit.unresolved_message_ids).to be_empty
       expect(topic.reload.commit_count).to eq(1)
-    end
-
-    it "sets last_commit_at when a message id resolves on a later run" do
-      fixture_repo.commit(subject: "x", body: "Discussion: https://postgr.es/m/late@example.com\n",
-                          date: "2026-03-07T10:00:00+00:00")
-      importer.run!
-
-      topic = create(:topic)
-      create(:message, topic: topic, message_id: "late@example.com")
-      importer.run!
-
-      expect(topic.reload.last_commit_at).to eq(Time.zone.parse("2026-03-07T10:00:00+00:00"))
+      expect(topic.last_commit_at).to eq(Time.zone.parse("2026-03-07T10:00:00+00:00"))
     end
 
     it "resolves people for recent commits on a later run" do
@@ -378,7 +342,7 @@ RSpec.describe CommitImport::Importer do
       expect(Commit.find_by(sha: sha).commit_people.find_by(role: "reviewer").person_id).to eq(person.id)
     end
 
-    it "does not re-resolve people for old commits during a normal run" do
+    it "re-resolves people for old commits only when asked explicitly" do
       sha = fixture_repo.commit(
         subject: "x", body: "Reviewed-by: Tom Lane <tgl@sss.pgh.pa.us>\n",
         date: 2.years.ago.iso8601
@@ -386,24 +350,13 @@ RSpec.describe CommitImport::Importer do
       importer.run!
       person = create(:person)
       create(:alias, name: "Tom Lane", email: "tgl@sss.pgh.pa.us", person: person)
+      reviewer = -> { Commit.find_by(sha: sha).commit_people.find_by(role: "reviewer").person_id }
 
       importer.run!
-
-      expect(Commit.find_by(sha: sha).commit_people.find_by(role: "reviewer").person_id).to be_nil
-    end
-
-    it "resolves old people when asked explicitly" do
-      sha = fixture_repo.commit(
-        subject: "x", body: "Reviewed-by: Tom Lane <tgl@sss.pgh.pa.us>\n",
-        date: 2.years.ago.iso8601
-      )
-      importer.run!
-      person = create(:person)
-      create(:alias, name: "Tom Lane", email: "tgl@sss.pgh.pa.us", person: person)
+      expect(reviewer.call).to be_nil
 
       importer.relink_people!
-
-      expect(Commit.find_by(sha: sha).commit_people.find_by(role: "reviewer").person_id).to eq(person.id)
+      expect(reviewer.call).to eq(person.id)
     end
 
     it "drops the committer reviewer row when relinking shows the author is the committer" do

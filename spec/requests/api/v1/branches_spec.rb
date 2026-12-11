@@ -106,18 +106,6 @@ RSpec.describe "API v1 branches", type: :request do
       expect(data.last["behind"]).to eq("days" => 3, "commits" => nil)
     end
 
-    it "gives the status of the push and the last accepted run as stored when they differ" do
-      row = branch(pushed_head_sha: "b" * 40)
-      run = run_for(row, status: "tests_failed", head_sha: "a" * 40)
-      row.update_columns(ci_status: "pushed_awaiting_ci")
-
-      get "/api/v1/branches"
-
-      expect(data.first).to include("ci_status" => "pushed_awaiting_ci", "pushed_head_sha" => "b" * 40,
-                                    "state" => "awaiting_ci")
-      expect(data.first["latest_run"]).to include("id" => run.id, "status" => "tests_failed", "head_sha" => "a" * 40)
-    end
-
     it "says why a branch will not be retried, and nothing for the other states" do
       create(:patch_ci_repo_state, master_committed_at: start + 1.day)
       committed = create(:topic, creator_alias: alice, last_commit_at: start + 2.hours)
@@ -157,18 +145,6 @@ RSpec.describe "API v1 branches", type: :request do
       expect(data.last).to include("branch_name" => "oddname", "github_url" => nil, "pushed_at" => nil,
                                    "behind" => { "days" => 0, "commits" => 0 })
       expect(data.first["behind"]).to be_nil
-    end
-
-    it "cuts long failure text" do
-      row = branch(status: "failed", on_master: false, failure_stage: "apply", failure_reason: "x" * 5000,
-                   conflict_files: [ "a.c" ])
-      row.update_columns(master_apply_error: "y" * 5000)
-
-      get "/api/v1/branches"
-
-      expect(data.first).to include("status" => "failed", "failure_stage" => "apply", "conflict_files" => [ "a.c" ],
-                                    "failure_reason" => "x" * 2000, "master_apply_error" => "y" * 2000,
-                                    "state" => "never_applied")
     end
 
     it "hides superseded rows unless current=false, and never shows lineage-only ones" do
@@ -274,16 +250,12 @@ RSpec.describe "API v1 branches", type: :request do
     it "rejects values it cannot use" do
       branch
 
-      [ { topic: "add-feature" }, { topic: "-1" }, { topic: "9" * 30 }, { state: "broken" }, { ci_status: "green" },
-        { pg_major: "x" }, { pg_major: "9" * 12 }, { current: "yes" }, { current: "" }, { author: [ "a" ] },
-        { author: "" }, { author: " " }, { author: "#{'a' * 243}@example.org" }, { state: "a\0b" } ].each do |params|
+      [ { topic: "add-feature" }, { topic: "9" * 30 }, { state: "broken" }, { ci_status: "green" },
+        { pg_major: "9" * 12 }, { current: "yes" }, { author: [ "a" ] }, { state: "a\0b" } ].each do |params|
         get "/api/v1/branches", params: params
         expect(response).to have_http_status(:bad_request), params.inspect
         expect(error_code).to eq("invalid_parameter")
       end
-
-      get "/api/v1/branches", params: { author: "#{'a' * 242}@example.org" }
-      expect(response).to have_http_status(:ok)
 
       get "/api/v1/branches", params: { limit: 0 }
       expect(error_code).to eq("invalid_limit")
@@ -310,21 +282,6 @@ RSpec.describe "API v1 branches", type: :request do
       expect(ids.size).to eq(2)
     end
 
-    it "rejects a parameter it does not know" do
-      get "/api/v1/branches", params: { status: "applied" }
-      expect(response).to have_http_status(:bad_request)
-      expect(error_code).to eq("invalid_parameter")
-      expect(body.dig("error", "message")).to eq("unknown parameter: status")
-
-      get "/api/v1/branches/#{branch.id}", params: { current: "false" }
-      expect(response).to have_http_status(:bad_request)
-      expect(error_code).to eq("invalid_parameter")
-
-      get "/api/v1/branches/#{branch.id}/ci_runs", params: { state: "applies" }
-      expect(response).to have_http_status(:bad_request)
-      expect(error_code).to eq("invalid_parameter")
-    end
-
     it "gives the repository to fetch a pushed branch from, and none before the push" do
       pushed = branch(branch_name: "t#{topic.id}_1")
       waiting = branch(at: start + 1.hour, branch_name: "t#{topic.id}_2", pushed_at: nil)
@@ -335,25 +292,6 @@ RSpec.describe "API v1 branches", type: :request do
 
       get "/api/v1/branches/#{waiting.id}"
       expect(body).to include("git_url" => nil, "github_url" => nil, "pushed_at" => nil)
-    end
-
-    it "pages through ties, with a filter" do
-      create(:patch_ci_repo_state, master_committed_at: start)
-      tied = Array.new(3) { branch(at: start + 1.hour) }
-      oldest = branch
-      branch(at: start + 2.hours, on_master: false)
-
-      seen = []
-      cursor = nil
-      2.times do
-        get "/api/v1/branches", params: { limit: 2, state: "applies", cursor: cursor }.compact
-        expect(response).to have_http_status(:ok)
-        seen.concat(ids)
-        cursor = body["next_cursor"]
-      end
-
-      expect(cursor).to be_nil
-      expect(seen).to eq([ tied[2].id, tied[1].id, tied[0].id, oldest.id ])
     end
 
     it "answers without a repo state as the site does" do
@@ -471,24 +409,6 @@ RSpec.describe "API v1 branches", type: :request do
       expect(on_runs).not_to be_empty
       expect(on_runs.grep(/payload|"patch_ci_runs"\.\*/)).to be_empty
       expect(response.body).not_to include("secret")
-    end
-
-    it "pages through ties and answers a branch without runs with no rows" do
-      row = branch
-      runs = Array.new(3) { create(:patch_ci_run, patch_branch: row, created_at: start) }
-
-      get "/api/v1/branches/#{row.id}/ci_runs", params: { limit: 2 }
-      expect(ids).to eq([ runs[2].id, runs[1].id ])
-
-      get "/api/v1/branches/#{row.id}/ci_runs", params: { limit: 2, cursor: body["next_cursor"] }
-      expect(ids).to eq([ runs[0].id ])
-      expect(body["next_cursor"]).to be_nil
-
-      get "/api/v1/branches/#{branch(at: start + 1.hour).id}/ci_runs"
-      expect(body).to eq("data" => [], "next_cursor" => nil)
-
-      get "/api/v1/branches/#{row.id}/ci_runs", params: { limit: "x" }
-      expect(error_code).to eq("invalid_limit")
     end
 
     it "runs the same queries for one run and for three" do

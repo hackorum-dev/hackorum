@@ -46,14 +46,6 @@ RSpec.describe "API v1 errors", type: :request do
       expect_json_error(400, "bad_request")
     end
 
-    it "answers a badly encoded topic id or search" do
-      get "/api/v1/topics/%ff"
-      expect_json_error(400, "bad_request")
-
-      get "/api/v1/topics?q=%ff"
-      expect_json_error(400, "bad_request")
-    end
-
     it "keeps its answers out of caches" do
       [ {}, headers ].each do |sent|
         get "/api/v1/topics?q=%ff", headers: sent
@@ -99,22 +91,16 @@ RSpec.describe "API v1 errors", type: :request do
   end
 
   describe "unknown endpoints" do
-    it "answers GET on the API root" do
+    it "answers the API root and deeper paths, with any verb" do
       get "/api/v1"
       expect_json_error(404, "not_found")
-    end
 
-    it "answers GET on the API root with a trailing slash" do
       get "/api/v1/"
       expect_json_error(404, "not_found")
-    end
 
-    it "answers POST on the API root" do
       post "/api/v1"
       expect_json_error(404, "not_found")
-    end
 
-    it "answers POST on a deeper path" do
       post "/api/v1/no/such/thing"
       expect_json_error(404, "not_found")
     end

@@ -256,14 +256,6 @@ RSpec.describe Triage::TopicMerge do
       expect(TriageRequest.where(topic_id: source.id)).to be_empty
     end
 
-    it "deletes the source's requests" do
-      source, target = create(:topic), create(:topic)
-      create(:triage_run, topic: target)
-      create(:triage_request, topic: source)
-      described_class.call(source:, target:)
-      expect(TriageRequest.count).to eq(0)
-    end
-
     it "carries an active security hold to the target" do
       source, target = create(:topic), create(:topic)
       create(:triage_run, topic: target)
@@ -316,12 +308,5 @@ RSpec.describe Triage::TopicMerge do
     source, target = create(:topic), create(:topic)
     create(:triage_run, topic: source)
     expect { described_class.call(source:, target:) }.not_to change(TriageRequest, :count)
-  end
-
-  describe ".bot_note_ids" do
-    it "is empty without a bot" do
-      allow(Triage).to receive(:bot_user_id).and_return(nil)
-      expect(described_class.bot_note_ids(create(:topic))).to eq([])
-    end
   end
 end

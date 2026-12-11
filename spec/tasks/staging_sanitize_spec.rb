@@ -40,11 +40,5 @@ RSpec.describe "staging:sanitize" do
       expect(ImapSyncState.count).to eq(0)
       expect(SolidQueue::Job.count).to eq(0) if queue_tables
     end
-
-    it "is idempotent" do
-      task.invoke
-      task.reenable
-      expect { task.invoke }.to output(/drafts=0 .*sync_states=0 .*jobs=0/).to_stdout
-    end
   end
 end

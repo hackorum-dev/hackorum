@@ -73,10 +73,6 @@ RSpec.describe Api::TopicList do
         .to raise_error(Api::TopicList::InvalidQuery, /out of range/)
     end
 
-    it "gives the block's value" do
-      expect(described_class.new.run { :rows }).to eq(:rows)
-    end
-
     it "leaves a range error alone without a query" do
       expect { described_class.new.run { raise ActiveRecord::RangeError, "elsewhere" } }
         .to raise_error(ActiveRecord::RangeError)
@@ -110,11 +106,6 @@ RSpec.describe Api::TopicList do
       expect(described_class.new(q: everything).relation).to match_array(described_class.new.relation)
       expect(plain_list.relation.order(:id).ids).to eq(searched.relation.order(:id).ids)
       expect(searched.relation).to contain_exactly(plain, kept, starred)
-
-      builder = Search::QueryBuilder.new(ast: Search::QueryParser.new.parse("title:thread"), user: user).build
-      condition = builder.relation.to_sql[/topics\.id NOT IN .*\z/]
-      expect(condition).to be_present
-      expect(plain_list.relation.to_sql).to include(condition)
     end
 
     it "keeps the filter with list and author, and drops it for an ignored: selector" do

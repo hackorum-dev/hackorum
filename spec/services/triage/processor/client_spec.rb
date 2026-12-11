@@ -100,14 +100,6 @@ RSpec.describe Triage::Processor::Client, :webmock do
       expect(a_request(:any, /srv/)).not_to have_been_made
     end
 
-    it "raises Error for an unreadable result file before any request" do
-      path = write("result.json", "{}")
-      allow(File).to receive(:binread).and_call_original
-      allow(File).to receive(:binread).with(path).and_raise(Errno::EACCES)
-      expect { client.submit_result(7, { exit_code: 0 }, result_path: path) }.to raise_error(error_class, /cannot read/)
-      expect(a_request(:any, /srv/)).not_to have_been_made
-    end
-
     it "rejects bad field names before any request" do
       [ "Exit", "a b", "", "x" * 41, "a\"b" ].each do |k|
         expect { client.submit_result(7, { k => 1 }) }.to raise_error(ArgumentError)

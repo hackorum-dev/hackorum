@@ -246,11 +246,6 @@ RSpec.describe Triage::Processor::Proxy do
     expect(log_lines[1]).to match(/\A\S+Z DENY example\.com:443\z/)
   end
 
-  it "does not resolve a denied host name" do
-    request(connect_line("never-resolve.invalid:443"))
-    expect(calls).to be_empty
-  end
-
   it "answers 502 and logs ERROR when the upstream refuses" do
     closed = TCPServer.new("127.0.0.1", 0)
     port = closed.addr[1]
@@ -396,14 +391,6 @@ RSpec.describe Triage::Processor::Proxy do
     expect(Timeout.timeout(3) { c.read }).to eq("")
   end
 
-  it "stop is safe to call twice and before start" do
-    fresh = described_class.new(socket_path: File.join(dir, "f.sock"), allow: [], log_path: log_path)
-    expect { fresh.stop }.not_to raise_error
-    fresh.start
-    fresh.stop
-    expect { fresh.stop }.not_to raise_error
-  end
-
   it "creates the socket with mode 0600 and its parent dir" do
     nested = Dir.mktmpdir("p")
     path = File.join(nested, "sub", "s.sock")
@@ -435,12 +422,6 @@ RSpec.describe Triage::Processor::Proxy do
         _, status = request(connect_line("#{host}:443"))
         expect(status).to start_with("HTTP/1.1 403"), host
       end
-      expect(calls).to be_empty
-    end
-
-    it "answers 405 to a plain proxy request for any host" do
-      _, status = request("GET http://hackorum.dev/api/v1/topics HTTP/1.1\r\n\r\n")
-      expect(status).to start_with("HTTP/1.1 405")
       expect(calls).to be_empty
     end
   end

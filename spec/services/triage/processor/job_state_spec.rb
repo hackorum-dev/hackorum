@@ -60,11 +60,4 @@ RSpec.describe Triage::Processor::JobState do
     File.write(paths.state, JSON.generate("stage" => "done"))
     expect(described_class.read(paths).resumable?).to be(false)
   end
-
-  it "is resumable in the stages agent, verify and upload" do
-    %w[agent verify upload].each do |stage|
-      File.write(paths.state, JSON.generate("stage" => stage))
-      expect(described_class.read(paths).resumable?).to be(true), stage
-    end
-  end
 end

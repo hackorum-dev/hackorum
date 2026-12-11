@@ -29,7 +29,7 @@ module Lineage
                    sandbox: "workspace-write", stdin_file: "README.md",
                    codex_bin: ENV.fetch("CODEX_BIN", "codex"),
                    codex_home: Rails.root.join("tmp/codex_home").to_s,
-                   auth_path: File.expand_path("~/.codex/auth.json"))
+                   auth_path: File.expand_path("~/.codex/auth.json"), poll: 1)
       @repo_path = repo_path.to_s
       @model = model
       @effort = effort
@@ -42,6 +42,7 @@ module Lineage
       @codex_bin = codex_bin
       @codex_home = codex_home.to_s
       @auth_path = auth_path
+      @poll = poll
       @aborted = false
     end
 
@@ -142,7 +143,7 @@ module Lineage
           kill_group("KILL", pid)
           killed = true
         end
-        sleep 1
+        sleep @poll
       end
     end
 

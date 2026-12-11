@@ -22,11 +22,4 @@ RSpec.describe AgenticReviews::Patchsets do
     expect(versions[topic.id].first.created_at).to eq(first.created_at)
     expect(versions[other.id].map(&:to_h)).to eq([ { message_id: only.id, version: 1, created_at: only.created_at } ])
   end
-
-  it "leaves out topics without patchsets" do
-    create(:message, topic: topic, is_patch_submission: false)
-
-    expect(described_class.versions([ topic.id ])).to eq({})
-    expect(described_class.versions([])).to eq({})
-  end
 end

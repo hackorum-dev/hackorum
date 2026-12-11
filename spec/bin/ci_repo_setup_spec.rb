@@ -71,7 +71,7 @@ RSpec.describe "bin/ci-repo-setup" do
       .to eq(sh("git", "-C", repo, "rev-parse", "refs/remotes/postgres/master").strip)
   end
 
-  it "is idempotent" do
+  it "is idempotent and repairs a changed remote url", :aggregate_failures do
     repo = File.join(@tmp, "repo")
     fork_path = fork_of(upstream)
     run_setup(fork_path: fork_path, repo: repo)
@@ -81,12 +81,7 @@ RSpec.describe "bin/ci-repo-setup" do
 
     expect(sh("git", "-C", repo, "for-each-ref", "--format=%(refname) %(objectname)")).to eq(before)
     expect(sh("git", "-C", repo, "remote").split("\n")).to contain_exactly("origin", "postgres")
-  end
 
-  it "repairs a changed remote url" do
-    repo = File.join(@tmp, "repo")
-    fork_path = fork_of(upstream)
-    run_setup(fork_path: fork_path, repo: repo)
     sh("git", "-C", repo, "remote", "set-url", "postgres", "https://example.invalid/x.git")
 
     run_setup(fork_path: fork_path, repo: repo)

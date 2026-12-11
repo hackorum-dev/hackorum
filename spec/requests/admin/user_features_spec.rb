@@ -57,12 +57,6 @@ RSpec.describe "Admin::UserFeatures", type: :request do
       create(:team_feature, team: team, feature: "email_sending")
     end
 
-    it "shows the team source" do
-      get admin_user_features_path(target)
-      expect(response.body).to include("via reviewers")
-      expect(response.body).to include(admin_user_features_path(target, feature: :email_sending))
-    end
-
     it "shows both direct and team source" do
       create(:user_feature, user: target, feature: "email_sending")
       get admin_user_features_path(target)

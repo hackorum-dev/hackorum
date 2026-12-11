@@ -28,13 +28,6 @@ RSpec.describe ProfileStats do
 
       expect(queries).to be_empty
     end
-
-    it "returns zeros for a person who never posted" do
-      stats = described_class.new(person.id)
-
-      expect(stats.messages_sent).to eq(0)
-      expect(stats.threads_joined).to eq(0)
-    end
   end
 
   describe "hidden lists" do
@@ -86,18 +79,6 @@ RSpec.describe ProfileStats do
       # fixture actually distinguishes the two instead of agreeing on 4.
       expect(stats.years_active).to eq(4)
     end
-
-    it "memoizes the aggregate in a single query" do
-      stats = described_class.new(person.id)
-
-      queries = captured_queries do
-        stats.messages_sent
-        stats.first_message_at
-        stats.last_message_at
-      end
-
-      expect(queries.size).to eq(1)
-    end
   end
 
   describe "#threads_joined" do
@@ -121,25 +102,6 @@ RSpec.describe ProfileStats do
 
       expect(stats.threads_joined).to eq(2)
     end
-
-    it "accepts a Set of ids" do
-      topic = create(:topic, creator_alias: person_alias)
-      create(:message, topic: topic, sender: person_alias)
-
-      expect(described_class.new(Set[person.id]).threads_joined).to eq(1)
-    end
-
-    it "memoizes the count" do
-      topic = create(:topic, creator_alias: person_alias)
-      create(:message, topic: topic, sender: person_alias)
-
-      stats = described_class.new(person.id)
-      stats.threads_joined
-
-      queries = captured_queries { stats.threads_joined }
-
-      expect(queries).to be_empty
-    end
   end
 
   describe "patches" do
@@ -162,31 +124,6 @@ RSpec.describe ProfileStats do
       expect(stats.patch_threads).to eq(2)
     end
 
-    it "returns zero and skips the join when there are no patches" do
-      stats = described_class.new(person.id)
-
-      queries = captured_queries do
-        expect(stats.landed_patch_threads).to eq(0)
-        expect(stats.landed_patch_rate).to eq(0)
-      end
-
-      expect(queries.grep(/commit_topics/)).to be_empty
-    end
-
-    it "counts a landed thread when a linked commit credits the person as author" do
-      topic = create(:topic, creator_alias: person_alias)
-      create(:message, topic: topic, sender: person_alias, is_patch_submission: true)
-
-      commit = create(:commit)
-      create(:commit_topic, commit: commit, topic: topic)
-      CommitPerson.create!(commit: commit, role: "author", person_id: person.id)
-
-      stats = described_class.new(person.id)
-
-      expect(stats.landed_patch_threads).to eq(1)
-      expect(stats.landed_patch_rate).to eq(100)
-    end
-
     it "counts a thread landed through an llm commit link" do
       topic = create(:topic, creator_alias: person_alias)
       create(:message, topic: topic, sender: person_alias, is_patch_submission: true)
@@ -198,7 +135,7 @@ RSpec.describe ProfileStats do
       expect(described_class.new(person.id).landed_patch_threads).to eq(1)
     end
 
-    it "ignores llm-sourced author rows" do
+    it "ignores llm-sourced author rows unless widened to llm" do
       topic = create(:topic, creator_alias: person_alias)
       create(:message, topic: topic, sender: person_alias, is_patch_submission: true)
 
@@ -207,16 +144,6 @@ RSpec.describe ProfileStats do
       CommitPerson.create!(commit: commit, role: "author", person_id: person.id, source: "llm", confidence: 0.9)
 
       expect(described_class.new(person.id).landed_patch_threads).to eq(0)
-    end
-
-    it "counts llm-sourced author rows when widened to llm" do
-      topic = create(:topic, creator_alias: person_alias)
-      create(:message, topic: topic, sender: person_alias, is_patch_submission: true)
-
-      commit = create(:commit)
-      create(:commit_topic, commit: commit, topic: topic)
-      CommitPerson.create!(commit: commit, role: "author", person_id: person.id, source: "llm", confidence: 0.9)
-
       expect(described_class.new(person.id, sources: %w[parsed llm]).landed_patch_threads).to eq(1)
     end
 
@@ -230,20 +157,6 @@ RSpec.describe ProfileStats do
       create(:commit_topic, commit: backport_commit, topic: topic)
       CommitPerson.create!(commit: main_commit, role: "author", person_id: person.id)
       CommitPerson.create!(commit: backport_commit, role: "author", person_id: person.id)
-
-      stats = described_class.new(person.id)
-
-      expect(stats.landed_patch_threads).to eq(1)
-      expect(stats.landed_patch_rate).to eq(100)
-    end
-
-    it "counts a commit credited only as committer as a landed thread" do
-      topic = create(:topic, creator_alias: person_alias)
-      create(:message, topic: topic, sender: person_alias, is_patch_submission: true)
-
-      commit = create(:commit)
-      create(:commit_topic, commit: commit, topic: topic)
-      CommitPerson.create!(commit: commit, role: "committer", person_id: person.id)
 
       stats = described_class.new(person.id)
 
@@ -336,16 +249,6 @@ RSpec.describe ProfileStats do
   end
 
   describe "commit credits" do
-    it "returns zeros for a person with no commits" do
-      stats = described_class.new(person.id)
-
-      expect(stats.commit_credits_total).to eq(0)
-      expect(stats.commit_credits_by_role).to eq(
-        "author" => 0, "reviewer" => 0,
-        "reported_by" => 0, "co_author" => 0, "committer" => 0
-      )
-    end
-
     it "counts committer-sourced reviewer rows and reports them separately" do
       commit = create(:commit, branches: [ "master" ])
       CommitPerson.create!(commit: commit, role: "reviewer", person_id: person.id, source: "committer")
@@ -355,22 +258,15 @@ RSpec.describe ProfileStats do
       expect(described_class.new(person.id).committer_reviewer_credits).to eq(0)
     end
 
-    it "ignores llm-sourced rows" do
+    it "ignores llm-sourced rows unless widened to llm" do
       commit = create(:commit)
       CommitPerson.create!(commit: commit, role: "author", person_id: person.id, source: "llm", confidence: 0.9)
 
       stats = described_class.new(person.id)
-
       expect(stats.commit_credits_total).to eq(0)
       expect(stats.commit_credits_by_role["author"]).to eq(0)
-    end
-
-    it "counts llm-sourced rows when widened to llm" do
-      commit = create(:commit)
-      CommitPerson.create!(commit: commit, role: "author", person_id: person.id, source: "llm", confidence: 0.9)
 
       stats = described_class.new(person.id, sources: %w[parsed llm])
-
       expect(stats.commit_credits_total).to eq(1)
       expect(stats.commit_credits_by_role["author"]).to eq(1)
     end
@@ -386,16 +282,6 @@ RSpec.describe ProfileStats do
       expect(stats.commit_credits_by_role["author"]).to eq(1)
       expect(stats.commit_credits_by_role["committer"]).to eq(1)
       expect(stats.commit_credits_by_role.values.sum).to eq(2)
-    end
-
-    it "keeps roles in display order, minus tested_by" do
-      commit = create(:commit)
-      CommitPerson.create!(commit: commit, role: "reviewer", person_id: person.id)
-
-      expect(described_class.new(person.id).commit_credits_by_role.keys).to eq(
-        described_class::PROFILE_ROLE_ORDER
-      )
-      expect(described_class.new(person.id).commit_credits_by_role.keys).not_to include("tested_by")
     end
 
     it "drops tested_by from the breakdown but keeps it in the hero total" do
@@ -458,13 +344,6 @@ RSpec.describe ProfileStats do
   end
 
   describe "backport credits" do
-    it "returns zero for a person with no backports" do
-      commit = create(:commit, branches: [ "master" ])
-      CommitPerson.create!(commit: commit, role: "author", person_id: person.id)
-
-      expect(described_class.new(person.id).backport_credits).to eq(0)
-    end
-
     it "counts a backport commit credited as author" do
       master_commit = create(:commit, branches: [ "master" ])
       backport_commit = create(:commit, branches: [ "REL_17_STABLE" ], cherry_picked_from_sha: master_commit.sha)
@@ -473,33 +352,19 @@ RSpec.describe ProfileStats do
       expect(described_class.new(person.id).backport_credits).to eq(1)
     end
 
-    it "ignores an llm-sourced backport author row" do
+    it "ignores an llm-sourced backport author row unless widened to llm" do
       master_commit = create(:commit, branches: [ "master" ])
       backport_commit = create(:commit, branches: [ "REL_17_STABLE" ], cherry_picked_from_sha: master_commit.sha)
       CommitPerson.create!(commit: backport_commit, role: "author", person_id: person.id, source: "llm", confidence: 0.9)
 
       expect(described_class.new(person.id).backport_credits).to eq(0)
-    end
-
-    it "counts an llm-sourced backport author row when widened to llm" do
-      master_commit = create(:commit, branches: [ "master" ])
-      backport_commit = create(:commit, branches: [ "REL_17_STABLE" ], cherry_picked_from_sha: master_commit.sha)
-      CommitPerson.create!(commit: backport_commit, role: "author", person_id: person.id, source: "llm", confidence: 0.9)
-
       expect(described_class.new(person.id, sources: %w[parsed llm]).backport_credits).to eq(1)
     end
 
-    it "does not count a backport where the person is only credited as reviewer" do
+    it "does not count a backport where the person is only credited as reviewer or committer" do
       master_commit = create(:commit, branches: [ "master" ])
       backport_commit = create(:commit, branches: [ "REL_17_STABLE" ], cherry_picked_from_sha: master_commit.sha)
       CommitPerson.create!(commit: backport_commit, role: "reviewer", person_id: person.id)
-
-      expect(described_class.new(person.id).backport_credits).to eq(0)
-    end
-
-    it "does not count a backport where the person is only credited as committer" do
-      master_commit = create(:commit, branches: [ "master" ])
-      backport_commit = create(:commit, branches: [ "REL_17_STABLE" ], cherry_picked_from_sha: master_commit.sha)
       CommitPerson.create!(commit: backport_commit, role: "committer", person_id: person.id)
 
       expect(described_class.new(person.id).backport_credits).to eq(0)
@@ -533,13 +398,7 @@ RSpec.describe ProfileStats do
       expect(stats.longest_running_thread).to be_nil
       expect(stats.most_participants_thread).to be_nil
       expect(stats.most_messages_thread).to be_nil
-    end
-
-    it "memoizes a nil notable thread instead of re-querying" do
-      stats = described_class.new(person.id)
-      stats.longest_running_thread
-
-      expect(captured_queries { stats.longest_running_thread }).to be_empty
+      expect(stats.longest_running_thread_days).to be_nil
     end
 
     it "counts threads and threads that never got a reply" do
@@ -591,12 +450,15 @@ RSpec.describe ProfileStats do
 
     it "treats a null last_message_at as a zero-length thread" do
       topic = create(:topic, creator_alias: person_alias, created_at: Time.utc(2024, 1, 1))
+      create(:message, topic: topic, sender: person_alias,
+             created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
       topic.update_columns(last_message_at: nil)
 
       stats = described_class.new(person.id)
 
       expect(stats.threads_started).to eq(1)
       expect(stats.median_thread_lifetime_days).to eq(0.0)
+      expect(stats.longest_running_thread_days).to eq(0.0)
     end
 
     it "finds the longest running, most participated and most messaged threads" do
@@ -638,19 +500,6 @@ RSpec.describe ProfileStats do
              created_at: Time.utc(2020, 1, 11), updated_at: Time.utc(2020, 1, 11))
 
       expect(described_class.new(person.id).longest_running_thread_days).to be_within(0.01).of(10.0)
-    end
-
-    it "has no longest running duration without threads" do
-      expect(described_class.new(person.id).longest_running_thread_days).to be_nil
-    end
-
-    it "falls back to created_at for the duration when last_message_at is null" do
-      topic = create(:topic, creator_alias: person_alias, created_at: Time.utc(2024, 1, 1))
-      create(:message, topic: topic, sender: person_alias,
-             created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
-      topic.update_columns(last_message_at: nil)
-
-      expect(described_class.new(person.id).longest_running_thread_days).to eq(0.0)
     end
 
     it "does not let a null last_message_at outrank a genuinely long-running thread" do

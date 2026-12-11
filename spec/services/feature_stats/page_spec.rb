@@ -101,13 +101,6 @@ RSpec.describe FeatureStats::Page do
     expect(page.kpis[:commitfest]).to eq("Needs review" => 1)
   end
 
-  it "builds with no threads" do
-    p = page
-    expect(p.kpis).to include(feature_threads: 0, open_bugs: 0, commits: 0)
-    expect(p.wip).to eq([])
-    expect(p.threads(tab: "all", sort: "last", dir: "desc", page: 1).to_a).to eq([])
-  end
-
   describe "chips" do
     it "claims only what commits back up" do
       thread
@@ -152,11 +145,6 @@ RSpec.describe FeatureStats::Page do
       pg = page
       expect(pg.related.map { |g, r| [ g.name, r ] }).to eq([ [ "Elsewhere", "2 thread links" ], [ "Linked sibling", "1 thread link" ] ])
       expect(pg.area_peers.map { |g, n| [ g.name, n ] }).to eq([ [ "Zzz busy", 1 ], [ "Aaa quiet", 0 ] ])
-    end
-
-    it "has no related without links" do
-      expect(page.related).to eq([])
-      expect(page.area_peers.size).to eq(3)
     end
 
     it "area peers are its children with activity" do

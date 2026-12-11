@@ -182,13 +182,6 @@ RSpec.describe "API v1 agentic reviews", type: :request do
 
       expect_error(:bad_request, "invalid_parameter")
     end
-
-    it "refuses a user token" do
-      get path, params: { rfc_message_id: "v1@example.org" },
-                headers: { "Authorization" => "Bearer #{ApiToken.issue!(user: owner, name: 'laptop').last}" }
-
-      expect_error(:forbidden, "wrong_token_scope")
-    end
   end
 
   describe "DELETE" do

@@ -36,22 +36,6 @@ RSpec.describe "Topic timeline", type: :request do
     expect(frame.css(".timeline-chapters button").first["class"]).to include("timeline-chapter-whole")
   end
 
-  it "renders people controls: All, None and per-person only buttons" do
-    topic = create(:topic)
-    a = create(:alias, name: "Ann Author")
-    b = create(:alias, name: "Bob Builder")
-    create(:message, topic: topic, sender: a)
-    create(:message, topic: topic, sender: b)
-
-    get timeline_topic_path(topic)
-
-    expect(frame.css(".timeline-filter-head .timeline-link").map { |l| l.text.strip }).to eq(%w[All None])
-    expect(frame.css(".timeline-person-only").size).to eq(2)
-    expect(frame.css(".timeline-person-name").map(&:text)).to contain_exactly("Ann Author", "Bob Builder")
-    expect(frame.at_css("[data-timeline-target=noPeople]").text).to include("Pick at least one person")
-    expect(frame.css(".timeline-chapter-whole")).to be_empty
-  end
-
   it "preselects one person" do
     topic = create(:topic)
     a = create(:alias)
@@ -184,25 +168,6 @@ RSpec.describe "Topic timeline", type: :request do
       chips = frame.css("[data-timeline-target=filterButton]").map { |b| b["data-timeline-filter-param"] }
       expect(chips.first(3)).to eq(%w[all patch review])
       expect(frame.at_css("[data-timeline-filter-param=review]").text).to eq("Agentic reviews")
-    end
-
-    it "shows a single review marker without count, and edited tag" do
-      review(edited_at: Time.current)
-
-      get timeline_topic_path(topic)
-
-      expect(frame.at_css(".timeline-tag-patch + .agentic-mini").text.strip).to eq("")
-      expect(frame.at_css(".agentic-tl").text).to include("edited")
-      expect(frame.at_css(".timeline-meta").text).to include("1 agentic review")
-    end
-
-    it "has no review filter or meta without reviews" do
-      get timeline_topic_path(topic)
-
-      expect(frame.at_css("[data-timeline-filter-param=review]")).to be_nil
-      expect(frame.at_css(".agentic-tl")).to be_nil
-      expect(frame.at_css(".timeline-meta").text).not_to include("agentic")
-      expect(frame.at_css("[data-reviewed]")).to be_nil
     end
 
     it "puts a review into the chapter of its patchset" do

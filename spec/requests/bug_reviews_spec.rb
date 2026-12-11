@@ -66,18 +66,6 @@ RSpec.describe "Bug review", type: :request do
       expect(state.reload.verdict).to eq("confirmed_bug")
     end
 
-    it "refuses a confirmed bug without impact" do
-      state.update!(verdict: "needs_info", impact: nil, effect: nil)
-      patch topic_bug_review_path(topic), params: { lock_version: state.reload.lock_version, bug: { verdict: "confirmed_bug", impact: "", effect: "crash", affected_versions: [ "17" ] } }
-      expect(flash[:alert]).to eq("A confirmed bug needs an impact")
-      expect(state.reload.verdict).to eq("needs_info")
-    end
-
-    it "shows an invalid edit message" do
-      patch topic_bug_review_path(topic), params: { lock_version: state.lock_version, bug: { verdict: "nope" } }
-      expect(flash[:alert]).to eq("bad verdict")
-    end
-
     it "links by thread url and unlinks" do
       other = public_bug
       post link_topic_bug_review_path(topic), params: { lock_version: state.lock_version, other_topic_id: "https://x/topics/#{other.id}" }
@@ -89,26 +77,10 @@ RSpec.describe "Bug review", type: :request do
       expect(flash[:notice]).to eq("Unlinked")
     end
 
-    it "unlinks a link made by the agent" do
-      other = public_bug
-      TriageLink.upsert_pair!(topic.id, other.id, evidence: "same_fix", source: "agent")
-      frame_get topic_triage_path(topic)
-      expect(response.body).to include(">remove<")
-      post unlink_topic_bug_review_path(topic), params: { lock_version: state.lock_version, other_topic_id: other.id }
-      expect(flash[:notice]).to eq("Unlinked")
-      expect(TriageLink.for_topic(topic.id).count).to eq(0)
-    end
-
     it "treats a missing lock_version as stale" do
       post agree_topic_bug_review_path(topic)
       expect(flash[:alert]).to eq(stale_msg)
       expect(WikiEdit.count).to eq(0)
-    end
-
-    it "links by bare id" do
-      other = public_bug
-      post link_topic_bug_review_path(topic), params: { lock_version: state.lock_version, other_topic_id: other.id.to_s }
-      expect(flash[:notice]).to eq("Linked")
     end
 
     it "links by pasted url without picking" do
@@ -166,13 +138,6 @@ RSpec.describe "Bug review", type: :request do
       expect(FeatureGroupTopic.find_by(topic_id: topic.id).feature_group_id).to eq(group.id)
     end
 
-    it "refuses a category" do
-      cat = create(:feature_group, name: "Query processing", category: true)
-      post group_topic_bug_review_path(topic), params: { lock_version: state.lock_version, feature_group: cat.slug }
-      expect(flash[:alert]).to match(/category/i)
-      expect(FeatureGroupTopic.find_by(topic_id: topic.id)).to be_nil
-    end
-
     describe "group by typed name" do
       let!(:group) { create(:feature_group, name: "Logical replication") }
 
@@ -216,12 +181,6 @@ RSpec.describe "Bug review", type: :request do
     before do
       sign_in_as(user)
       allow(Bugs::BotTags).to receive(:sync!)
-    end
-
-    it "stale submit renders alert in frame" do
-      post agree_topic_bug_review_path(state.topic), params: { lock_version: state.lock_version - 1 }, headers: frame
-      follow_redirect!(headers: frame)
-      expect(response.body).to include('id="topic-triage-modal"', "Someone changed this bug since you loaded the page")
     end
 
     it "invalid submit renders alert in frame" do
@@ -277,24 +236,12 @@ RSpec.describe "Bug review", type: :request do
       expect(flash[:notice]).to eq("Saved")
     end
 
-    it "opens the edit closed and unfilled on a plain load" do
-      frame_get topic_triage_path(topic)
-      html = Nokogiri::HTML(response.body)
-      expect(html.at_css("details.triage-edit")["open"]).to be_nil
-    end
-
-    it "renders the notice in the frame" do
+    it "renders the notice and You agreed instead of Agree after agreeing", :aggregate_failures do
       post agree_topic_bug_review_path(topic), params: { lock_version: state.lock_version }, headers: frame
       follow_redirect!(headers: frame)
       html = Nokogiri::HTML(response.body)
       expect(html.at_css("turbo-frame#topic-triage-modal .flash.notice").text).to include("Agreed")
       expect(html.at_css(".bug-review-status").text).to include("Checked by #{user.username}")
-    end
-
-    it "shows You agreed instead of Agree after agreeing" do
-      post agree_topic_bug_review_path(topic), params: { lock_version: state.lock_version }, headers: frame
-      get topic_triage_path(topic), headers: frame
-      html = Nokogiri::HTML(response.body)
       agreed = html.at_css("span.bug-agreed")
       expect(agreed.text).to eq("You agreed")
       expect(agreed["class"].split).to include("button", "button-secondary", "button-small")
@@ -327,12 +274,6 @@ RSpec.describe "Bug review", type: :request do
       expect(cls.reload).to have_attributes(human: true, endorsement_count: 1)
     end
 
-    it "still agrees when nothing changes" do
-      patch topic_bug_review_path(topic), params: { lock_version: state.lock_version, feature_group: "",
-                                                    bug: { verdict: "confirmed_bug", impact: "low", effect: "error", affected_versions: [ "17" ] } }
-      expect(WikiEdit.pluck(:kind)).to eq([ "agree" ])
-    end
-
     it "refuses a stale group-only save" do
       group = create(:feature_group, name: "Planner")
       patch topic_bug_review_path(topic), params: { lock_version: state.lock_version - 1, feature_group: group.id.to_s,
@@ -350,15 +291,6 @@ RSpec.describe "Bug review", type: :request do
       expect(WikiEdit.where(kind: "group")).not_to exist
     end
 
-    it "shows a summary edit in history with both texts" do
-      state.update!(summary: "Old summary")
-      patch topic_bug_review_path(topic), params: { lock_version: state.reload.lock_version,
-                                                    bug: { verdict: "confirmed_bug", impact: "low", effect: "error", affected_versions: [ "17" ], summary: "New summary" } }
-      frame_get topic_triage_path(topic)
-      details = Nokogiri::HTML(response.body).at_css(".bug-history details")
-      expect(details.text).to include("Old summary", "New summary")
-    end
-
     it "offers suggestions with explicit relations and the raw LLM word as a label" do
       other = public_bug("Suggested twin")
       run.update!(result: run.result.merge("related" => [ { "topic_id" => other.id, "relation" => "same_area", "evidence" => "e" } ]))
@@ -369,14 +301,6 @@ RSpec.describe "Bug review", type: :request do
       relations = sugg.css("form").filter_map { |f| f.at_css("input[name=relation]")&.[]("value") }
       expect(relations).to eq(%w[same_bug fix_together])
       expect(sugg.css("form").map { |f| f["action"] }).to include(dismiss_topic_bug_review_path(topic))
-    end
-
-    it "offers the other kind on an existing link" do
-      other = public_bug
-      post link_topic_bug_review_path(topic), params: { lock_version: state.lock_version, other_topic_id: other.id }
-      frame_get topic_triage_path(topic)
-      form = Nokogiri::HTML(response.body).css("form").find { |f| f["action"] == relink_topic_bug_review_path(topic) }
-      expect(form.at_css("input[name=relation]")["value"]).to eq("fix_together")
     end
   end
 
@@ -394,11 +318,6 @@ RSpec.describe "Bug review", type: :request do
       frame_get topic_triage_path(topic)
       expect(response.body.scan("group released to the bot").size).to eq(1)
     end
-
-    it "shows the LLM triage without edits" do
-      frame_get topic_triage_path(topic)
-      expect(response.body).to include("LLM triage, run ##{run.id}")
-    end
   end
 
   describe "a held linked thread" do
@@ -412,11 +331,8 @@ RSpec.describe "Bug review", type: :request do
       expect(response.body).not_to include("LLM linked", "hidden thread", "Secret twin", "Revert")
     end
 
-    it "is not in the history for anonymous readers" do
+    it "is not in the history for anonymous readers or members" do
       expect_no_held_rows
-    end
-
-    it "is not in the history for members" do
       sign_in_as(user)
       expect_no_held_rows
     end

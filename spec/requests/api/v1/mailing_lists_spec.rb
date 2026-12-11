@@ -21,13 +21,7 @@ RSpec.describe "API v1 /mailing_lists", type: :request do
     ])
   end
 
-  it "answers an empty list" do
-    get "/api/v1/mailing_lists"
-
-    expect(JSON.parse(response.body)).to eq("data" => [], "next_cursor" => nil)
-  end
-
-  it "runs the same queries for one row and for three" do
+  it "runs the same queries for one row and for three, and does not write" do
     create(:mailing_list)
     one = captured_queries { get "/api/v1/mailing_lists" }
     create_list(:mailing_list, 2)
@@ -35,13 +29,6 @@ RSpec.describe "API v1 /mailing_lists", type: :request do
 
     expect(data.size).to eq(3)
     expect(three.size).to eq(one.size)
-  end
-
-  it "does not write" do
-    create(:mailing_list)
-
-    queries = captured_queries { get "/api/v1/mailing_lists" }
-
-    expect(queries.grep(/\A\s*(INSERT|UPDATE|DELETE)/i)).to be_empty
+    expect(three.grep(/\A\s*(INSERT|UPDATE|DELETE)/i)).to be_empty
   end
 end

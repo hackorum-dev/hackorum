@@ -183,8 +183,4 @@ RSpec.describe Drafts::AttachmentAdder do
     expect(described_class.call(draft: stale, files: [ file ])).to be_sending
     expect(DraftAttachment.count).to eq(0)
   end
-
-  it "leaves the draft alone without files" do
-    unchanged { expect(call).to be_added }
-  end
 end

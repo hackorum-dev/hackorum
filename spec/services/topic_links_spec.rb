@@ -62,13 +62,9 @@ RSpec.describe TopicLinks do
     expect(TopicLink.pluck(:topic_id, :other_topic_id, :direction)).to contain_exactly([ b.id, c.id, "out" ], [ c.id, b.id, "in" ])
   end
 
-  it "does not raise on non-ascii percent sequences in bodies" do
-    src = create(:message, topic: a, body: "https://postgr.es/m/\u00e9%C3%A9@x.org https://postgr.es/m/bad%FF@x.org")
-    expect { described_class.sync_mentions!([ src.id ]) }.not_to raise_error
-  end
-
-  it "does not raise on malformed percent sequences in bodies" do
-    src = create(:message, topic: a, body: "https://postgr.es/m/abc%zz@x.org https://postgr.es/m/abc%.")
+  it "does not raise on non-ascii or malformed percent sequences in bodies" do
+    src = create(:message, topic: a, body: "https://postgr.es/m/\u00e9%C3%A9@x.org https://postgr.es/m/bad%FF@x.org " \
+                                           "https://postgr.es/m/abc%zz@x.org https://postgr.es/m/abc%.")
     expect { described_class.sync_mentions!([ src.id ]) }.not_to raise_error
     expect(TopicLink.count).to eq(0)
   end

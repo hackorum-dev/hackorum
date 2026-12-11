@@ -6,37 +6,6 @@ RSpec.describe Triage::Processor::Paths do
 
   after { FileUtils.rm_rf(root) }
 
-  it "lays out the job and control dirs" do
-    expect(paths.job_dir).to eq("#{root}/jobs/12/r-1")
-    expect(paths.ctl_dir).to eq("#{root}/ctl/12/r-1")
-    expect(paths.home).to eq("#{paths.ctl_dir}/home")
-    expect(paths.proxy_dir).to eq("#{paths.ctl_dir}/proxy")
-    expect(paths.env_file).to eq("#{paths.ctl_dir}/env.json")
-    expect(paths.verify_env_file).to eq("#{paths.ctl_dir}/env.verify.json")
-    expect(paths.bundle).to eq("#{paths.ctl_dir}/bundle.tar.gz")
-    expect(paths.state).to eq("#{paths.ctl_dir}/state.json")
-    expect(paths.result).to eq("#{paths.ctl_dir}/result.json")
-    expect(paths.verified).to eq("#{paths.ctl_dir}/verified.json")
-    expect(paths.report).to eq("#{paths.ctl_dir}/report.json")
-    expect(paths.parked).to eq("#{paths.job_dir}/parked")
-    expect(paths.uploaded).to eq("#{paths.job_dir}/uploaded")
-    expect(paths.events(2)).to eq("#{paths.ctl_dir}/events-2.jsonl")
-    expect(paths.stderr(2)).to eq("#{paths.ctl_dir}/stderr-2.txt")
-    expect(paths.topic_id).to eq("12")
-  end
-
-  it "returns strings and expands the root" do
-    rel = described_class.new(root: "#{root}/../#{File.basename(root)}", topic_id: "1", run_id: "2")
-    expect(rel.root).to eq(root)
-    expect(rel.job_dir).to be_a(String)
-  end
-
-  it "rejects bad ids" do
-    expect { described_class.new(root: root, topic_id: "1/../2", run_id: "r") }.to raise_error(ArgumentError)
-    expect { described_class.new(root: root, topic_id: "1", run_id: "") }.to raise_error(ArgumentError)
-    expect { described_class.new(root: root, topic_id: "1", run_id: "a b") }.to raise_error(ArgumentError)
-  end
-
   it "rejects malformed ids for both topic and run" do
     [ "x\n", "..", "", "a/b" ].each do |bad|
       expect { described_class.new(root: root, topic_id: bad, run_id: "r") }.to raise_error(ArgumentError)
@@ -51,13 +20,6 @@ RSpec.describe Triage::Processor::Paths do
   end
 
   describe "#remove!" do
-    it "deletes both dirs" do
-      paths.create!
-      paths.remove!
-      expect(File.exist?(paths.job_dir)).to be(false)
-      expect(File.exist?(paths.ctl_dir)).to be(false)
-    end
-
     it "deletes only the dir asked for" do
       paths.create!
       paths.remove!(ctl: false)

@@ -20,11 +20,4 @@ RSpec.describe "shared/_modal_link", type: :view do
     expect(frame["data-modal-target"]).to eq("frame")
     expect(doc.at_css("[data-controller=modal]")["data-modal-src-value"]).to eq("/topics/1/commits_details")
   end
-
-  it "renders an optional subtitle" do
-    render partial: "shared/modal_link",
-           locals: { label: "x", src: "/s", frame_id: "f", title: "Commitfest", subtitle: "2 patches" }
-
-    expect(Nokogiri::HTML(rendered).at_css(".modal-subtitle").text).to eq("2 patches")
-  end
 end

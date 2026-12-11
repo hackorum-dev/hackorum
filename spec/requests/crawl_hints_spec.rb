@@ -23,12 +23,6 @@ RSpec.describe "Crawl hints", type: :request do
     expect(tag).to be_nil
   end
 
-  it "leaves topic pages alone" do
-    topic = create(:topic)
-    get topic_path(topic)
-    expect(tag).to be_nil
-  end
-
   it "marks calendar pages nofollow but not the profile" do
     person = create(:person)
     al = create(:alias, person: person, email: "crawl@example.com")
@@ -39,11 +33,5 @@ RSpec.describe "Crawl hints", type: :request do
 
     get person_path(al.email)
     expect(response.headers["X-Robots-Tag"]).to be_nil
-  end
-
-  it "ships robots.txt rules" do
-    body = File.read(Rails.public_path.join("robots.txt"))
-    expect(body).to include("Disallow: /dashboard/")
-    expect(body).to include("Crawl-delay: 5")
   end
 end

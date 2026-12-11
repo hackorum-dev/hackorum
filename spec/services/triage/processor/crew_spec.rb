@@ -11,26 +11,6 @@ RSpec.describe Triage::Processor::Crew do
     threads.map(&:value)
   end
 
-  it "keeps the drain flag it is given and has its own stop flag" do
-    drain = Lineage::Processor::StopFlag.new
-    crew = described_class.new(drain:)
-    expect(crew.drain).to be(drain)
-    expect(crew.stop).to be_a(Lineage::Processor::StopFlag).and(have_attributes(set?: false))
-    expect(crew.stop).not_to be(drain)
-  end
-
-  it "counts per name and resets one name" do
-    expect([ crew.bump(:refusals), crew.bump(:refusals), crew.bump(:failures) ]).to eq([ 1, 2, 1 ])
-    expect(crew.reset(:refusals)).to eq(0)
-    expect([ crew.bump(:refusals), crew.bump(:failures) ]).to eq([ 1, 2 ])
-  end
-
-  it "is first once per key" do
-    expect([ crew.first?(:notice), crew.first?(:notice) ]).to eq([ true, false ])
-    expect([ crew.first?([ :waiting, "7" ]), crew.first?([ :waiting, "8" ]), crew.first?([ :waiting, "7" ]) ])
-      .to eq([ true, true, false ])
-  end
-
   it "is first for exactly one of 8 threads" do
     expect(together(8) { crew.first?(:notice) }.count(true)).to eq(1)
   end

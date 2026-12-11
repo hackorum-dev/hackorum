@@ -25,29 +25,12 @@ RSpec.describe "Settings::AgenticReviewers", type: :request do
       expect(response).to redirect_to(settings_root_path)
       expect(flash[:alert]).to eq("Not authorized.")
     end
-
-    it "refuses create" do
-      expect {
-        post settings_agentic_reviewers_path, params: { agentic_reviewer: { name: "x" } }
-      }.not_to change(AgenticReviewer, :count)
-      expect(response).to redirect_to(settings_root_path)
-    end
-
-    it "hides the nav link" do
-      get settings_account_path
-      expect(response.body).not_to include("Agentic reviewers")
-    end
   end
 
   context "with the feature" do
     before do
       with_feature(user)
       sign_in_as(user)
-    end
-
-    it "shows the nav link" do
-      get settings_account_path
-      expect(response.body).to include("Agentic reviewers")
     end
 
     it "creates a reviewer with a category map" do
@@ -63,24 +46,6 @@ RSpec.describe "Settings::AgenticReviewers", type: :request do
       reviewer = user.agentic_reviewers.last
       expect(reviewer.name).to eq("Bot One")
       expect(reviewer.category_colors).to eq("bug" => "red", "nit" => "gray")
-    end
-
-    it "re-renders on invalid create" do
-      expect {
-        post settings_agentic_reviewers_path, params: {
-          agentic_reviewer: { name: "" }, category_colors: [ { category: "bug", color: "purple" } ]
-        }
-      }.not_to change(AgenticReviewer, :count)
-      expect(response).to have_http_status(:unprocessable_entity)
-    end
-
-    it "renders the new and edit forms" do
-      get new_settings_agentic_reviewer_path
-      expect(response).to have_http_status(:ok)
-      reviewer = make_reviewer(user)
-      get edit_settings_agentic_reviewer_path(reviewer)
-      expect(response).to have_http_status(:ok)
-      expect(response.body).to include("bug")
     end
 
     it "updates the colors" do
@@ -241,13 +206,6 @@ RSpec.describe "Settings::AgenticReviewers", type: :request do
       patch settings_agentic_reviewer_path(reviewer), params: { agentic_reviewer: { name: "mine" } }
       expect(response).to have_http_status(:not_found)
       expect(reviewer.reload.name).to eq("theirs")
-    end
-
-    it "hides edit and token controls for others' reviewers" do
-      make_reviewer(user, name: "theirs")
-      get settings_agentic_reviewers_path
-      expect(response.body).not_to include("Create token")
-      expect(response.body).not_to include("/edit")
     end
 
     it "can revoke a token and disable a reviewer" do

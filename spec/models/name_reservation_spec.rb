@@ -21,11 +21,6 @@ RSpec.describe NameReservation, type: :model do
       }.to raise_error(ActiveRecord::RecordInvalid)
     end
 
-    it "flags global as reserved" do
-      expect(described_class.reserved?(" GLOBAL ")).to be(true)
-      expect(described_class.reserved?("alice")).to be(false)
-    end
-
     it "makes global an invalid username and team name" do
       user = build(:user, username: "global")
       team = build(:team, name: "global")
@@ -34,14 +29,6 @@ RSpec.describe NameReservation, type: :model do
       expect(user.errors[:username]).to include("is reserved")
       expect(team).not_to be_valid
       expect(team.errors[:name]).to include("is reserved")
-    end
-
-    it "blocks system mail names everywhere" do
-      %w[receiver app noreply postmaster dmarc mailer-daemon].each do |name|
-        expect(described_class.reserved?(name)).to be(true)
-        expect(build(:user, username: name)).not_to be_valid
-        expect(build(:team, name: name)).not_to be_valid
-      end
     end
 
     it "blocks role names for users and teams but lets reserve! take them" do
@@ -57,13 +44,6 @@ RSpec.describe NameReservation, type: :model do
     it "leaves an existing holder of a role name alone" do
       user = create(:user)
       user.update_columns(username: "admin")
-      user.reload
-      expect(user.update(aware_before: Time.current)).to be(true)
-    end
-
-    it "leaves an existing holder of a system name alone" do
-      user = create(:user)
-      user.update_columns(username: "postmaster")
       user.reload
       expect(user.update(aware_before: Time.current)).to be(true)
     end

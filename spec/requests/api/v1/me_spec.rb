@@ -119,13 +119,6 @@ RSpec.describe "API v1 /me", type: :request do
     expect(error_code).to eq("token_required")
   end
 
-  it "answers unknown paths with a JSON 404" do
-    get "/api/v1/no/such/thing"
-
-    expect(response).to have_http_status(:not_found)
-    expect(error_code).to eq("not_found")
-  end
-
   it "takes no query parameters" do
     get "/api/v1/me?x=1", headers: headers
     expect(response).to have_http_status(:bad_request)

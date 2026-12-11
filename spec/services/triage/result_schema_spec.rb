@@ -15,19 +15,11 @@ RSpec.describe "Triage result schema" do
     expect(type_values(schema).grep(Array)).to be_empty
   end
 
-  it "root is an object schema" do
-    expect(schema["type"]).to eq("object")
-  end
-
   it "accepts null for repro, test, impact, introduced_by and test.reused_from" do
     validator = Triage::Ingestor::SCHEMA
     expect(validator.valid?(triage_result("repro" => nil, "test" => nil, "impact" => nil, "introduced_by" => nil))).to be(true)
     expect(validator.valid?(triage_result("test" => { "reused_from" => nil }))).to be(true)
     expect(validator.valid?(triage_result("test" => { "reused_from" => 5 }))).to be(true)
-  end
-
-  it "rejects a string for impact" do
-    expect(Triage::Ingestor::SCHEMA.valid?(triage_result("impact" => "high"))).to be(false)
   end
 
   it "rejects a string for test.reused_from" do

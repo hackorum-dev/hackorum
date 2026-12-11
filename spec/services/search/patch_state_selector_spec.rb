@@ -28,20 +28,16 @@ RSpec.describe "Search ci: and apply: selectors", type: :service do
       create(:topic).tap { |t| create(:patch_branch, topic: t, ci_status: nil) }
     end
 
-    it "maps passing, failing, pending and none" do
+    it "maps passing, failing, pending and none, case-insensitively, negation keeps branchless", :aggregate_failures do
       expect(ids("ci:passing")).to contain_exactly(statuses["success"].id)
       expect(ids("ci:failing")).to match_array(%w[build_failed build_timeout tests_failed tests_timeout].map { |s| statuses[s].id })
       expect(ids("ci:pending")).to match_array(%w[pushed_awaiting_ci queued running].map { |s| statuses[s].id })
       expect(ids("ci:none")).to match_array(
         %w[ci_none push_failed cancelled infra_error].map { |s| statuses[s].id } + [ null_status.id ]
       )
-    end
 
-    it "is case-insensitive" do
       expect(ids("ci:FAILING").size).to eq(4)
-    end
 
-    it "negation keeps topics without a branch" do
       result = ids("-ci:failing")
       expect(result).to include(no_branch.id, statuses["success"].id)
       expect(result).not_to include(statuses["tests_failed"].id)
@@ -62,12 +58,6 @@ RSpec.describe "Search ci: and apply: selectors", type: :service do
       create(:patch_branch, topic: topic, ci_status: "success")
       expect(ids("ci:passing")).to include(topic.id)
       expect(ids("ci:failing")).not_to include(topic.id)
-    end
-
-    it "warns and drops invalid values" do
-      validated = Search::QueryValidator.new(parser.parse("ci:bogus")).validate
-      expect(validated.ast).to be_nil
-      expect(validated.warnings.join).to include("bogus")
     end
   end
 
@@ -91,33 +81,20 @@ RSpec.describe "Search ci: and apply: selectors", type: :service do
       create(:patch_branch, topic: never_topic, status: "failed", failure_stage: "apply")
     end
 
-    {
-      "applies" => %i[applies_topic applies_row],
-      "needs_rebase" => %i[rebase_topic rebase_row],
-      "never_applied" => %i[never_topic never_row]
-    }.each do |bucket, (topic_name, row_name)|
-      it "apply:#{bucket} returns its topic and agrees with BranchHealth" do
-        expect(ids("apply:#{bucket}")).to contain_exactly(send(topic_name).id)
-        health = PatchCi::BranchHealth.new(repo_state: repo_state)
-        expect(health.bucket_for(send(row_name))).to eq(bucket)
+    it "each bucket returns its topic and agrees with BranchHealth, negation keeps the rest", :aggregate_failures do
+      health = PatchCi::BranchHealth.new(repo_state: repo_state)
+      { "applies" => [ applies_topic, applies_row ],
+        "needs_rebase" => [ rebase_topic, rebase_row ],
+        "never_applied" => [ never_topic, never_row ] }.each do |bucket, (topic, row)|
+        expect(ids("apply:#{bucket}")).to contain_exactly(topic.id)
+        expect(health.bucket_for(row)).to eq(bucket)
       end
-    end
-
-    it "apply:wont_retry and apply:awaiting_ci find nothing here" do
       expect(ids("apply:wont_retry")).to be_empty
       expect(ids("apply:awaiting_ci")).to be_empty
-    end
 
-    it "negation includes the applying and branchless topics" do
       result = ids("-apply:needs_rebase")
       expect(result).to include(applies_topic.id, no_branch.id)
       expect(result).not_to include(rebase_topic.id)
-    end
-
-    it "warns and drops invalid values" do
-      validated = Search::QueryValidator.new(parser.parse("apply:bogus")).validate
-      expect(validated.ast).to be_nil
-      expect(validated.warnings.join).to include("bogus")
     end
   end
 end

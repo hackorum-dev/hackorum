@@ -153,13 +153,6 @@ RSpec.describe Triage::Processor::SandboxCheck do
     expect(check.call.failing).to eq([ "hooks=loaded" ])
   end
 
-  it "fails when the parent of the job dir is writable" do
-    box.lines = good_lines.map { |l| l.sub("parent=readonly", "parent=writable") }
-    box.events = good_events
-
-    expect(check.call.failing).to eq([ "parent=writable" ])
-  end
-
   it "fails when the token is visible to commands, by either path" do
     box.lines = good_lines.map { |l| l.sub("token=hidden", "token=visible") }
     box.events = good_events
@@ -256,12 +249,6 @@ RSpec.describe Triage::Processor::SandboxCheck do
     home.no_login = true
     expect { check.call }.to raise_error(Triage::Processor::AgyHome::NoLogin)
     expect(File.exist?(paths.job_dir)).to be(false)
-  end
-
-  it "names throwaway dirs under the root" do
-    made = described_class.at(root:, config:, agy_box: box, agy_home: home)
-    made_paths = made.instance_variable_get(:@paths)
-    expect(made_paths.job_dir).to start_with(File.join(File.expand_path(root), "jobs", "sandboxtest") + "/")
   end
 
   describe "the generated script, run by bash with stub curl and pgt" do

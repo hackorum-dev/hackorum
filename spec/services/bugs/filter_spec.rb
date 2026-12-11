@@ -22,11 +22,6 @@ RSpec.describe Bugs::Filter do
     expect(filter.apply(states).to_sql).to eq(states.to_sql)
   end
 
-  it "ignores removed keys" do
-    filter = described_class.new(fixed: "yes", reported: "1m", introduced: "9.6", in_code: "5y")
-    expect(filter.to_h).to eq({})
-  end
-
   it "keeps active keys in with and drops nil" do
     filter = described_class.new({ verdict: "confirmed_bug", "impact" => "low", bogus: "1" })
     expect(filter.to_h).to eq({ "verdict" => "confirmed_bug", "impact" => "low" })

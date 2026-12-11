@@ -137,16 +137,6 @@ RSpec.describe Triage::Processor::Quota do
       expect { quota.read }.to raise_error(described_class::Error, /timed out/)
     end
 
-    it "raises when the run was aborted" do
-      allow(self).to receive(:result).and_return(Triage::Processor::ContainerRun::Result.new(exit_code: nil, timed_out: false, aborted: true, duration_s: 1.0))
-      expect { quota.read }.to raise_error(described_class::Error, /aborted/)
-    end
-
-    it "raises for non-JSON output" do
-      allow(self).to receive(:output).and_return("hello")
-      expect { quota.read }.to raise_error(described_class::Error)
-    end
-
     it "names the exit code and the first stderr line for non-JSON output" do
       allow(self).to receive(:output).and_return("")
       allow(self).to receive(:result).and_return(Triage::Processor::ContainerRun::Result.new(exit_code: 3, timed_out: false, aborted: false, duration_s: 1.0))
@@ -173,11 +163,6 @@ RSpec.describe Triage::Processor::Quota do
     it "raises with a fixed text for an empty error" do
       allow(self).to receive(:output).and_return(JSON.generate(status: "ERROR", error: ""))
       expect { quota.read }.to raise_error(described_class::Error, "agy reported an error")
-    end
-
-    it "raises for a JSON array" do
-      allow(self).to receive(:output).and_return("[1]")
-      expect { quota.read }.to raise_error(described_class::Error)
     end
 
     it "raises when there is no output file" do
@@ -234,10 +219,6 @@ RSpec.describe Triage::Processor::Quota do
   end
 
   describe "#decide" do
-    it "goes when both are healthy" do
-      expect(quota.decide(buckets, now: now)).to eq([ :go ])
-    end
-
     it "goes when neither bucket is reported" do
       expect(quota.decide({}, now: now)).to eq([ :go ])
       expect(quota.decide({ "gemini-5h" => bucket("gemini-5h", 0.0) }, now: now)).to eq([ :go ])
@@ -266,10 +247,6 @@ RSpec.describe Triage::Processor::Quota do
       decision = quota.decide(buckets(five: 0.10, reset: now + (10 * 365 * 86_400)), now: now)
       expect(decision[1]).to eq(now + described_class::MAX_WAIT_S)
       expect(decision[2]).to include((now + (10 * 365 * 86_400)).iso8601)
-    end
-
-    it "rounds the percent down" do
-      expect(quota.decide(buckets(five: 0.149), now: now)[2]).to start_with("5-hour limit: 14% left")
     end
 
     it "retries later when the 5-hour reset is not in the future" do

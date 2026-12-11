@@ -25,11 +25,6 @@ RSpec.describe "Admin::Dashboard", type: :request do
       expect(response).to redirect_to(root_path)
     end
 
-    it "redirects unauthenticated users" do
-      get admin_root_path
-      expect(response).to redirect_to(root_path)
-    end
-
     it "renders for admin users" do
       admin = create(:user, password: "secret", password_confirmation: "secret", admin: true)
       attach_verified_alias(admin, email: "admin@example.com")

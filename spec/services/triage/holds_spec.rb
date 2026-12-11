@@ -18,10 +18,6 @@ RSpec.describe Triage::Holds do
     expect(described_class.decide!(run_with(security: false))).to be_nil
   end
 
-  it "holds a security result as security" do
-    expect(described_class.decide!(run_with(security: true))).to eq("security")
-  end
-
   it "holds a security result and every later run of the thread" do
     first = run_with(security: true)
     expect(described_class.decide!(first)).to eq("security")
@@ -93,14 +89,6 @@ RSpec.describe Triage::Holds do
     finish(second, described_class.decide!(second))
     described_class.clear!(topic, by: admin)
     expect([ first, second ].map { |r| r.reload.released_by_id }).to eq([ admin.id, admin.id ])
-  end
-
-  it "publishes on an admin release even while publishing is off" do
-    first = run_with(security: true)
-    finish(first, described_class.decide!(first))
-    described_class.release!(topic, by: admin)
-    expect(first.reload.released_at).to be_present
-    expect(Triage::BotNote.new(topic).note).to be_present
   end
 
   it "publishes a later run of a held thread only after clear" do

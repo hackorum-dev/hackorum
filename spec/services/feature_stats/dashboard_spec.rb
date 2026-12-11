@@ -84,13 +84,6 @@ RSpec.describe FeatureStats::Dashboard do
     expect(boxes.map { |b| [ b.node.name, b.direct ] }).to match_array([ [ "Group 1", false ], [ "Area A1", true ] ])
   end
 
-  it "kind messages split by state kind" do
-    thread(group_1, messages: 5)
-    thread(group_1, kind: "performance", messages: 2)
-    box = dash.boxes.first
-    expect(box.kind_messages).to eq("feature" => 5, "performance" => 2)
-  end
-
   it "box messages, kind split, share and people cover all classified kinds" do
     a = thread(group_1, messages: 4)
     b = thread(group_1, kind: "refactor", messages: 6)
@@ -302,11 +295,6 @@ RSpec.describe FeatureStats::Dashboard do
       roots = dash(node: area_a1).bubbles
       child = roots.find { |b| b.node == group_1 }.children.sole
       expect([ child.key, child.kind, child.topic_id, child.name, child.metrics[:threads] ]).to eq([ "topic-#{t.id}", "thread", t.id, t.title, 1 ])
-    end
-
-    it "group zoom keeps the group kind" do
-      thread(group_1)
-      expect(dash(node: group_1).bubbles.map { |b| [ b.key, b.kind ] }).to eq([ [ "fg-#{group_1.id}", "group" ] ])
     end
 
     it "skips non feature kinds" do

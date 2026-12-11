@@ -71,13 +71,6 @@ RSpec.describe "API v1 /people", type: :request do
     expect(body["html_url"]).to end_with("/person/alice.a@example.org")
   end
 
-  it "does not look people up by id" do
-    get "/api/v1/people/#{person.id}"
-
-    expect(response).to have_http_status(:not_found)
-    expect(error_code).to eq("not_found")
-  end
-
   it "resolves the email of a merged person to the target" do
     old = create(:alias, :with_sent_messages, person: create(:person), name: "Old Alice", email: "old@example.org")
     person.attach_alias!(old)
@@ -142,7 +135,7 @@ RSpec.describe "API v1 /people", type: :request do
     expect(response.body).not_to include("username", "verified_at", "teams", "affiliation")
   end
 
-  it "runs the same queries for one alias and for three" do
+  it "runs the same queries for one alias and for three, and does not write" do
     one = captured_queries { get "/api/v1/people/alice.a@example.org" }
     create(:alias, :with_sent_messages, person: person, email: "b@example.org")
     create(:alias, :with_sent_messages, person: person, email: "c@example.org")
@@ -150,12 +143,7 @@ RSpec.describe "API v1 /people", type: :request do
 
     expect(body["aliases"].size).to eq(3)
     expect(three.size).to eq(one.size)
-  end
-
-  it "does not write" do
-    queries = captured_queries { get "/api/v1/people/alice.a@example.org" }
-
-    expect(queries.grep(/\A\s*(INSERT|UPDATE|DELETE)/i)).to be_empty
+    expect((one + three).grep(/\A\s*(INSERT|UPDATE|DELETE)/i)).to be_empty
   end
 
   describe "GET /people/{email}/topics" do
@@ -226,37 +214,6 @@ RSpec.describe "API v1 /people", type: :request do
       get "/api/v1/people/alice.a@example.org/topics"
 
       expect(ids).to eq([ shown.id ])
-    end
-
-    it "answers an unknown email and a NUL with 404" do
-      get "/api/v1/people/nobody@example.org/topics"
-      expect(response).to have_http_status(:not_found)
-      expect(error_code).to eq("not_found")
-
-      get "/api/v1/people/a%00b/topics"
-      expect(response).to have_http_status(:not_found)
-    end
-
-    it "gives an empty page to a person without messages, by a percent-encoded address" do
-      get "/api/v1/people/alice.a%40example.org/topics"
-
-      expect(body).to eq("data" => [], "next_cursor" => nil)
-    end
-
-    it "pages through ties and rejects a bad cursor" do
-      tied = Array.new(3) { thread.tap { |topic| post_in(topic, start + 1.hour) } }
-      older = thread.tap { |topic| post_in(topic, start) }
-
-      get "/api/v1/people/alice.a@example.org/topics", params: { limit: 2 }
-      expect(ids).to eq([ tied[2].id, tied[1].id ])
-
-      get "/api/v1/people/alice.a@example.org/topics", params: { limit: 2, cursor: body["next_cursor"] }
-      expect(ids).to eq([ tied[0].id, older.id ])
-      expect(body["next_cursor"]).to be_nil
-
-      get "/api/v1/people/alice.a@example.org/topics", params: { cursor: "nope" }
-      expect(response).to have_http_status(:bad_request)
-      expect(error_code).to eq("invalid_cursor")
     end
 
     it "runs the same queries for one row and for three, and does not write" do

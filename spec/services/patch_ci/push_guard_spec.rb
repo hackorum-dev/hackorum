@@ -99,27 +99,19 @@ RSpec.describe PatchCi::PushGuard do
     expect(guard.check(row)).to eq("cannot determine pg major of base")
   end
 
-  it "rejects a row that is not applied" do
+  it "rejects a row that is not applied, lineage-only or superseded" do
     base = branch_with_commit("t10_1")
     row = record("t10_1", base)
+
     row.update_columns(status: "failed")
-
     expect(guard.check(row)).to eq("row not applied")
-  end
 
-  it "rejects a superseded row" do
-    base = branch_with_commit("t11_1")
-    row = record("t11_1", base)
-    row.update!(superseded_by: record("t11_2", base))
-
-    expect(guard.check(row)).to eq("row superseded")
-  end
-
-  it "rejects a lineage-only row" do
-    base = branch_with_commit("t12_1")
-    row = record("t12_1", base, lineage_only: true)
-
+    row.update_columns(status: "applied", lineage_only: true)
     expect(guard.check(row)).to eq("lineage only row")
+
+    row.update_columns(lineage_only: false)
+    row.update!(superseded_by: record("t10_2", base))
+    expect(guard.check(row)).to eq("row superseded")
   end
 
   # 8.x predates every era image and no family covers it - a handful of corpus

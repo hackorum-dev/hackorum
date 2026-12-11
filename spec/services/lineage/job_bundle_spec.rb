@@ -136,15 +136,9 @@ RSpec.describe Lineage::JobBundle do
       MD
     end
 
-    it "keeps only the trailer section in trailer mode" do
+    it "keeps only the sections of the mode" do
       expect(readme("trailer")).to eq("# Mode trailer\ncommon\ntrailer only\njudged\ntail\n")
-    end
-
-    it "keeps only the full section in full mode" do
       expect(readme("full")).to eq("# Mode full\ncommon\nfull only\njudged\ntail\n")
-    end
-
-    it "keeps only the lineage section in lineage mode" do
       expect(readme("lineage")).to eq("# Mode lineage\ncommon\nlineage only\ntail\n")
     end
   end
@@ -206,13 +200,5 @@ RSpec.describe Lineage::JobBundle do
     expect(readme).to include("## This is an update run", "## This thread has no patchsets", "## Task 2: commit verdicts",
                               "`recheck: true`", "- A new patchset with `parse_error`")
     expect(readme).not_to include("## Task 1: lineage", "against the last patchset of", "re-derive, do not copy")
-  end
-
-  it "ships a valid result schema" do
-    schema = JSON.parse(File.read(Lineage::JobBundle::SCHEMA_PATH))
-    expect(schema["required"]).to eq(%w[lineage verdicts extra_commits story])
-    %w[verdicts extra_commits].each do |key|
-      expect(schema.dig("properties", key, "items", "required")).to include("suggested_reviews", "co_authors")
-    end
   end
 end

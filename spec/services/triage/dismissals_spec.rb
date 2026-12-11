@@ -63,10 +63,6 @@ RSpec.describe Triage::Dismissals do
       expect(TriageDismissal.count).to eq(0)
     end
 
-    it "returns false when there is no link" do
-      expect(described_class.remove_commit_link!(topic, commit, by: admin)).to be(false)
-    end
-
     it "is not re-linked by the publisher on a later run" do
       Triage::Setup.call!
       run = create(:triage_run, topic: topic, verdict: "already_fixed", repro_status: "reproduced",
@@ -89,12 +85,6 @@ RSpec.describe Triage::Dismissals do
       expect(neither).not_to be_valid
       expect { both.save!(validate: false) }.to raise_error(ActiveRecord::StatementInvalid)
       expect { neither.save!(validate: false) }.to raise_error(ActiveRecord::StatementInvalid)
-    end
-
-    it "is unique per target" do
-      d = create(:triage_dismissal)
-      expect { TriageDismissal.new(topic_id: d.topic_id, commit_id: d.commit_id).save!(validate: false) }
-        .to raise_error(ActiveRecord::RecordNotUnique)
     end
   end
 

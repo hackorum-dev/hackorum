@@ -23,12 +23,9 @@ RSpec.describe "Bot notes in topic list counts", type: :request do
     [ bot_only, both ].map { |t| doc.at_css("#notes_topic_#{t.id} .topic-icon-badge")&.text }
   end
 
-  it "leaves bot notes out for guests" do
+  it "leaves bot notes out for guests and signed-in users" do
     get topics_path
     expect(note_badges).to eq([ nil, "1" ])
-  end
-
-  it "leaves bot notes out for signed-in users" do
     sign_in_as(create(:user))
     get topics_path
     expect(note_badges).to eq([ nil, "1" ])

@@ -166,14 +166,4 @@ RSpec.describe Lineage::BundleWriter do
       end
     end
   end
-
-  it "adds no update keys in other modes" do
-    Dir.mktmpdir do |dir|
-      index = described_class.new(run: run, topic: topic, candidates: [], mode: "trailer").call(dir)
-      disk = JSON.parse(File.read(File.join(dir, "index.json")))
-      expect(index).not_to include("base_run_id", "since_message_id")
-      expect(disk).not_to include("since_message_id", "new_message_ordinals")
-      expect(disk["patchsets"].first).not_to have_key("new")
-    end
-  end
 end

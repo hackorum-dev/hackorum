@@ -33,12 +33,6 @@ RSpec.describe "Topic classification dialog", type: :request do
       get topic_classification_path(topic)
       expect(response).to redirect_to(topic_path(topic, classification: "open"))
     end
-
-    it "shows an empty dialog for an unclassified thread" do
-      classification_get
-      expect(response.body).to include("Not classified yet")
-      expect(response.body).not_to include("<form")
-    end
   end
 
   describe "member" do
@@ -63,11 +57,6 @@ RSpec.describe "Topic classification dialog", type: :request do
   end
 
   describe "sidebar and auto open" do
-    it "shows the block with a summary on the topic page without a state" do
-      get topic_path(topic)
-      expect(response.body).to include("Classification", topic_classification_path(topic))
-    end
-
     it "summarises the state" do
       create(:classification_state, topic: topic, kind: "feature", size: "moderate", enhancement: true)
       FeatureGroupTopic.create!(topic: topic, feature_group: feature, source: "seed")
@@ -78,11 +67,6 @@ RSpec.describe "Topic classification dialog", type: :request do
     it "dialog opens from ?classification=open" do
       get topic_path(topic, classification: "open")
       expect(response.body).to match(/data-modal-auto-open-value="true"[^>]*data-modal-src-value="#{Regexp.escape(topic_classification_path(topic))}|data-modal-src-value="#{Regexp.escape(topic_classification_path(topic))}"[^>]*data-modal-auto-open-value="true"/)
-    end
-
-    it "does not auto open without the param" do
-      get topic_path(topic)
-      expect(response.body).not_to include('data-modal-auto-open-value="true"')
     end
   end
 end

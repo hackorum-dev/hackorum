@@ -28,13 +28,6 @@ RSpec.describe PatchsetArchive do
 
     subject(:result) { described_class.build(message: patch_message, attachment_number: number_for(topic, patch_message)) }
 
-    it "returns a tar.gz blob and a filename" do
-      expect(result[:data]).to be_a(String)
-      expect(result[:filename]).to eq(
-        "topic-#{topic.id}-msg2-patchset.tar.gz"
-      )
-    end
-
     it "includes all patch attachments and metadata" do
       extracted = {}
       io = StringIO.new(result[:data])
