@@ -89,4 +89,18 @@ RSpec.describe Topic, type: :model do
       expect(topic.slug_editable_by?(nil)).to be(false)
     end
   end
+
+  describe ".not_ignored_by" do
+    it "leaves out the topics the user ignores, unless starred, and keeps the other scopes" do
+      user = create(:user)
+      plain, ignored, kept, hidden = Array.new(4) { create(:topic) }
+      hidden.update!(hidden_by_default: true)
+      [ ignored, kept, hidden ].each { |topic| create(:topic_ignore, user: user, topic: topic) }
+      create(:topic_star, user: user, topic: kept)
+      create(:topic_ignore, user: create(:user), topic: plain)
+
+      expect(Topic.not_ignored_by(user)).to contain_exactly(plain, kept)
+      expect(Topic.where(id: [ ignored, kept ]).not_ignored_by(user)).to contain_exactly(kept)
+    end
+  end
 end

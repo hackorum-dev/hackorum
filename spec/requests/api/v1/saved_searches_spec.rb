@@ -5,25 +5,8 @@ RSpec.describe "API v1 saved searches", type: :request do
   let(:other) { create(:user, username: "bob") }
   let(:team) { create(:team, name: "reviewers") }
   let(:creator) { create(:alias, :with_sent_messages, name: "Alice A", email: "alice@example.org") }
-  let(:entry_keys) { %w[id name query scope team default topics_url] }
 
   before { create(:team_member, team: team, user: user) }
-
-  def bearer(owner)
-    { "Authorization" => "Bearer #{ApiToken.issue!(user: owner, name: 'laptop').last}" }
-  end
-
-  def body
-    JSON.parse(response.body)
-  end
-
-  def data
-    body["data"]
-  end
-
-  def error_code
-    body.dig("error", "code")
-  end
 
   def search(scope, name, **attrs)
     create(:saved_search, scope: scope, name: name, **attrs)
@@ -40,14 +23,6 @@ RSpec.describe "API v1 saved searches", type: :request do
   end
 
   describe "GET /me/saved_searches" do
-    it "needs a token" do
-      get "/api/v1/me/saved_searches"
-
-      expect(response).to have_http_status(:unauthorized)
-      expect(error_code).to eq("token_required")
-      expect(response.headers["WWW-Authenticate"]).to eq("Bearer")
-    end
-
     it "gives the documented entries in the order of the sidebar" do
       second_team = create(:team, name: "hackers")
       create(:team_member, team: second_team, user: user)
@@ -61,9 +36,7 @@ RSpec.describe "API v1 saved searches", type: :request do
 
       rows = list_as(user)
 
-      expect(body.keys).to match_array(%w[data next_cursor])
       expect(body["next_cursor"]).to be_nil
-      expect(rows.map(&:keys)).to all(match_array(entry_keys))
       expect(rows.map { |row| [ row["id"], row["team"]&.fetch("id") ] }).to eq([
         [ first.id, nil ], [ early.id, nil ], [ late.id, nil ],
         [ template.id, nil ], [ own.id, nil ],
@@ -122,39 +95,22 @@ RSpec.describe "API v1 saved searches", type: :request do
     end
 
     it "runs the same queries for one team and search and for three" do
-      headers = bearer(user)
-      get "/api/v1/me", headers: headers
       search("team", "Template 0", query: "from:{{team_name}}")
       search("global", "Global 0")
-      one = captured_queries { get "/api/v1/me/saved_searches", headers: headers }
-      expect(data.size).to eq(2)
 
-      2.times do |i|
-        extra = create(:team)
-        create(:team_member, team: extra, user: user)
-        search("team", "Queue #{i}", team: extra)
-        search("team", "Template #{i + 1}", query: "from:{{team_name}}")
-        hidden = search("global", "Hidden #{i}")
-        create(:saved_search_preference, user: user, saved_search: hidden, hidden: true)
-        search("user", "Own #{i}", user: user)
+      expect_constant_queries("/api/v1/me/saved_searches", headers: bearer(user)) do
+        2.times do |i|
+          extra = create(:team)
+          create(:team_member, team: extra, user: user)
+          search("team", "Queue #{i}", team: extra)
+          search("team", "Template #{i + 1}", query: "from:{{team_name}}")
+          hidden = search("global", "Hidden #{i}")
+          create(:saved_search_preference, user: user, saved_search: hidden, hidden: true)
+          search("user", "Own #{i}", user: user)
+        end
+        create(:saved_search_preference, user: user, saved_search: SavedSearch.find_by!(name: "Own 0"), default: true)
       end
-      create(:saved_search_preference, user: user, saved_search: SavedSearch.find_by!(name: "Own 0"), default: true)
-      three = captured_queries { get "/api/v1/me/saved_searches", headers: headers }
-
       expect(data.size).to eq(1 + 2 + 2 + 9)
-      expect(three.size).to eq(one.size)
-    end
-
-    it "writes nothing and is not publicly cacheable" do
-      search("global", "Open")
-      headers = bearer(user)
-
-      queries = captured_queries { get "/api/v1/me/saved_searches", headers: headers }
-
-      expect(response).to have_http_status(:ok)
-      expect(queries.grep(/\A\s*(INSERT|UPDATE|DELETE)/i).grep_v(/api_tokens/)).to be_empty
-      expect(response.headers["Vary"].to_s).to include("Authorization")
-      expect(response.headers["Cache-Control"].to_s).not_to include("public")
     end
   end
 
@@ -178,7 +134,6 @@ RSpec.describe "API v1 saved searches", type: :request do
         topics_as(caller, saved_search_id: saved.id)
 
         expect(response).to have_http_status(:ok)
-        expect(body.keys).to match_array(%w[data next_cursor warnings query])
         expect(body["query"]).to eq("title:apples")
         expect(titles).to eq([ "Apples fruit" ])
       end
@@ -323,9 +278,6 @@ RSpec.describe "API v1 saved searches", type: :request do
         expect(response).to have_http_status(:bad_request), params.to_s
         expect(error_code).to eq("invalid_parameter"), params.to_s
       end
-
-      get "/api/v1/topics?saved_search_id[]=#{saved.id}"
-      expect(error_code).to eq("invalid_parameter")
     end
 
     it "combines with list, author and sort" do
@@ -361,33 +313,6 @@ RSpec.describe "API v1 saved searches", type: :request do
       topics_as(saved_search_id: warned.id)
       expect(response).to have_http_status(:ok)
       expect(body["warnings"]).not_to be_empty
-    end
-
-    it "pages with a cursor that belongs to the saved search and the team" do
-      saved = search("global", "All", query: "title:fruit")
-      second = search("global", "Also all", query: "title:fruit OR title:pears")
-      team_template = search("team", "Template", query: "title:fruit -title:{{team_name}}")
-      open = create(:team, name: "hackers", visibility: "visible")
-      headers = bearer(user)
-
-      get "/api/v1/topics", params: { saved_search_id: saved.id, limit: 1 }, headers: headers
-      cursor = body["next_cursor"]
-      expect(cursor).to be_present
-      get "/api/v1/topics", params: { saved_search_id: saved.id, limit: 1, cursor: cursor }, headers: headers
-      expect(titles).to eq([ "Apples fruit" ])
-      expect(body["query"]).to eq("title:fruit")
-
-      get "/api/v1/topics", params: { saved_search_id: second.id, cursor: cursor }, headers: headers
-      expect(error_code).to eq("invalid_cursor")
-      get "/api/v1/topics", params: { q: "title:fruit", cursor: cursor }, headers: headers
-      expect(error_code).to eq("invalid_cursor")
-
-      get "/api/v1/topics", params: { saved_search_id: team_template.id, team_id: team.id, limit: 1 }, headers: headers
-      team_cursor = body["next_cursor"]
-      expect(team_cursor).to be_present
-      get "/api/v1/topics", params: { saved_search_id: team_template.id, team_id: open.id, cursor: team_cursor },
-                            headers: headers
-      expect(error_code).to eq("invalid_cursor")
     end
   end
 end

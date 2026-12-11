@@ -111,8 +111,20 @@ module OpenapiHelper
       found
     end
 
-    def lint
-      lint_response_keys + lint_schemas + lint_refs + lint_security + lint_request_bodies
+    def lint(optional = {})
+      lint_response_keys + lint_schemas + lint_refs + lint_security + lint_request_bodies + lint_response_required(optional)
+    end
+
+    # a response object sends all its keys; optional: { pointer => names } that may be left out
+    def lint_response_required(optional = {})
+      found = []
+      each_response_schema do |node, where|
+        next unless node["properties"].is_a?(Hash)
+
+        missing = node["properties"].keys - Array(node["required"]) - optional.fetch(where, [])
+        found << "#{where}: #{missing.join(', ')} not in required" if missing.any?
+      end
+      found
     end
 
     # a body is documented where the verb takes one: required, JSON only, a closed object
@@ -186,6 +198,28 @@ module OpenapiHelper
     end
 
     private
+
+    def each_response_schema(&block)
+      seen = Set.new
+      operations.sort.each do |template, verb|
+        (document.dig("paths", template, verb, "responses") || {}).each_key do |status|
+          tokens, response, = resolve([ "paths", template, verb, "responses", status ])
+          (response && response["content"] || {}).each_key do |media|
+            walk_schema(tokens + [ "content", media, "schema" ], seen, &block)
+          end
+        end
+      end
+    end
+
+    def walk_schema(tokens, seen, &block)
+      tokens, node, = resolve(tokens)
+      return unless node && seen.add?(tokens)
+
+      yield node, pointer(tokens)
+      SCHEMA_MAPS.each { |key| node[key].each_key { |name| walk_schema(tokens + [ key, name ], seen, &block) } if node[key].is_a?(Hash) }
+      SCHEMA_LISTS.each { |key| node[key].each_index { |index| walk_schema(tokens + [ key, index.to_s ], seen, &block) } if node[key].is_a?(Array) }
+      SCHEMA_SINGLES.each { |key| walk_schema(tokens + [ key ], seen, &block) if node[key].is_a?(Hash) }
+    end
 
     def request_schema_tokens(template, verb)
       [ "paths", template, verb, "requestBody", "content", BODY_MEDIA, "schema" ]

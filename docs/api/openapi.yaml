@@ -3974,7 +3974,7 @@ components:
       description: A message that carries patches
       required:
         [message_id, rfc_message_id, number, url, html_url, created_at, subject, sender, topic, files,
-        changed_paths, branch, download_url]
+        changed_paths, branch, download_url, lineage]
       properties:
         message_id:
           type: integer
@@ -4250,7 +4250,7 @@ components:
         The fields describe the commit that landed the change, on master when
         that one is linked to the thread. Commits are not a resource of this
         API: there is no `id` and `url` is the upstream page of the commit.
-      required: [sha, subject, committed_at, committer_name, url, branches, people]
+      required: [link_source, verdict, sha, subject, committed_at, committer_name, url, branches, people]
       properties:
         link_source:
           type: string
@@ -4313,7 +4313,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [role, name, person]
+            required: [role, name, person, source]
             properties:
               role:
                 $ref: "#/components/schemas/CommitRole"

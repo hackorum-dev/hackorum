@@ -42,6 +42,11 @@ class Topic < ApplicationRecord
   scope :merged, -> { where.not(merged_into_topic_id: nil) }
   scope :hidden_by_default, -> { where(hidden_by_default: true) }
   scope :shown_by_default, -> { where(hidden_by_default: false) }
+  # starring wins: an ignored and starred topic stays
+  scope :not_ignored_by, ->(user) {
+    where("topics.id NOT IN (SELECT topic_id FROM topic_ignores WHERE user_id = :id) " \
+          "OR topics.id IN (SELECT topic_id FROM topic_stars WHERE user_id = :id)", id: user.id)
+  }
 
   validates :title, presence: true
 

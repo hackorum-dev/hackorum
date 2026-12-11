@@ -15,10 +15,6 @@ RSpec.describe "API v1 rate limiting", type: :request do
     limits.anonymous, limits.token = old_limits
   end
 
-  def bearer(user = create(:user))
-    { "Authorization" => "Bearer #{ApiToken.issue!(user: user, name: 't').last}" }
-  end
-
   def expect_budget(limit:, remaining:)
     expect(response.headers["RateLimit-Limit"]).to eq(limit.to_s)
     expect(response.headers["RateLimit-Remaining"]).to eq(remaining.to_s)
@@ -41,7 +37,7 @@ RSpec.describe "API v1 rate limiting", type: :request do
   end
 
   it "logs a throttled request without the token" do
-    headers = bearer
+    headers = bearer(create(:user))
     token = ApiToken.last
     lines = []
     allow(Rails.logger).to receive(:info).and_wrap_original do |original, *args, &block|
@@ -59,7 +55,7 @@ RSpec.describe "API v1 rate limiting", type: :request do
   end
 
   it "gives a token its own higher limit" do
-    headers = bearer
+    headers = bearer(create(:user))
     4.times do
       get "/api/v1/me", headers: headers
       expect(response).to have_http_status(:ok)
@@ -67,7 +63,7 @@ RSpec.describe "API v1 rate limiting", type: :request do
     get "/api/v1/me", headers: headers
     expect(response).to have_http_status(:too_many_requests)
 
-    get "/api/v1/me", headers: bearer
+    get "/api/v1/me", headers: bearer(create(:user))
     expect(response).to have_http_status(:ok)
   end
 
@@ -77,7 +73,7 @@ RSpec.describe "API v1 rate limiting", type: :request do
   end
 
   it "reports the budget on normal responses" do
-    get "/api/v1/me", headers: bearer
+    get "/api/v1/me", headers: bearer(create(:user))
 
     expect_budget(limit: 4, remaining: 3)
   end

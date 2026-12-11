@@ -24,7 +24,7 @@ module Search
       relation = relation.merge(Topic.shown_by_default) unless show_hidden
 
       if @user && !has_ignored_selector?(@ast)
-        relation = apply_default_ignore_filter(relation)
+        relation = relation.not_ignored_by(@user)
       end
 
       Result.new(relation: relation, warnings: @warnings)
@@ -599,15 +599,6 @@ module Search
       ignored_topic_ids = TopicIgnore.where(user_id: user_ids).select(:topic_id)
 
       restrict_topics(relation, ignored_topic_ids, negated: negated)
-    end
-
-    def apply_default_ignore_filter(relation)
-      user_id = @user.id
-      relation.where(
-        "topics.id NOT IN (SELECT topic_id FROM topic_ignores WHERE user_id = ?) " \
-        "OR topics.id IN (SELECT topic_id FROM topic_stars WHERE user_id = ?)",
-        user_id, user_id
-      )
     end
 
     def has_ignored_selector?(node)

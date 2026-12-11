@@ -47,6 +47,15 @@ RSpec.describe Api::TopicList do
     end
   end
 
+  it "takes a query of at most 500 characters" do
+    longest = "#{'foo ' * 124}fooo"
+
+    expect(described_class.new(q: longest).relation).to be_empty
+    [ "#{longest}o", "#{' ' * 499}ab" ].each do |q|
+      expect { described_class.new(q: q) }.to raise_error(Api::TopicList::InvalidQuery, "query too long, at most 500 characters")
+    end
+  end
+
   it "filters by mailing list identifier" do
     list = create(:mailing_list, identifier: "pgsql-hackers")
     create(:topic_mailing_list, topic: plain, mailing_list: list)
@@ -96,16 +105,6 @@ RSpec.describe Api::TopicList do
     it "leaves out ignored topics that are not starred" do
       expect(described_class.new(user: user).relation).to contain_exactly(plain, kept, starred)
       expect(described_class.new.relation).to contain_exactly(plain, ignored, kept, starred)
-    end
-
-    it "filters the plain list as the search builder filters a search" do
-      everything = "title:thread hidden:false"
-      plain_list = described_class.new(user: user)
-      searched = described_class.new(q: everything, user: user)
-
-      expect(described_class.new(q: everything).relation).to match_array(described_class.new.relation)
-      expect(plain_list.relation.order(:id).ids).to eq(searched.relation.order(:id).ids)
-      expect(searched.relation).to contain_exactly(plain, kept, starred)
     end
 
     it "keeps the filter with list and author, and drops it for an ignored: selector" do

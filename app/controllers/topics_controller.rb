@@ -16,7 +16,7 @@ class TopicsController < ApplicationController
 
     @search_query = nil
     base_query = Topic.includes(*TOPIC_LIST_PRELOADS).shown_by_default
-    base_query = apply_default_ignore_filter(base_query) if user_signed_in?
+    base_query = base_query.not_ignored_by(current_user) if user_signed_in?
 
     apply_cursor_pagination(base_query)
     preload_topic_participants
@@ -68,7 +68,7 @@ class TopicsController < ApplicationController
     render partial: "new_topics_banner", locals: { count: @new_topics_count, viewing_since: @viewing_since, refresh_path: refresh_path }
   end
 
-  # Rows never disappear here: no apply_default_ignore_filter, an ignored
+  # Rows never disappear here: no not_ignored_by, an ignored
   # topic still gets replaced so its icon stays in sync.
   def row_states
     ids = row_state_topic_ids
@@ -552,13 +552,6 @@ class TopicsController < ApplicationController
     team
   end
 
-  def parse_time_param(value)
-    return nil if value.blank?
-    Time.zone.parse(value.to_s)
-  rescue ArgumentError
-    nil
-  end
-
   def row_state_topic_ids
     raw = params[:topic_ids]
     raw = [ raw ] unless raw.is_a?(Array)
@@ -749,16 +742,6 @@ class TopicsController < ApplicationController
 
       segment_index += 1
     end
-  end
-
-  # Starring always wins: an ignored-and-starred topic still appears.
-  def apply_default_ignore_filter(base_query)
-    user_id = current_user.id
-    base_query.where(
-      "topics.id NOT IN (SELECT topic_id FROM topic_ignores WHERE user_id = ?) " \
-      "OR topics.id IN (SELECT topic_id FROM topic_stars WHERE user_id = ?)",
-      user_id, user_id
-    )
   end
 
   def apply_cursor_pagination(base_query)

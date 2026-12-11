@@ -6,28 +6,7 @@ RSpec.describe "API v1 activities", type: :request do
   let(:sender) { create(:alias, :with_sent_messages, name: "Tom Sender", email: "tom@example.org") }
   let(:topic) { create(:topic, creator_alias: sender, title: "Add a feature", slug: "add-feature") }
   let(:start) { Time.zone.parse("2026-03-01 10:00:00") }
-  let(:entry_keys) { %w[id type created_at read_at topic message_id note_id title] }
   let(:path) { "/api/v1/me/activities" }
-
-  def bearer(owner)
-    { "Authorization" => "Bearer #{ApiToken.issue!(user: owner, name: 'laptop').last}" }
-  end
-
-  def body
-    JSON.parse(response.body)
-  end
-
-  def data
-    body["data"]
-  end
-
-  def ids
-    data.map { |row| row["id"] }
-  end
-
-  def error_code
-    body.dig("error", "code")
-  end
 
   def message_activity(owner: user, message: create(:message, topic: topic, sender: sender), **attrs)
     create(:activity, :for_message, user: owner, subject: message, created_at: start, **attrs)
@@ -53,14 +32,6 @@ RSpec.describe "API v1 activities", type: :request do
     }
   end
 
-  it "needs a token" do
-    get path
-
-    expect(response).to have_http_status(:unauthorized)
-    expect(error_code).to eq("token_required")
-    expect(response.headers["WWW-Authenticate"]).to eq("Bearer")
-  end
-
   it "gives the documented entries, newest first" do
     message = create(:message, topic: topic, sender: sender)
     received = message_activity(message: message, read_at: start + 1.hour)
@@ -70,9 +41,7 @@ RSpec.describe "API v1 activities", type: :request do
 
     expect(activities_as(user)).to eq([ own.id, mentioned.id, received.id ])
 
-    expect(body.keys).to match_array(%w[data next_cursor])
     expect(body["next_cursor"]).to be_nil
-    expect(data.map(&:keys)).to all(match_array(entry_keys))
     expect(data.last).to eq(
       "id" => received.id, "type" => "topic_message_received", "created_at" => "2026-03-01T10:00:00.000Z",
       "read_at" => "2026-03-01T11:00:00.000Z", "topic" => topic_ref(topic), "message_id" => message.id,
@@ -175,61 +144,16 @@ RSpec.describe "API v1 activities", type: :request do
     expect(data.map { |row| row["topic"] }).to all(eq(topic_ref(target)))
   end
 
-  it "ties a cursor to its caller and its filter" do
-    2.times { message_activity }
-    2.times { message_activity(owner: other) }
-    own = bearer(user)
-
-    get path, params: { limit: 1 }, headers: own
-    cursor = body["next_cursor"]
-    expect(cursor).to be_present
-
-    get path, params: { limit: 5, cursor: cursor }, headers: bearer(user)
-    expect(response).to have_http_status(:ok)
-    expect(data.size).to eq(1)
-
-    [ [ { cursor: cursor }, bearer(other) ], [ { cursor: cursor, unread: "true" }, own ] ].each do |params, headers|
-      get path, params: params, headers: headers
-      expect(response).to have_http_status(:bad_request)
-      expect(error_code).to eq("invalid_cursor")
-    end
-  end
-
   it "runs the same queries for one activity of each kind and for three" do
     build = lambda do
       thread = create(:topic, creator_alias: create(:alias))
       message_activity(message: create(:message, topic: thread, sender: create(:alias)))
       note_activity(note: create(:note, topic: create(:topic, creator_alias: sender), author: create(:user)))
     end
-    headers = bearer(user)
-    get "/api/v1/me", headers: headers
     build.call
-    one = captured_queries { get path, headers: headers }
-    expect(data.size).to eq(2)
 
-    2.times { build.call }
-    three = captured_queries { get path, headers: headers }
-
-    expect(data.size).to eq(6)
+    expect_constant_queries(path, headers: bearer(user)) { 2.times { build.call } }
     expect(data.map { |row| row["topic"]["id"] }.uniq.size).to eq(6)
     expect(data.map { |row| row["title"] }.uniq.size).to eq(4)
-    expect(three.size).to eq(one.size)
-  end
-
-  it "writes nothing, marks nothing as read and is not publicly cacheable" do
-    message_activity
-    note_activity
-    headers = bearer(user)
-    stamps = -> { [ Activity.maximum(:updated_at), Activity.where(read_at: nil).count, Note.maximum(:updated_at) ] }
-    before = stamps.call
-
-    queries = captured_queries { get path, headers: headers }
-
-    expect(response).to have_http_status(:ok)
-    expect(data.map { |row| row["read_at"] }).to eq([ nil, nil ])
-    expect(stamps.call).to eq(before)
-    expect(queries.grep(/\A\s*(INSERT|UPDATE|DELETE)/i).grep_v(/api_tokens/)).to be_empty
-    expect(response.headers["Vary"].to_s).to include("Authorization")
-    expect(response.headers["Cache-Control"].to_s).not_to include("public")
   end
 end

@@ -12,10 +12,6 @@ RSpec.describe "API v1 statement timeout", type: :request do
     settings.api_statement_timeout_ms = saved
   end
 
-  def error
-    JSON.parse(response.body).fetch("error")
-  end
-
   def session_timeout
     connection.select_value("SHOW statement_timeout")
   end

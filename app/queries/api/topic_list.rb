@@ -24,7 +24,7 @@ module Api
       @query = q.to_s.strip.presence
       relation = Topic.active
       relation = relation.merge(search(@query)) if @query
-      relation = without_ignored(relation) if user && !@query
+      relation = relation.not_ignored_by(user) if user && !@query
       relation = relation.shown_by_default unless @query || list.present?
       relation = on_list(relation, list) if list.present?
       relation = with_author(relation, author) if author.present?
@@ -59,15 +59,6 @@ module Api
       result.relation
     rescue Parslet::ParseFailed => e
       raise InvalidQuery, e.message
-    end
-
-    # the condition Search::QueryBuilder adds to a search: ignored topics go, starred ones stay
-    def without_ignored(relation)
-      relation.where(
-        "topics.id NOT IN (SELECT topic_id FROM topic_ignores WHERE user_id = ?) " \
-        "OR topics.id IN (SELECT topic_id FROM topic_stars WHERE user_id = ?)",
-        @user.id, @user.id
-      )
     end
 
     def on_list(relation, identifier)

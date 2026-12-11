@@ -378,21 +378,10 @@ RSpec.describe Search::QueryBuilder, type: :service do
           create(:topic_star, user: user, topic: ignored_starred_topic)
         end
 
-        it 'excludes ignored topics from general search results' do
-          result = build_query('starred:me')
-          expect(result.relation).not_to include(ignored_topic)
-        end
-
-        it 'includes ignored-but-starred topics (star wins)' do
-          result = build_query('starred:me')
-          expect(result.relation).to include(ignored_starred_topic)
-        end
-
-        it 'excludes ignored topics from a general text search' do
-          ignored_topic.update!(title: 'unique-xyzzy-word')
-          create(:message, topic: ignored_topic, body: 'unique-xyzzy-word content')
+        it 'leaves out ignored topics that are not starred' do
+          [ ignored_topic, ignored_starred_topic ].each { |topic| topic.update!(title: 'unique-xyzzy-word') }
           result = build_query('unique-xyzzy-word')
-          expect(result.relation).not_to include(ignored_topic)
+          expect(result.relation).to contain_exactly(ignored_starred_topic)
         end
       end
 

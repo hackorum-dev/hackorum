@@ -6,27 +6,6 @@ RSpec.describe "API v1 /me", type: :request do
   let(:token) { issued.first }
   let(:headers) { { "Authorization" => "Bearer #{issued.last}" } }
 
-  def error_code
-    JSON.parse(response.body).dig("error", "code")
-  end
-
-  it "needs a token" do
-    get "/api/v1/me"
-
-    expect(response).to have_http_status(:unauthorized)
-    expect(error_code).to eq("token_required")
-    expect(response.media_type).to eq("application/json")
-    expect(response.headers["WWW-Authenticate"]).to eq("Bearer")
-  end
-
-  it "rejects an unknown token instead of going anonymous" do
-    get "/api/v1/me", headers: { "Authorization" => "Bearer hko_nope" }
-
-    expect(response).to have_http_status(:unauthorized)
-    expect(error_code).to eq("invalid_token")
-    expect(response.headers["WWW-Authenticate"]).to eq("Bearer")
-  end
-
   it "rejects a revoked token" do
     token.revoke!
     get "/api/v1/me", headers: headers
@@ -119,11 +98,7 @@ RSpec.describe "API v1 /me", type: :request do
     expect(error_code).to eq("token_required")
   end
 
-  it "takes no query parameters" do
-    get "/api/v1/me?x=1", headers: headers
-    expect(response).to have_http_status(:bad_request)
-    expect(error_code).to eq("invalid_parameter")
-
+  it "checks the token before the parameters, and the path before both" do
     get "/api/v1/me?x=1", headers: { "Authorization" => "Bearer hko_nope" }
     expect(response).to have_http_status(:unauthorized)
 

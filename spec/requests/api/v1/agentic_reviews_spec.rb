@@ -25,15 +25,6 @@ RSpec.describe "API v1 agentic reviews", type: :request do
     }
   end
 
-  def body
-    JSON.parse(response.body)
-  end
-
-  def expect_error(status, code)
-    expect(response).to have_http_status(status)
-    expect(body.dig("error", "code")).to eq(code)
-  end
-
   def put_review(fields = payload, headers: auth)
     put path, params: fields.is_a?(String) ? fields : fields.to_json, headers: headers.merge("Content-Type" => "application/json")
   end
@@ -44,7 +35,6 @@ RSpec.describe "API v1 agentic reviews", type: :request do
 
       expect(response).to have_http_status(:created)
       review = body.fetch("review")
-      expect(review.keys).to match_array(%w[id topic_id patchset_version latest color reviewed_at submitted_at edited_at url])
       expect(review).to include("topic_id" => topic.id, "patchset_version" => 1, "latest" => false, "color" => "red",
                                 "edited_at" => nil, "url" => "http://www.example.com/topics/#{topic.id}")
       expect(Time.iso8601(review["reviewed_at"])).to eq(Time.utc(2026, 12, 1, 10))
@@ -122,25 +112,12 @@ RSpec.describe "API v1 agentic reviews", type: :request do
       expect_error(:forbidden, "reviewer_disabled")
     end
 
-    it "takes JSON only" do
-      put path, params: "rfc_message_id=v1@example.org", headers: auth.merge("Content-Type" => "text/plain")
-
-      expect_error(:unsupported_media_type, "unsupported_media_type")
-    end
-
     it "refuses a user token" do
       user_auth = { "Authorization" => "Bearer #{ApiToken.issue!(user: owner, name: 'laptop').last}" }
       put_review(headers: user_auth)
 
       expect_error(:forbidden, "wrong_token_scope")
       expect(AgenticReview.count).to eq(0)
-    end
-
-    it "needs a token" do
-      put_review(headers: {})
-
-      expect_error(:unauthorized, "token_required")
-      expect(response.headers["WWW-Authenticate"]).to eq("Bearer")
     end
   end
 

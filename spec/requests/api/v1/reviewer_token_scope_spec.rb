@@ -7,10 +7,6 @@ RSpec.describe "API v1 reviewer token scope", type: :request do
   let(:user_auth) { { "Authorization" => "Bearer #{ApiToken.issue!(user: owner, name: 'laptop').last}" } }
   let(:public_templates) { %w[/openapi.json /openapi.yaml /guide.md] }
 
-  def error_code
-    JSON.parse(response.body).dig("error", "code")
-  end
-
   it "refuses a reviewer token on /me, and takes the owner's user token" do
     get "/api/v1/me", headers: reviewer_auth
 

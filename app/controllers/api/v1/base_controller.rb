@@ -42,6 +42,8 @@ module Api
       before_action :authenticate_token
       before_action :check_query_parameters
       around_action :with_statement_timeout
+      # after authenticate_token: the token touch is a write
+      around_action :without_writes, if: -> { request.get? || request.head? }
 
       rescue_from ActiveRecord::StatementInvalid do |e|
         raise e unless RESOURCE_ERRORS.any? { |kind| e.cause.is_a?(kind) }
@@ -153,6 +155,10 @@ module Api
           # an error answer keeps nothing of what the action wrote
           raise ActiveRecord::Rollback if response.status >= 400
         end
+      end
+
+      def without_writes(&)
+        ActiveRecord::Base.while_preventing_writes(&)
       end
 
       # a wait for a row lock ends early, and as its own error

@@ -16,10 +16,6 @@ RSpec.describe "API v1 errors", type: :request do
     config.merge!(saved)
   end
 
-  def error
-    JSON.parse(response.body).fetch("error")
-  end
-
   def expect_json_error(status, code)
     expect(response).to have_http_status(status)
     expect(response.media_type).to eq("application/json")

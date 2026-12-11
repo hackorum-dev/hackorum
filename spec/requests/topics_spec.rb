@@ -155,30 +155,6 @@ RSpec.describe "Topics", type: :request do
         end
       end
     end
-
-    context "ignore filter on index" do
-      let!(:user) { create(:user) }
-      let!(:normal_topic) { create(:topic) }
-      let!(:ignored_topic) { create(:topic) }
-      let!(:ignored_and_starred_topic) { create(:topic) }
-      let!(:msg1) { create(:message, topic: normal_topic, created_at: 3.hours.ago) }
-      let!(:msg2) { create(:message, topic: ignored_topic, created_at: 2.hours.ago) }
-      let!(:msg3) { create(:message, topic: ignored_and_starred_topic, created_at: 1.hour.ago) }
-
-      before do
-        sign_in_as(user)
-        create(:topic_ignore, user: user, topic: ignored_topic)
-        create(:topic_ignore, user: user, topic: ignored_and_starred_topic)
-        create(:topic_star, user: user, topic: ignored_and_starred_topic)
-      end
-
-      it "excludes ignored topics unless starred (star wins)" do
-        get topics_path
-        expect(response.body).to include(normal_topic.title)
-        expect(response.body).not_to include(ignored_topic.title)
-        expect(response.body).to include(ignored_and_starred_topic.title)
-      end
-    end
   end
 
   describe "GET /topics/:id" do

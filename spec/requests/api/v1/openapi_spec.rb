@@ -44,6 +44,15 @@ RSpec.describe "API v1 OpenAPI document", type: :request do
     expect(contract.lint_request_bodies).to eq([])
   end
 
+  it "requires every key of a response object, but for the ones only some answers have" do
+    optional = {
+      "#/components/schemas/TopicMe" => %w[first_unread_message_id],
+      "#/components/schemas/Topic/properties/links" => %w[lineage],
+      "#/paths/~1topics/get/responses/200/content/application~1json/schema" => %w[query]
+    }
+    expect(contract.lint_response_required(optional)).to eq([])
+  end
+
   describe "operations" do
     let(:operations) do
       contract.operations.to_h { |template, verb| [ [ template, verb ], contract.document.dig("paths", template, verb) ] }

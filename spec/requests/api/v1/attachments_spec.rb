@@ -2,15 +2,6 @@ require "rails_helper"
 
 RSpec.describe "API v1 attachments", type: :request do
   let(:message) { create(:message) }
-  let(:keys) { %w[id message_id file_name content_type byte_size is_patch url content_url] }
-
-  def body
-    JSON.parse(response.body)
-  end
-
-  def error_code
-    body.dig("error", "code")
-  end
 
   def attachment(content, **attrs)
     create(:attachment, message: message, body: content && Base64.encode64(content), **attrs)
@@ -25,7 +16,6 @@ RSpec.describe "API v1 attachments", type: :request do
 
       expect(response).to have_http_status(:ok)
       expect(response.headers["RateLimit-Limit"]).to be_present
-      expect(body.keys).to match_array(keys)
       expect(body).to include("id" => shown.id, "message_id" => message.id, "file_name" => "v2-0001-fix.patch",
                               "content_type" => "text/x-patch; charset=us-ascii", "byte_size" => content.bytesize,
                               "is_patch" => true)
