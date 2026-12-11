@@ -63,6 +63,14 @@ tasks:
       - '{{.COMPOSE}} run --rm -e RAILS_ENV=test -e DATABASE_URL=postgresql://hackorum:hackorum@db:5432/hackorum_test web bin/rails db:prepare'
       - '{{.COMPOSE}} run --rm -e RAILS_ENV=test -e DATABASE_URL=postgresql://hackorum:hackorum@db:5432/hackorum_test web bundle exec rspec {{.CLI_ARGS}}'
 
+  test-parallel:
+    desc: Run RSpec in N processes, one test database each (N=16). Pass paths after --
+    vars:
+      N: '{{.N | default "16"}}'
+    cmds:
+      - '{{.COMPOSE}} run --rm -e RAILS_ENV=test -e DATABASE_URL=postgresql://hackorum:hackorum@db:5432/hackorum_test web bundle exec rake "parallel:rake[db:prepare,{{.N}}]"'
+      - '{{.COMPOSE}} run --rm -e RAILS_ENV=test -e DATABASE_URL=postgresql://hackorum:hackorum@db:5432/hackorum_test web bundle exec parallel_rspec -n {{.N}} {{.CLI_ARGS | default "spec"}}'
+
   db-migrate:
     desc: Run db:migrate
     cmds:

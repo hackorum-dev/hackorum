@@ -10,7 +10,7 @@ RSpec.describe Bugs::ThreadFacts do
 
   let!(:full) do
     bug_topic.tap do |t|
-      create(:message, topic: t)
+      create(:message, topic: t, sender: create(:alias))
       create(:attachment, :patch_file, message: t.messages.first)
       create(:commitfest_patch_topic, topic: t)
     end

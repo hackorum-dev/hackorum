@@ -60,8 +60,15 @@ jobs:
           npm ci --include=dev
           npm run build:css
 
-      - name: Prepare database
-        run: bin/rails db:prepare
+      - name: Prepare databases
+        run: bundle exec rake "parallel:rake[db:prepare,4]"
+
+      # per-file times of an earlier run, to split the files evenly
+      - uses: actions/cache@v4
+        with:
+          path: tmp/parallel_runtime_rspec.log
+          key: rspec-runtime-${{ github.sha }}
+          restore-keys: rspec-runtime-
 
       - name: Run specs
-        run: bundle exec rspec
+        run: bundle exec parallel_rspec -n 4 spec

@@ -3,6 +3,13 @@
 # your test database is "scratch space" for the test suite and is wiped
 # and recreated between test runs. Don't rely on the data there!
 
+# parallel_tests: one database per process, hackorum_test, hackorum_test2, ...
+# the base url is kept for child processes, which inherit the suffixed one
+if (n = ENV["TEST_ENV_NUMBER"].presence) && (url = ENV["PARALLEL_BASE_DATABASE_URL"] || ENV["DATABASE_URL"].presence)
+  ENV["PARALLEL_BASE_DATABASE_URL"] = url
+  ENV["DATABASE_URL"] = url.sub(%r{/([^/?]+)(\?|\z)}) { "/#{$1}#{n}#{$2}" }
+end
+
 Rails.application.configure do
   # Settings specified here will take precedence over those in config/application.rb.
 

@@ -213,7 +213,7 @@ RSpec.describe Lineage::ResultIngestor do
     end
 
     it "credits co_authors next to the author, once per person" do
-      reply = create(:message, topic: topic, created_at: 12.hours.ago)
+      reply = create(:message, topic: topic, sender: create(:alias), created_at: 12.hours.ago)
       carol = create(:alias, name: "Carol Contributor", email: "carol@example.org")
       create(:message, topic: topic, sender_alias: carol, created_at: 13.hours.ago)
       data = authored
@@ -607,7 +607,7 @@ RSpec.describe Lineage::ResultIngestor do
       end
 
       it "credits the sender of reviewer_message_id with the entry confidence" do
-        reply = create(:message, topic: topic, created_at: 12.hours.ago)
+        reply = create(:message, topic: topic, sender: create(:alias), created_at: 12.hours.ago)
         ingest(suggested(suggestion("Whoever", message: reply.id, confidence: 0.85)))
         expect(llm_reviewers.sole).to have_attributes(person_id: reply.sender_person_id, raw_name: reply.sender.name,
                                                       raw_email: reply.sender.email, confidence: 0.85)
@@ -650,7 +650,7 @@ RSpec.describe Lineage::ResultIngestor do
       end
 
       it "keeps the higher confidence when two names resolve to the same person" do
-        reply = create(:message, topic: topic, created_at: 12.hours.ago)
+        reply = create(:message, topic: topic, sender: create(:alias), created_at: 12.hours.ago)
         ingest(suggested(suggestion("Carol King", message: reply.id, confidence: 0.85),
                          suggestion("C. King", message: reply.id, confidence: 0.95)))
         expect(llm_reviewers.sole).to have_attributes(person_id: reply.sender_person_id, confidence: 0.95)

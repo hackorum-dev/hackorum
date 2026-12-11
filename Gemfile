@@ -77,6 +77,7 @@ group :development, :test do
   gem "shoulda-matchers"
 
   gem "webmock"
+  gem "parallel_tests"
 end
 
 group :development do

@@ -5,7 +5,7 @@ FactoryBot.define do
     end
 
     topic
-    sender { sender_alias || association(:alias, strategy: :create) }
+    sender { sender_alias || topic.creator }
     sender_person_id { sender.person_id }
     reply_to { nil }
     sequence(:subject) { |n| "Re: PostgreSQL Feature Discussion #{n}" }

@@ -284,6 +284,8 @@ GEM
       omniauth (~> 2.0)
     ostruct (0.6.3)
     parallel (1.27.0)
+    parallel_tests (5.9.0)
+      parallel
     parser (3.3.10.0)
       ast (~> 2.4.1)
       racc
@@ -548,6 +550,7 @@ DEPENDENCIES
   omniauth
   omniauth-google-oauth2
   omniauth-rails_csrf_protection
+  parallel_tests
   parslet
   pg (~> 1.1)
   pghero
