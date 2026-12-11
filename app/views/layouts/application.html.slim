@@ -39,8 +39,15 @@ html data-theme="light"
     = javascript_importmap_tags
     - if ENV["UMAMI_WEBSITE_ID"].present?
       - umami_host = ENV["UMAMI_HOST"].presence || "https://umami.hackorum.dev"
-      script[async defer data-website-id=ENV["UMAMI_WEBSITE_ID"] src="#{umami_host}/script.js"]
-  body class=(content_for?(:sidebar) ? "has-sidebar" : nil) data-controller="sidebar swipe-nav" data-action="sidebar:close-mobile@window->sidebar#closeMobile"
+      script
+        |
+          window.hkUmamiBeforeSend = function(type, payload) {
+            var auth = document.body && document.body.dataset.auth;
+            if (!payload || (auth !== "member" && auth !== "guest")) return payload;
+            return Object.assign({}, payload, { tag: auth });
+          };
+      script[async defer data-website-id=ENV["UMAMI_WEBSITE_ID"] data-before-send="hkUmamiBeforeSend" src="#{umami_host}/script.js"]
+  body class=(content_for?(:sidebar) ? "has-sidebar" : nil) data-auth=(user_signed_in? ? "member" : "guest") data-controller="sidebar swipe-nav" data-action="sidebar:close-mobile@window->sidebar#closeMobile"
     - if user_signed_in? && current_user.username.blank?
       .global-warning
         span Please set a username in Settings.

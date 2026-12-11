@@ -44,7 +44,7 @@ If you register, we process:
 ### Technical data
 
 - **Server logs:** your IP address, requested URL, time, and browser user agent.
-- **Analytics:** we use a self-hosted instance of [Umami](https://umami.is/), which records page views, referrers, browser, operating system, and country. It does not use cookies and does not store IP addresses.
+- **Analytics:** we use a self-hosted instance of [Umami](https://umami.is/), which records page views, referrers, browser, operating system, and country. It does not use cookies and does not store IP addresses. It also records whether you are logged in, and whether and how you interacted with the page (click, key press or mouse movement). No account identifiers are sent.
 - **Performance data:** render times per page, without any user information.
 
 ## Purposes and legal bases
