@@ -76,36 +76,22 @@ module Stats
         end
       end
 
-      # first-of-month Dates from the cycle start to its end; date_trunc keys
-      # come back as Times, so both sides go through to_date before lookup
-      def months
-        @months ||= begin
-          cursor = period.start.to_date.beginning_of_month
-          last = (period.end_at - 1.second).to_date
-          list = []
-          while cursor <= last
-            list << cursor
-            cursor = cursor.next_month
-          end
-          list
-        end
+      # [[month label, value]] over the period, from {date_trunc month => value}
+      def by_month(rows, empty)
+        rows = rows.transform_keys(&:in_time_zone)
+        @months ||= Phases.new(period, gran: "month").buckets
+        @months.map { |b| [ b[:label], rows.fetch(b[:start], empty) ] }
       end
 
-      def month_label(date) = date.strftime("%b %Y")
-
       def commits_by_month
-        @commits_by_month ||= begin
-          counts = commits.group(Arel.sql("date_trunc('month', committed_at)")).count
-                          .transform_keys { |t| t.to_date }
-          months.map { |m| [ month_label(m), counts.fetch(m, 0) ] }
-        end
+        @commits_by_month ||= by_month(commits.group(Arel.sql("date_trunc('month', committed_at)")).count, 0)
       end
 
       def lines_by_month
         rows = commits.group(Arel.sql("date_trunc('month', committed_at)"))
                       .pluck(Arel.sql("date_trunc('month', committed_at), COALESCE(SUM(lines_added), 0), COALESCE(SUM(lines_removed), 0)"))
-                      .to_h { |m, a, r| [ m.to_date, [ a.to_i, r.to_i ] ] }
-        months.map { |m| [ month_label(m), rows.fetch(m, [ 0, 0 ]) ] }
+                      .to_h { |m, a, r| [ m, [ a.to_i, r.to_i ] ] }
+        by_month(rows, [ 0, 0 ])
       end
 
       # --- discussion -----------------------------------------------------

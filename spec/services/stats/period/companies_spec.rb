@@ -46,14 +46,6 @@ RSpec.describe Stats::Period::Companies do
     commit
   end
 
-  it "gives no authored credit for an unresolved author and no fallback to the committer" do
-    commit = scope_commit("2026-03-10 12:00", fx.people["alice"])
-    create(:commit_person, commit: commit, person: nil, role: "author", raw_name: "Zed", raw_email: "zed@example.org")
-    CommitterReviewer.sync!([ commit.id ])
-    expect(row("Acme").slice(:authored, :committed)).to eq(authored: 1, committed: 3)
-    expect(companies[:tiles][:authored_total]).to eq(4)
-  end
-
   it "splits lines between resolved authors" do
     commit = scope_commit("2026-03-01 12:00", fx.people["dave"], lines_added: 20)
     %w[bob carol].each do |name|
@@ -91,24 +83,6 @@ RSpec.describe Stats::Period::Companies do
     expect(m[:windows].map { |w| w[:phase] }).to eq(%w[early middle late])
     expect(m[:windows].first.keys).to eq(%i[from to phase])
     expect(m[:windows].last[:to]).to eq(now.utc.iso8601)
-  end
-
-  it "credits an llm author like a parsed one, the committer gets the committed credit" do
-    commit = scope_commit("2026-03-12 12:00", fx.people["alice"])
-    bob = fx.people["bob"]
-    create(:commit_person, commit: commit, person: bob, role: "author", source: "llm", raw_name: bob.display_name, raw_email: bob.default_alias.email)
-    CommitterReviewer.sync!([ commit.id ])
-    expect(row("Acme").slice(:authored, :committed)).to eq(authored: 1, committed: 3)
-    expect(row("Gamma").slice(:authored, :committed)).to eq(authored: 1, committed: 0)
-    expect(companies[:tiles][:authored_total]).to eq(5)
-  end
-
-  it "treats an llm author equal to the committer as own work" do
-    commit = scope_commit("2026-03-14 12:00", fx.people["alice"])
-    alice = fx.people["alice"]
-    create(:commit_person, commit: commit, person: alice, role: "author", source: "llm", raw_name: alice.display_name, raw_email: alice.default_alias.email)
-    CommitterReviewer.sync!([ commit.id ])
-    expect(row("Acme").slice(:authored, :committed)).to eq(authored: 2, committed: 2)
   end
 
   it "gives committed credit to a committer who also lists themselves as reviewer" do

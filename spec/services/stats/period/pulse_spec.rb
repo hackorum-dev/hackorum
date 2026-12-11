@@ -57,34 +57,6 @@ RSpec.describe Stats::Period::Pulse do
     expect(nonzero(s[:others])).to eq("Oct 2025" => 1, "Mar 2026" => 1)
   end
 
-  it "puts a commit with only an llm author in others" do
-    commit = create(:commit, committed_at: Time.zone.parse("2026-03-01 12:00"), branches: %w[REL_19_STABLE master])
-    create(:commit_person, commit: commit, person: fx.people["alice"], role: CommitPerson::COMMITTER, raw_name: "Alice", raw_email: "alice@example.com")
-    create(:commit_person, commit: commit, person: nil, role: "author", source: "llm", raw_name: "Nobody", raw_email: "nobody@example.com")
-    s = strip("commits")
-    expect(nonzero(s[:committers])).to eq("Jan 2026" => 1, "Feb 2026" => 1, "Jul 2026" => 1)
-    expect(nonzero(s[:others])).to eq("Oct 2025" => 1, "Mar 2026" => 1)
-  end
-
-  it "prefers a parsed author over an earlier llm author row" do
-    commit = create(:commit, committed_at: Time.zone.parse("2026-03-01 12:00"), branches: %w[REL_19_STABLE master])
-    create(:commit_person, commit: commit, person: nil, role: "author", source: "llm", raw_name: "Nobody", raw_email: "nobody@example.com")
-    create(:commit_person, commit: commit, person: fx.people["dave"], role: "author", raw_name: "Dave", raw_email: "dave@example.com")
-    create(:commit_person, commit: commit, person: fx.people["alice"], role: CommitPerson::COMMITTER, raw_name: "Alice", raw_email: "alice@example.com")
-    s = strip("commits")
-    expect(nonzero(s[:committers])).to eq("Jan 2026" => 1, "Feb 2026" => 1, "Mar 2026" => 1, "Jul 2026" => 1)
-    expect(nonzero(s[:others])).to eq("Oct 2025" => 1)
-  end
-
-  it "gives a commit to the committer when the llm author is the committer" do
-    commit = create(:commit, committed_at: Time.zone.parse("2026-03-01 12:00"), branches: %w[REL_19_STABLE master])
-    create(:commit_person, commit: commit, person: fx.people["alice"], role: "author", source: "llm", raw_name: "Alice", raw_email: "alice@example.com")
-    create(:commit_person, commit: commit, person: fx.people["alice"], role: CommitPerson::COMMITTER, raw_name: "Alice", raw_email: "alice@example.com")
-    s = strip("commits")
-    expect(nonzero(s[:committers])).to eq("Jan 2026" => 1, "Feb 2026" => 1, "Mar 2026" => 1, "Jul 2026" => 1)
-    expect(nonzero(s[:others])).to eq("Oct 2025" => 1)
-  end
-
   it "leaves merged threads and commit notification threads out", :aggregate_failures do
     merged = create(:topic, creator_alias: fx.people["alice"].default_alias, created_at: Time.zone.parse("2026-02-10 10:00"))
     merged.update_columns(merged_into_topic_id: fx.topics[:t4].id)

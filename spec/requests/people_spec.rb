@@ -1,14 +1,11 @@
 require 'rails_helper'
 
 RSpec.describe 'People profile', type: :request do
+  let!(:person_alias) { create(:alias, name: 'Profile Person', email: 'profile@example.com') }
+  let(:person) { person_alias.person }
+
   describe 'window counter boxes' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Box Person', email: 'boxes@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-    let(:other_alias) { create(:alias, person: create(:person), email: 'other@example.com') }
+    let(:other_alias) { create(:alias, email: 'other@example.com') }
 
     before do
       own = create(:topic, creator_alias: person_alias, created_at: 3.days.ago)
@@ -80,9 +77,7 @@ RSpec.describe 'People profile', type: :request do
     end
 
     it 'pluralizes the total for a single message' do
-      solo_person = create(:person)
-      solo_alias = create(:alias, person: solo_person, name: 'Solo Person', email: 'solo@example.com')
-      solo_person.update!(default_alias_id: solo_alias.id)
+      solo_alias = create(:alias, name: 'Solo Person', email: 'solo@example.com')
       topic = create(:topic, creator_alias: solo_alias, created_at: 1.day.ago)
       create(:message, topic: topic, sender: solo_alias, created_at: 1.day.ago, updated_at: 1.day.ago)
 
@@ -94,12 +89,7 @@ RSpec.describe 'People profile', type: :request do
     end
 
     context 'with a first patch and a follow-up' do
-      let(:patch_person) { create(:person) }
-      let!(:patch_alias) do
-        al = create(:alias, person: patch_person, name: 'Patch Person', email: 'patchy@example.com')
-        patch_person.update!(default_alias_id: al.id)
-        al
-      end
+      let!(:patch_alias) { create(:alias, name: 'Patch Person', email: 'patchy@example.com') }
 
       before do
         topic = create(:topic, creator_alias: patch_alias, created_at: 2.days.ago)
@@ -122,12 +112,7 @@ RSpec.describe 'People profile', type: :request do
     end
 
     context 'replying twice in the same foreign thread' do
-      let(:topics_person) { create(:person) }
-      let!(:topics_alias) do
-        al = create(:alias, person: topics_person, name: 'Topics Person', email: 'topics@example.com')
-        topics_person.update!(default_alias_id: al.id)
-        al
-      end
+      let!(:topics_alias) { create(:alias, name: 'Topics Person', email: 'topics@example.com') }
 
       before do
         foreign = create(:topic, creator_alias: other_alias, created_at: 6.days.ago)
@@ -145,12 +130,7 @@ RSpec.describe 'People profile', type: :request do
     end
 
     context 'contribution calendar filtering' do
-      let(:cal_person) { create(:person) }
-      let!(:cal_alias) do
-        al = create(:alias, person: cal_person, name: 'Calendar Person', email: 'calendar@example.com')
-        cal_person.update!(default_alias_id: al.id)
-        al
-      end
+      let!(:cal_alias) { create(:alias, name: 'Calendar Person', email: 'calendar@example.com') }
       let(:cal_date) { Date.current - 10 }
 
       before do
@@ -181,56 +161,50 @@ RSpec.describe 'People profile', type: :request do
     end
   end
 
-  describe 'all-time stat strip' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Strip Person', email: 'strip@example.com')
-      person.update!(default_alias_id: al.id)
-      al
+  describe 'stat strip' do
+    def patch_thread(at, *authors)
+      topic = create(:topic, creator_alias: person_alias, created_at: at)
+      create(:message, topic: topic, sender: person_alias, is_patch_submission: true, created_at: at, updated_at: at)
+      authors.each do |roles|
+        commit = create(:commit, branches: [ 'master' ])
+        create(:commit_topic, commit: commit, topic: topic)
+        Array(roles).each { |role| CommitPerson.create!(commit: commit, role: role, person_id: person.id) }
+      end
+      topic
     end
 
-    before do
-      topic = create(:topic, creator_alias: person_alias, title: 'Strip thread',
-                     created_at: Time.utc(2020, 1, 1))
-      create(:message, topic: topic, sender: person_alias, is_patch_submission: true,
-             created_at: Time.utc(2020, 1, 1), updated_at: Time.utc(2020, 1, 1))
-      create(:message, topic: topic, sender: person_alias,
-             created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
-
-      commit = create(:commit)
-      create(:commit_topic, commit: commit, topic: topic)
-      CommitPerson.create!(commit: commit, role: 'author', person_id: person.id)
-      CommitPerson.create!(commit: commit, role: 'committer', person_id: person.id)
+    def credit_item(body, label)
+      Nokogiri::HTML(body).css('.credit-item').find { |item| item.at_css('.credit-item-label')&.text == label }
     end
 
-    it 'shows the distinct commit total, not the sum of the roles' do
-      get person_path(person_alias.email)
+    it 'renders credits, hidden split, landed ratio and backports', :aggregate_failures do
+      patch_thread(Date.new(2016, 6, 1), 'author')
+      landed = patch_thread(Date.new(2018, 1, 1), %w[author committer])
+      patch_thread(Date.new(2018, 2, 1))
+      hidden = create(:topic, creator_alias: person_alias)
+      MessageMailingList.create!(message: create(:message, topic: hidden, sender: person_alias),
+                                 mailing_list: create(:mailing_list, hidden_by_default: true))
 
-      hero = response.body[/credits-hero-value">([^<]+)</, 1]
-      expect(hero).to eq('1')
-    end
-
-    it 'counts a committer-sourced review for everyone and says so' do
       CommitPerson.create!(commit: create(:commit, branches: [ 'master' ]), role: 'reviewer', person_id: person.id, source: 'committer')
+      CommitPerson.create!(commit: create(:commit), role: 'author', person_id: person.id, source: 'llm', confidence: 0.9)
+      master_sha = landed.commits.first.sha
+      CommitPerson.create!(commit: create(:commit, branches: [ 'REL_17_STABLE' ], cherry_picked_from_sha: master_sha), role: 'author', person_id: person.id)
+      CommitPerson.create!(commit: create(:commit, branches: [ 'REL_16_STABLE' ], cherry_picked_from_sha: master_sha), role: 'reviewer', person_id: person.id)
+
       get person_path(person_alias.email)
-      expect(response.body[/credits-hero-value">([^<]+)</, 1]).to eq('2')
-      reviewer = Nokogiri::HTML(response.body).css('.credit-item').find { |item| item.at_css('.credit-item-label')&.text == 'Reviewer' }
-      expect(reviewer.text).to include('1 as committer')
-    end
 
-    context 'with an llm-sourced credit' do
-      before do
-        CommitPerson.create!(commit: create(:commit), role: 'author', person_id: person.id, source: 'llm', confidence: 0.9)
-      end
+      # distinct commits: author+committer once, committer review and llm credit counted, backports not
+      expect(response.body[/credits-hero-value">([^<]+)</, 1]).to eq('4')
+      expect(credit_item(response.body, 'Reviewer').text).to include('1 as committer')
+      expect(credit_item(response.body, 'Backports').at_css('.credit-item-value').text).to eq('1')
+      expect(response.body).to include('3+1')
+      expect(response.body).to include('1 more in hidden lists')
+      # all-time patch tile, landed ratio only since 2017
+      expect(response.body).to include('across 3 threads')
+      expect(response.body).to include('1 / 2')
+      expect(response.body).to include('50% of patch threads since 2017')
+      expect(response.body).to include('style="width: 50%"')
 
-      it 'counts it in the hero total' do
-        get person_path(person_alias.email)
-
-        expect(response.body[/credits-hero-value">([^<]+)</, 1]).to eq('2')
-      end
-    end
-
-    it 'omits the strip from the turbo-frame activity response' do
       get person_contributions_path(person_alias.email, year: 2024)
 
       expect(response.body).not_to include('credits-hero-value')
@@ -238,70 +212,9 @@ RSpec.describe 'People profile', type: :request do
     end
   end
 
-  describe 'hidden list split counts' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Split Person', email: 'split@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-
-    it 'renders X+Y with a title when hidden activity exists' do
-      shown = create(:topic, creator_alias: person_alias)
-      2.times { create(:message, topic: shown, sender: person_alias) }
-      hidden = create(:topic, creator_alias: person_alias)
-      msg = create(:message, topic: hidden, sender: person_alias)
-      MessageMailingList.create!(message: msg, mailing_list: create(:mailing_list, hidden_by_default: true))
-
-      get person_path(person_alias.email)
-
-      expect(response.body).to include('2+1')
-      expect(response.body).to include('1 more in hidden lists')
-    end
-  end
-
-  describe 'landed patch rate era scoping' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Era Person', email: 'era@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-
-    it 'excludes patch threads that predate the commit-link era from the ratio' do
-      old_topic = create(:topic, creator_alias: person_alias, created_at: Date.new(2016, 6, 1))
-      create(:message, topic: old_topic, sender: person_alias, is_patch_submission: true,
-             created_at: Date.new(2016, 6, 1), updated_at: Date.new(2016, 6, 1))
-      old_commit = create(:commit)
-      create(:commit_topic, commit: old_commit, topic: old_topic)
-      CommitPerson.create!(commit: old_commit, role: 'author', person_id: person.id)
-
-      new_topic = create(:topic, creator_alias: person_alias, created_at: Date.new(2018, 1, 1))
-      create(:message, topic: new_topic, sender: person_alias, is_patch_submission: true,
-             created_at: Date.new(2018, 1, 1), updated_at: Date.new(2018, 1, 1))
-      new_commit = create(:commit)
-      create(:commit_topic, commit: new_commit, topic: new_topic)
-      CommitPerson.create!(commit: new_commit, role: 'author', person_id: person.id)
-
-      get person_path(person_alias.email)
-
-      # all-time tile stays all-time: 2 patches across 2 threads
-      expect(response.body).to include('across 2 threads')
-      # the landed ratio only counts the post-2017 thread on both sides
-      expect(response.body).to include('1 / 1')
-      expect(response.body).to include('100% of patch threads since 2017')
-    end
-  end
-
   describe 'notable thread links' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Notable Person', email: 'notable@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-    let!(:other_alias) { create(:alias, person: create(:person), email: 'other-notable@example.com') }
-    let!(:third_alias) { create(:alias, person: create(:person), email: 'third-notable@example.com') }
+    let!(:other_alias) { create(:alias, email: 'other-notable@example.com') }
+    let!(:third_alias) { create(:alias, email: 'third-notable@example.com') }
 
     let!(:longest_topic) do
       t = create(:topic, creator_alias: person_alias, title: 'Longest Runner', created_at: Time.utc(2018, 1, 1))
@@ -345,130 +258,9 @@ RSpec.describe 'People profile', type: :request do
     end
   end
 
-  describe 'notable thread dedupe' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Sweep Person', email: 'sweep@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-    let!(:sweep_alias) { create(:alias, person: create(:person), email: 'sweep-other@example.com') }
-
-    let!(:sweep_topic) do
-      t = create(:topic, creator_alias: person_alias, title: 'Sweeping Thread', created_at: Time.utc(2019, 1, 1))
-      create(:message, topic: t, sender: person_alias, created_at: Time.utc(2019, 1, 1), updated_at: Time.utc(2019, 1, 1))
-      create(:message, topic: t, sender: sweep_alias, sender_person_id: sweep_alias.person.id,
-             created_at: Time.utc(2019, 1, 2), updated_at: Time.utc(2019, 1, 2))
-      create(:message, topic: t, sender: person_alias, created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
-      t
-    end
-
-    it 'renders the single thread once, not three times' do
-      get person_path(person_alias.email)
-
-      expect(response.body.scan('Sweeping Thread').size).to eq(1)
-      expect(response.body.scan('notable-row').size).to eq(2) # started + one winner row
-    end
-  end
-
-  describe 'notable thread dedupe, longest tied with most-messages' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Overlap Person', email: 'overlap@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-    let!(:other_alias) { create(:alias, person: create(:person), email: 'overlap-other@example.com') }
-    let!(:third_alias) { create(:alias, person: create(:person), email: 'overlap-third@example.com') }
-
-    # long-running AND the most messages, but only one participant (the person
-    # themselves) - this must win "Longest running" and "Most messages" but not
-    # "Most participants"
-    let!(:long_and_chatty) do
-      t = create(:topic, creator_alias: person_alias, title: 'Long And Chatty', created_at: Time.utc(2016, 1, 1))
-      6.times do |i|
-        ts = Time.utc(2016, 1, 1) + i.years
-        create(:message, topic: t, sender: person_alias, created_at: ts, updated_at: ts)
-      end
-      t
-    end
-
-    # short-running with three participants but few messages - wins
-    # "Most participants" only
-    let!(:crowded_only) do
-      t = create(:topic, creator_alias: person_alias, title: 'Crowded Only', created_at: Time.utc(2024, 1, 1))
-      create(:message, topic: t, sender: person_alias, created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
-      create(:message, topic: t, sender: other_alias, sender_person_id: other_alias.person.id,
-             created_at: Time.utc(2024, 1, 2), updated_at: Time.utc(2024, 1, 2))
-      create(:message, topic: t, sender: third_alias, sender_person_id: third_alias.person.id,
-             created_at: Time.utc(2024, 1, 3), updated_at: Time.utc(2024, 1, 3))
-      t
-    end
-
-    it 'renders the shared longest/most-messages winner once and the participants winner separately' do
-      get person_path(person_alias.email)
-
-      expect(response.body.scan('Long And Chatty').size).to eq(1)
-      expect(response.body.scan('Crowded Only').size).to eq(1)
-      expect(response.body.scan('notable-row').size).to eq(3) # started + longest(=most messages) + most participants
-      expect(response.body).to include('Longest running')
-      expect(response.body).to include('Most participants')
-      expect(response.body).not_to include('Most messages')
-    end
-  end
-
-  describe 'notable thread dedupe, most-participants tied with most-messages' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Overlap Two Person', email: 'overlap-two@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-    let!(:other_alias) { create(:alias, person: create(:person), email: 'overlap-two-other@example.com') }
-    let!(:third_alias) { create(:alias, person: create(:person), email: 'overlap-two-third@example.com') }
-
-    # long-running, but only the person ever posts in it - wins "Longest
-    # running" only
-    let!(:long_only) do
-      t = create(:topic, creator_alias: person_alias, title: 'Long Runner Only', created_at: Time.utc(2015, 1, 1))
-      create(:message, topic: t, sender: person_alias, created_at: Time.utc(2015, 1, 1), updated_at: Time.utc(2015, 1, 1))
-      create(:message, topic: t, sender: person_alias, created_at: Time.utc(2023, 1, 1), updated_at: Time.utc(2023, 1, 1))
-      t
-    end
-
-    # short-running, but three participants who each post twice - wins both
-    # "Most participants" and "Most messages"
-    let!(:crowded_and_chatty) do
-      t = create(:topic, creator_alias: person_alias, title: 'Crowded And Chatty', created_at: Time.utc(2024, 1, 1))
-      [ person_alias, other_alias, third_alias ].each_with_index do |al, idx|
-        person_id = al == person_alias ? person.id : al.person.id
-        2.times do |i|
-          ts = Time.utc(2024, 1, 1) + (idx * 2 + i).days
-          create(:message, topic: t, sender: al, sender_person_id: person_id, created_at: ts, updated_at: ts)
-        end
-      end
-      t
-    end
-
-    it 'renders the shared participants/messages winner once and the longest winner separately' do
-      get person_path(person_alias.email)
-
-      expect(response.body.scan('Long Runner Only').size).to eq(1)
-      expect(response.body.scan('Crowded And Chatty').size).to eq(1)
-      expect(response.body.scan('notable-row').size).to eq(3) # started + longest + participants(=most messages)
-      expect(response.body).to include('Longest running')
-      expect(response.body).to include('Most participants')
-      expect(response.body).not_to include('Most messages')
-    end
-  end
-
   describe 'empty profile' do
     it 'renders the stat strip for a person with no activity at all' do
-      person = create(:person)
-      al = create(:alias, person: person, name: 'Empty Person', email: 'empty@example.com')
-      person.update!(default_alias_id: al.id)
-
-      get person_path(al.email)
+      get person_path(person_alias.email)
 
       expect(response).to have_http_status(:ok)
       expect(response.body).to include('Messages sent')
@@ -477,65 +269,17 @@ RSpec.describe 'People profile', type: :request do
   end
 
   describe 'window box links' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Link Person', email: 'links@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-
-    before do
-      topic = create(:topic, creator_alias: person_alias, created_at: 2.days.ago)
-      create(:message, topic: topic, sender: person_alias, created_at: 2.days.ago, updated_at: 2.days.ago)
-    end
-
-    it 'links the started box to a date-bounded starter search' do
-      get person_path(person_alias.email)
-
-      expect(response.body).to include(CGI.escapeHTML(search_topics_path(
-        q: "starter:\"links@example.com\" first_after:#{30.days.ago.beginning_of_day.to_date} first_before:#{Date.current + 1}"
-      )))
-    end
-
-    it 'uses the month bounds on a monthly view' do
-      get person_monthly_activity_path(person_alias.email, 2026, 3)
-
-      expect(response.body).to include(CGI.escapeHTML(search_topics_path(
-        q: "starter:\"links@example.com\" first_after:2026-03-01 first_before:2026-04-01"
-      )))
-    end
-
-    it 'uses the single day as both bounds on a daily view' do
-      get person_activity_path(person_alias.email, '2026-03-15')
-
-      expect(response.body).to include(CGI.escapeHTML(search_topics_path(
-        q: "starter:\"links@example.com\" first_after:2026-03-15 first_before:2026-03-16"
-      )))
-    end
-
-    it 'uses the week bounds on a weekly view, and not the raw end date' do
+    it 'links the started box to a starter search over the period, upper bound exclusive' do
       start_date = WeekCalculation.week_start_date(2026, 3)
-      end_date = start_date + 6
       get person_weekly_activity_path(person_alias.email, 2026, 3)
 
       expect(response.body).to include(CGI.escapeHTML(search_topics_path(
-        q: "starter:\"links@example.com\" first_after:#{start_date} first_before:#{end_date + 1}"
-      )))
-      # pins the off-by-one: the raw end date (no +1) must not be what first_before carries
-      expect(response.body).not_to include(CGI.escapeHTML(search_topics_path(
-        q: "starter:\"links@example.com\" first_after:#{start_date} first_before:#{end_date}"
+        q: "starter:\"profile@example.com\" first_after:#{start_date} first_before:#{start_date + 7}"
       )))
     end
   end
 
   describe 'patches tile link' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Patch Person', email: 'bracket-patch@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-
     # is_patch_submission is only ever set via Message#recompute_patch_submission!,
     # which requires attachments.any?(&:patch_submission_candidate?) - so a patch
     # message always has a matching attachment. has:patch[from:] is therefore the
@@ -548,14 +292,13 @@ RSpec.describe 'People profile', type: :request do
       get person_path(person_alias.email)
 
       expect(response.body).to include(CGI.escapeHTML(search_topics_path(
-        q: 'has:patch[from:"bracket-patch@example.com"]'
+        q: 'has:patch[from:"profile@example.com"]'
       )))
-      expect(response.body).not_to include('from:"bracket-patch@example.com" has:patch')
+      expect(response.body).not_to include('from:"profile@example.com" has:patch')
     end
 
     it 'finds the patch through the linked search, with quoting still blocking a substring email' do
-      collision_person = create(:person)
-      collision_alias = create(:alias, person: collision_person, email: 'cal-bracket-patch@example.com')
+      collision_alias = create(:alias, email: 'xprofile@example.com')
 
       topic = create(:topic, creator_alias: person_alias, title: 'Attached Patch Thread')
       message = create(:message, topic: topic, sender: person_alias, is_patch_submission: true)
@@ -563,10 +306,10 @@ RSpec.describe 'People profile', type: :request do
 
       other_topic = create(:topic, creator_alias: collision_alias, title: 'Collision Patch Thread')
       other_message = create(:message, topic: other_topic, sender: collision_alias,
-                              sender_person_id: collision_person.id, is_patch_submission: true)
+                              sender_person_id: collision_alias.person_id, is_patch_submission: true)
       create(:attachment, message: other_message)
 
-      get search_topics_path, params: { q: 'has:patch[from:"bracket-patch@example.com"]' }
+      get search_topics_path, params: { q: 'has:patch[from:"profile@example.com"]' }
 
       expect(response.body).to include('Attached Patch Thread')
       expect(response.body).not_to include('Collision Patch Thread')
@@ -574,16 +317,10 @@ RSpec.describe 'People profile', type: :request do
   end
 
   describe 'email quoting on the profile tiles' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Short Name', email: 'al@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-    let!(:collision_person) { create(:person) }
-    # deliberately a superstring containing al@example.com, so unquoted ILIKE
-    # '%al@example.com%' would match this alias's email too
-    let!(:collision_alias) { create(:alias, person: collision_person, email: 'cal@example.com') }
+    # deliberately a superstring containing profile@example.com, so unquoted
+    # ILIKE '%profile@example.com%' would match this alias's email too
+    let!(:collision_alias) { create(:alias, email: 'xprofile@example.com') }
+    let(:collision_person) { collision_alias.person }
 
     it 'does not let the started-box search pull in an email that merely contains it' do
       own_topic = create(:topic, creator_alias: person_alias, title: 'Al Started This')
@@ -594,7 +331,7 @@ RSpec.describe 'People profile', type: :request do
              created_at: other_topic.created_at, updated_at: other_topic.created_at)
 
       get person_path(person_alias.email)
-      href_query = 'starter:"al@example.com" first_after:' \
+      href_query = 'starter:"profile@example.com" first_after:' \
                    "#{30.days.ago.beginning_of_day.to_date} first_before:#{Date.current + 1}"
       expect(response.body).to include(CGI.escapeHTML(search_topics_path(q: href_query)))
 
@@ -608,27 +345,20 @@ RSpec.describe 'People profile', type: :request do
       own_topic = create(:topic, creator_alias: collision_alias, title: 'Cal Owns This')
       create(:message, topic: own_topic, sender: person_alias, sender_person_id: person.id)
 
-      get search_topics_path, params: { q: 'from:"al@example.com"' }
+      get search_topics_path, params: { q: 'from:"profile@example.com"' }
 
       expect(response.body).to include('Cal Owns This')
 
       other_topic = create(:topic, creator_alias: collision_alias, title: 'Cal Alone Here')
       create(:message, topic: other_topic, sender: collision_alias, sender_person_id: collision_person.id)
 
-      get search_topics_path, params: { q: 'from:"al@example.com"' }
+      get search_topics_path, params: { q: 'from:"profile@example.com"' }
 
       expect(response.body).not_to include('Cal Alone Here')
     end
   end
 
   describe '30-day window consistency' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Cutoff Person', email: 'cutoff@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-
     it 'keeps the started box and its search link on the same 30-day cutoff across a 31-day month' do
       travel_to Time.zone.local(2026, 7, 31, 12, 0, 0) do
         in_window = create(:topic, creator_alias: person_alias, title: 'Inside The Window',
@@ -661,100 +391,27 @@ RSpec.describe 'People profile', type: :request do
     end
   end
 
-  describe 'impact bar width' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Impact Person', email: 'impact@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-
-    it 'sets the bar width to the actual landed rate, not a fixed 100%' do
-      topics = Array.new(3) do
-        t = create(:topic, creator_alias: person_alias, created_at: Date.new(2020, 1, 1))
-        create(:message, topic: t, sender: person_alias, is_patch_submission: true,
-               created_at: Date.new(2020, 1, 1), updated_at: Date.new(2020, 1, 1))
-        t
-      end
-      topics.first(2).each do |t|
-        commit = create(:commit)
-        create(:commit_topic, commit: commit, topic: t)
-        CommitPerson.create!(commit: commit, role: 'author', person_id: person.id)
-      end
-
-      get person_path(person_alias.email)
-
-      expect(response.body).to include('2 / 3')
-      expect(response.body).to include('style="width: 67%"')
-      expect(response.body).not_to include('style="width: 100%"')
-    end
-  end
-
-  describe 'backport commit credits' do
-    let(:person) { create(:person) }
-    let!(:person_alias) do
-      al = create(:alias, person: person, name: 'Backport Person', email: 'backport-tile@example.com')
-      person.update!(default_alias_id: al.id)
-      al
-    end
-
-    it 'keeps the master commit out of the hero total and shows the backport separately' do
-      master_commit = create(:commit, branches: [ 'master' ])
-      CommitPerson.create!(commit: master_commit, role: 'author', person_id: person.id)
-
-      backport_commit = create(:commit, branches: [ 'REL_17_STABLE' ], cherry_picked_from_sha: master_commit.sha)
-      CommitPerson.create!(commit: backport_commit, role: 'author', person_id: person.id)
-
-      get person_path(person_alias.email)
-
-      # one master commit, not two - the backport must not inflate the hero
-      expect(response.body).to include('<span class="credits-hero-value">1</span>')
-      expect(response.body).to include(
-        '<span class="credit-item-value">1</span><span class="credit-item-label">Backports</span>'
-      )
-    end
-
-    it 'does not show a backport reviewer credit in the backports tile' do
-      master_commit = create(:commit, branches: [ 'master' ])
-      backport_commit = create(:commit, branches: [ 'REL_17_STABLE' ], cherry_picked_from_sha: master_commit.sha)
-      CommitPerson.create!(commit: backport_commit, role: 'reviewer', person_id: person.id)
-
-      get person_path(person_alias.email)
-
-      expect(response.body).to include(
-        '<span class="credit-item-value">0</span><span class="credit-item-label">Backports</span>'
-      )
-    end
-  end
-
   describe 'activity tabs' do
-    let(:tab_person) { create(:person) }
-    let!(:tab_alias) do
-      al = create(:alias, person: tab_person, name: 'Tab Person', email: 'tabs@example.com')
-      tab_person.update!(default_alias_id: al.id)
-      al
-    end
-
     it 'defers the commit frame until its panel becomes visible' do
-      get person_path('tabs@example.com')
+      get person_path('profile@example.com')
 
       frame = Nokogiri::HTML(response.body).at_css('turbo-frame#person-commit-activity')
       expect(frame['loading']).to eq('lazy')
-      expect(frame['src']).to eq(person_commits_path('tabs@example.com'))
+      expect(frame['src']).to eq(person_commits_path('profile@example.com'))
       # an empty body is what proves none of the commit queries ran
       expect(frame.children.reject { |node| node.text.strip.empty? }).to be_empty
       expect(response.body).not_to include('commit-activity-table')
     end
 
     it 'carries the week start into the commit frame so both calendars agree' do
-      get person_path('tabs@example.com', week_start: 'sun')
+      get person_path('profile@example.com', week_start: 'sun')
 
       frame = Nokogiri::HTML(response.body).at_css('turbo-frame#person-commit-activity')
-      expect(frame['src']).to eq(person_commits_path('tabs@example.com', week_start: 'sun'))
+      expect(frame['src']).to eq(person_commits_path('profile@example.com', week_start: 'sun'))
     end
 
     it 'activates the commit tab eagerly with ?tab=commits' do
-      get person_path('tabs@example.com', tab: 'commits')
+      get person_path('profile@example.com', tab: 'commits')
 
       doc = Nokogiri::HTML(response.body)
       expect(doc.at_css('#profile-tab-commits')['aria-selected']).to eq('true')

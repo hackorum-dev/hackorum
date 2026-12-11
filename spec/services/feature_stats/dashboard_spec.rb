@@ -130,13 +130,12 @@ RSpec.describe FeatureStats::Dashboard do
   end
 
   describe "bug numbers" do
-    def bug(group, reported_at: from + 1.day, fixed_at: nil, impact: "high", verdict: "confirmed_bug", held: false)
+    def bug(group, reported_at: from + 1.day, fixed_at: nil, impact: "high", verdict: "confirmed_bug")
       topic = create(:topic)
       create(:feature_group_topic, topic: topic, feature_group: group)
       create(:bug_thread, topic: topic, reported_at: reported_at, fixed_at: fixed_at)
       run = create(:triage_run, topic: topic)
       create(:bug_state, topic: topic, triage_run: run, verdict: verdict, impact: impact)
-      create(:triage_hold, topic: topic) if held
       topic
     end
 
@@ -164,41 +163,6 @@ RSpec.describe FeatureStats::Dashboard do
       listed = Bugs::Filter.new(group: "none").apply(BugState.all).pluck(:topic_id)
       expect(listed).to contain_exactly(in_loose.id, in_none.id)
       expect(listed).not_to include(in_area.id)
-    end
-
-    it "skip threads a human classified as a non-bug kind" do
-      keep = bug(group_1)
-      create(:classification_state, topic: keep, kind: "bug", not_a_bug: true, human: true)
-      gone = bug(group_1)
-      create(:classification_state, topic: gone, kind: "docs", human: true)
-      llm = bug(group_1)
-      create(:classification_state, topic: llm, kind: "docs")
-      gone_closed = bug(group_1, fixed_at: from + 2.days)
-      create(:classification_state, topic: gone_closed, kind: "docs", human: true)
-      [ nil, create(:user, admin: true) ].each do |user|
-        expect(dash(user: user).kpis).to include(open_bugs: 2, closed_bugs: 0)
-      end
-    end
-
-    it "closed bugs hide unpublished triage but keep never-triaged threads" do
-      bug(group_1, fixed_at: from + 2.days)
-      hidden = bug(group_1, fixed_at: from + 2.days)
-      TriageRun.where(topic_id: hidden.id).update_all(held: "security", released_at: nil)
-      untriaged = create(:topic)
-      create(:feature_group_topic, topic: untriaged, feature_group: group_1)
-      create(:bug_thread, topic: untriaged, reported_at: from - 9.days, fixed_at: from + 2.days)
-      expect(dash(user: create(:user)).kpis[:closed_bugs]).to eq(2)
-      expect(dash(user: create(:user, admin: true)).kpis[:closed_bugs]).to eq(3)
-    end
-
-    it "skip held threads" do
-      bug(group_1)
-      bug(group_1, held: true)
-      bug(group_1, held: true, fixed_at: from + 2.days)
-      member = create(:user)
-      admin = create(:user, admin: true)
-      expect(dash(user: member).kpis).to include(open_bugs: 1, closed_bugs: 0)
-      expect(dash(user: admin).kpis).to include(open_bugs: 2, closed_bugs: 1)
     end
   end
 

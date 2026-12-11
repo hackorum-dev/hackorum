@@ -65,22 +65,6 @@ RSpec.describe 'Person commit activity', type: :request do
       expect(row.css('td:nth-child(2) .commit-credit-llm')).to be_empty
     end
 
-    it 'marks only the llm role when the viewer also has a parsed role' do
-      other = create(:commit, subject: 'Mixed credit', branches: [ 'master' ],
-                              committed_at: Time.zone.local(2023, 5, 12, 11))
-      create(:commit_person, commit: other, person: person, role: 'committer')
-      create(:commit_person, commit: other, person: person, role: 'author', source: 'llm', confidence: 0.9)
-
-      get person_commits_path('commits@example.com', year: 2023)
-
-      row = Nokogiri::HTML(response.body).css('table.commit-activity-table tbody tr').find { |tr| tr.text.include?('Mixed credit') }
-      tags = row.css('td:first-child .activity-tag')
-      marked = tags.select { |t| t.next_element&.matches?('.commit-credit-llm') }
-      expect(marked.map { |t| t.text.downcase }).to eq([ 'author' ])
-      expect(tags.map { |t| t.text.downcase }).to include('committer')
-      expect(row.css('.commit-credit-llm').size).to eq(1)
-    end
-
     it 'lists only years with commit credits in the year selector' do
       get person_commits_path('commits@example.com')
 

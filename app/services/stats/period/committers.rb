@@ -37,22 +37,6 @@ module Stats
                                     .order(:id).pluck(:commit_id, :person_id).group_by(&:first).transform_values { |p| p.map(&:last).uniq }
       end
 
-      # commit_id -> first author row by id, parsed preferred; an llm row
-      # naming the committer is ignored. Value: resolved person id, or nil
-      def author_row_of
-        @author_row_of ||= CommitPerson.credited.where(commit_id: committer_of.keys, role: %w[author co_author])
-                                       .order(:id).pluck(:commit_id, :person_id, :source)
-                                       .reject { |cid, pid, source| source == "llm" && pid == committer_of[cid] }
-                                       .group_by(&:first)
-                                       .transform_values { |rows| (rows.find { |r| r[2] == "parsed" } || rows.first)[1] }
-      end
-
-      # same rule as Pulse#commits: the first author row, the committer when
-      # there is none; nil (nobody) when that row is unresolved
-      def author_of(cid)
-        author_row_of.key?(cid) ? author_row_of[cid] : committer_of[cid]
-      end
-
       def metrics_for(ids)
         @metrics ||= {}
         @metrics[ids] ||= Metrics.new(@scopes, ids)
@@ -75,7 +59,7 @@ module Stats
         by_sender = thread_messages.group_by(&:first)
         msg_counts = by_sender.transform_values(&:size)
         thread_counts = by_sender.transform_values { |rows| rows.map { |r| r[1] }.uniq.size }
-        partners = reply_partners(commits_of.keys)
+        partners = @scopes.reply_partners(commits_of.keys)
         backported = @scopes.backported_keys.to_set
         keys = Commit.where(id: committer_of.keys).pluck(:id, Arel.sql("COALESCE(cherry_picked_from_sha, sha)")).to_h
         reviewed = reviewed_for_others
@@ -101,21 +85,6 @@ module Stats
                     .pluck(:commit_id, :person_id)
                     .reject { |cid, pid| committer_of[cid] == pid }
                     .group_by(&:last).transform_values { |p| p.map(&:first).uniq.size }
-      end
-
-      # person_id -> distinct people they replied to or who replied to them
-      def reply_partners(person_ids)
-        edges = Message.joins("JOIN messages parent ON parent.id = messages.reply_to_id")
-                       .where(topic_id: thread_ids, created_at: window)
-                       .where("messages.sender_person_id IN (:ids) OR parent.sender_person_id IN (:ids)", ids: person_ids)
-                       .pluck(Arel.sql("messages.sender_person_id"), Arel.sql("parent.sender_person_id"))
-        partners = Hash.new { |h, k| h[k] = Set.new }
-        edges.each do |a, b|
-          next if a == b
-          partners[a] << b if person_ids.include?(a)
-          partners[b] << a if person_ids.include?(b)
-        end
-        partners.transform_values(&:to_a)
       end
 
       def pct(part, whole) = whole.zero? ? 0 : (part * 100.0 / whole).round
@@ -163,28 +132,17 @@ module Stats
 
       # each series ranks and picks its own top committers
       def monthly(rows)
-        labels = @phases.buckets.map { |b| b[:label] }
-        index = @phases.buckets.each_with_index.to_h { |b, i| [ b[:start], i ] }
         names = rows.to_h { |r| [ r[:id], r[:name] ] }
-        build = lambda do |pairs|
-          top_ids = pairs.map(&:last).tally.sort_by { |pid, n| [ -n, names[pid].to_s ] }.first(TOP_CHART).map(&:first)
-          values = (top_ids + [ :other ]).to_h { |k| [ k, Array.new(labels.size, 0) ] }
-          pairs.each do |time, pid|
-            i = index[@phases.truncate(time.in_time_zone)] or next
-            values[top_ids.include?(pid) ? pid : :other][i] += 1
-          end
-          top_ids.map { |id| { label: names[id], values: values[id], fold: false } } + [ { label: OTHER, values: values[:other], fold: true } ]
-        end
+        series = ->(pairs) { @phases.ranked_series(pairs, top: TOP_CHART, other: OTHER, name: ->(id) { names[id] }) }
         times = Commit.where(id: committer_of.keys).pluck(:id, :committed_at).to_h
         committed = committer_of.map { |cid, pid| [ times[cid], pid ] }
-        authored = committer_of.map { |cid, _| [ times[cid], author_of(cid) ] }.select { |_, pid| commits_of.key?(pid) }
+        authored = committer_of.map { |cid, _| [ times[cid], @scopes.authorship.primary[cid] ] }.select { |_, pid| commits_of.key?(pid) }
         reviewed = CommitPerson.credited.where(commit_id: committer_of.keys, role: "reviewer", person_id: commits_of.keys)
                                .pluck(:commit_id, :person_id).reject { |cid, pid| committer_of[cid] == pid }.map { |cid, pid| [ times[cid], pid ] }
         # release-thread messages only, no Pulse phase rule
         messages = thread_messages.map { |pid, _, at| [ at, pid ] }
-        { buckets: labels,
-          windows: @phases.windows.map { |from, to, phase| { from: from.utc.iso8601, to: to.utc.iso8601, phase: phase.to_s } },
-          commits: build.call(committed), authored: build.call(authored), reviewed: build.call(reviewed), messages: build.call(messages) }
+        { buckets: @phases.buckets.map { |b| b[:label] }, windows: @phases.windows_h,
+          commits: series.call(committed), authored: series.call(authored), reviewed: series.call(reviewed), messages: series.call(messages) }
       end
     end
   end

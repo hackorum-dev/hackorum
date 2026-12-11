@@ -201,31 +201,11 @@ module ProfileHelper
     end
   end
 
-  # Inclusive [start, end] dates for the period currently on screen.
-  def profile_period_range(activity_period)
-    return [ 30.days.ago.beginning_of_day.to_date, Date.current ] if activity_period.nil? || activity_period[:type] == :recent
-
-    case activity_period[:type]
-    when :day
-      [ activity_period[:date], activity_period[:date] ]
-    when :week
-      [ activity_period[:start_date], activity_period[:end_date] ]
-    when :month
-      start_date = Date.new(activity_period[:year], activity_period[:month], 1)
-      [ start_date, start_date.end_of_month ]
-    else
-      [ 30.days.ago.beginning_of_day.to_date, Date.current ]
-    end
-  end
-
   # first_after: is >= and first_before: is <, so the upper bound is the day after
   # the last day we want included.
   def profile_started_search_query(email, activity_period)
-    return nil if email.blank?
+    return nil if email.blank? || activity_period.nil?
 
-    range_start, range_end = profile_period_range(activity_period)
-    return nil unless range_start && range_end
-
-    "starter:\"#{email}\" first_after:#{range_start} first_before:#{range_end + 1}"
+    "starter:\"#{email}\" first_after:#{activity_period[:start_date]} first_before:#{activity_period[:end_date] + 1}"
   end
 end

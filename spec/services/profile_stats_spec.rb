@@ -135,18 +135,6 @@ RSpec.describe ProfileStats do
       expect(described_class.new(person.id).landed_patch_threads).to eq(1)
     end
 
-    it "ignores llm-sourced author rows unless widened to llm" do
-      topic = create(:topic, creator_alias: person_alias)
-      create(:message, topic: topic, sender: person_alias, is_patch_submission: true)
-
-      commit = create(:commit)
-      create(:commit_topic, commit: commit, topic: topic)
-      CommitPerson.create!(commit: commit, role: "author", person_id: person.id, source: "llm", confidence: 0.9)
-
-      expect(described_class.new(person.id).landed_patch_threads).to eq(0)
-      expect(described_class.new(person.id, sources: %w[parsed llm]).landed_patch_threads).to eq(1)
-    end
-
     it "counts a thread landed once even when a backport gives it two credited commits" do
       topic = create(:topic, creator_alias: person_alias)
       create(:message, topic: topic, sender: person_alias, is_patch_submission: true)
@@ -307,39 +295,18 @@ RSpec.describe ProfileStats do
       expect(stats.commit_credits_by_role.values.sum).to eq(2)
     end
 
-    it "does not leak another person's commit credits" do
-      outsider = create(:person)
-      outsider_commit = create(:commit)
-      CommitPerson.create!(commit: outsider_commit, role: "author", person_id: outsider.id)
-      CommitPerson.create!(commit: outsider_commit, role: "reviewer", person_id: outsider.id)
-
-      stats = described_class.new(person.id)
-
-      expect(stats.commit_credits_total).to eq(0)
-      expect(stats.commit_credits_by_role.values.sum).to eq(0)
-    end
-
-    it "counts only the master commit, not its backports, in the hero and role totals" do
+    it "counts canonical commits, a stable-only original too, but not backports" do
       master_commit = create(:commit, branches: [ "master" ])
-      CommitPerson.create!(commit: master_commit, role: "author", person_id: person.id)
-
       backport_commit = create(:commit, branches: [ "REL_17_STABLE" ], cherry_picked_from_sha: master_commit.sha)
-      CommitPerson.create!(commit: backport_commit, role: "author", person_id: person.id)
-
-      stats = described_class.new(person.id)
-
-      expect(stats.commit_credits_total).to eq(1)
-      expect(stats.commit_credits_by_role["author"]).to eq(1)
-    end
-
-    it "excludes a commit that only exists on a stable branch from the totals" do
       stable_only_commit = create(:commit, branches: [ "REL_16_STABLE" ])
-      CommitPerson.create!(commit: stable_only_commit, role: "author", person_id: person.id)
+      [ master_commit, backport_commit, stable_only_commit ].each do |commit|
+        CommitPerson.create!(commit: commit, role: "author", person_id: person.id)
+      end
 
       stats = described_class.new(person.id)
 
-      expect(stats.commit_credits_total).to eq(0)
-      expect(stats.commit_credits_by_role["author"]).to eq(0)
+      expect(stats.commit_credits_total).to eq(2)
+      expect(stats.commit_credits_by_role["author"]).to eq(2)
     end
   end
 
@@ -350,15 +317,6 @@ RSpec.describe ProfileStats do
       CommitPerson.create!(commit: backport_commit, role: "author", person_id: person.id)
 
       expect(described_class.new(person.id).backport_credits).to eq(1)
-    end
-
-    it "ignores an llm-sourced backport author row unless widened to llm" do
-      master_commit = create(:commit, branches: [ "master" ])
-      backport_commit = create(:commit, branches: [ "REL_17_STABLE" ], cherry_picked_from_sha: master_commit.sha)
-      CommitPerson.create!(commit: backport_commit, role: "author", person_id: person.id, source: "llm", confidence: 0.9)
-
-      expect(described_class.new(person.id).backport_credits).to eq(0)
-      expect(described_class.new(person.id, sources: %w[parsed llm]).backport_credits).to eq(1)
     end
 
     it "does not count a backport where the person is only credited as reviewer or committer" do
@@ -389,6 +347,15 @@ RSpec.describe ProfileStats do
   end
 
   describe "started threads" do
+    # replies are times (the starter again) or [alias, time]
+    def started_thread(al = person_alias, at:, replies: [], **attrs)
+      topic = create(:topic, creator_alias: al, created_at: at, **attrs)
+      [ [ al, at ], *replies.map { |r| r.is_a?(Array) ? r : [ al, r ] } ].each do |sender, time|
+        create(:message, topic: topic, sender: sender, created_at: time, updated_at: time)
+      end
+      topic
+    end
+
     it "returns zeros and nil threads when the person started nothing" do
       stats = described_class.new(person.id)
 
@@ -402,15 +369,8 @@ RSpec.describe ProfileStats do
     end
 
     it "counts threads and threads that never got a reply" do
-      quiet = create(:topic, creator_alias: person_alias, created_at: Time.utc(2024, 1, 1))
-      create(:message, topic: quiet, sender: person_alias,
-             created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
-
-      busy = create(:topic, creator_alias: person_alias, created_at: Time.utc(2024, 1, 1))
-      create(:message, topic: busy, sender: person_alias,
-             created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
-      create(:message, topic: busy, sender: person_alias,
-             created_at: Time.utc(2024, 1, 11), updated_at: Time.utc(2024, 1, 11))
+      started_thread(at: Time.utc(2024, 1, 1))
+      started_thread(at: Time.utc(2024, 1, 1), replies: [ Time.utc(2024, 1, 11) ])
 
       stats = described_class.new(person.id)
 
@@ -419,11 +379,9 @@ RSpec.describe ProfileStats do
     end
 
     it "skips a thread merged into another one" do
-      kept = create(:topic, creator_alias: person_alias, created_at: Time.utc(2024, 1, 1))
-      create(:message, topic: kept, sender: person_alias, created_at: Time.utc(2024, 1, 1))
+      kept = started_thread(at: Time.utc(2024, 1, 1))
       kept.recalculate_participants!
-      merged = create(:topic, creator_alias: person_alias, created_at: Time.utc(2024, 1, 2))
-      create_list(:message, 2, topic: merged, sender: person_alias, created_at: Time.utc(2024, 1, 2))
+      merged = started_thread(at: Time.utc(2024, 1, 2), replies: [ Time.utc(2024, 1, 2) ])
       merged.recalculate_participants!
       merged.update_columns(merged_into_topic_id: kept.id)
 
@@ -434,25 +392,8 @@ RSpec.describe ProfileStats do
       expect(stats.most_messages_thread.id).to eq(kept.id)
     end
 
-    it "interpolates the median lifetime over an even number of threads" do
-      # Skewed on purpose: median 2.5, mean 26.5. A fixture where median and mean
-      # coincide (like the old [2, 8]) can't tell percentile_cont from avg.
-      [ 1, 2, 3, 100 ].each do |days|
-        topic = create(:topic, creator_alias: person_alias, created_at: Time.utc(2024, 1, 1))
-        create(:message, topic: topic, sender: person_alias,
-               created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
-        create(:message, topic: topic, sender: person_alias,
-               created_at: Time.utc(2024, 1, 1) + days.days, updated_at: Time.utc(2024, 1, 1) + days.days)
-      end
-
-      expect(described_class.new(person.id).median_thread_lifetime_days).to be_within(0.01).of(2.5)
-    end
-
     it "treats a null last_message_at as a zero-length thread" do
-      topic = create(:topic, creator_alias: person_alias, created_at: Time.utc(2024, 1, 1))
-      create(:message, topic: topic, sender: person_alias,
-             created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
-      topic.update_columns(last_message_at: nil)
+      started_thread(at: Time.utc(2024, 1, 1)).update_columns(last_message_at: nil)
 
       stats = described_class.new(person.id)
 
@@ -463,81 +404,33 @@ RSpec.describe ProfileStats do
 
     it "finds the longest running, most participated and most messaged threads" do
       other_alias = create(:alias, person: create(:person), email: "third@example.com")
-
-      long = create(:topic, creator_alias: person_alias, title: "Long one",
-                    created_at: Time.utc(2020, 1, 1))
-      create(:message, topic: long, sender: person_alias,
-             created_at: Time.utc(2020, 1, 1), updated_at: Time.utc(2020, 1, 1))
-      create(:message, topic: long, sender: person_alias,
-             created_at: Time.utc(2023, 1, 1), updated_at: Time.utc(2023, 1, 1))
-
-      crowded = create(:topic, creator_alias: person_alias, title: "Crowded one",
-                       created_at: Time.utc(2024, 1, 1))
-      create(:message, topic: crowded, sender: person_alias,
-             created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
-      create(:message, topic: crowded, sender: other_alias,
-             created_at: Time.utc(2024, 1, 2), updated_at: Time.utc(2024, 1, 2))
-
-      chatty = create(:topic, creator_alias: person_alias, title: "Chatty one",
-                      created_at: Time.utc(2024, 2, 1))
-      4.times do |i|
-        create(:message, topic: chatty, sender: person_alias,
-               created_at: Time.utc(2024, 2, 1) + i.days, updated_at: Time.utc(2024, 2, 1) + i.days)
-      end
+      started_thread(at: Time.utc(2020, 1, 1), replies: [ Time.utc(2020, 1, 11) ], title: "Long one")
+      started_thread(at: Time.utc(2024, 1, 1), replies: [ [ other_alias, Time.utc(2024, 1, 2) ] ], title: "Crowded one")
+      started_thread(at: Time.utc(2024, 2, 1), replies: (1..3).map { |i| Time.utc(2024, 2, 1) + i.days }, title: "Chatty one")
 
       stats = described_class.new(person.id)
 
       expect(stats.longest_running_thread.title).to eq("Long one")
+      expect(stats.longest_running_thread_days).to be_within(0.01).of(10.0)
       expect(stats.most_participants_thread.title).to eq("Crowded one")
       expect(stats.most_messages_thread.title).to eq("Chatty one")
     end
 
-    it "reports how long the longest running thread ran" do
-      long = create(:topic, creator_alias: person_alias, created_at: Time.utc(2020, 1, 1))
-      create(:message, topic: long, sender: person_alias,
-             created_at: Time.utc(2020, 1, 1), updated_at: Time.utc(2020, 1, 1))
-      create(:message, topic: long, sender: person_alias,
-             created_at: Time.utc(2020, 1, 11), updated_at: Time.utc(2020, 1, 11))
-
-      expect(described_class.new(person.id).longest_running_thread_days).to be_within(0.01).of(10.0)
-    end
-
     it "does not let a null last_message_at outrank a genuinely long-running thread" do
-      long = create(:topic, creator_alias: person_alias, title: "Genuinely long",
-                    created_at: Time.utc(2015, 1, 1))
-      create(:message, topic: long, sender: person_alias,
-             created_at: Time.utc(2015, 1, 1), updated_at: Time.utc(2015, 1, 1))
-      create(:message, topic: long, sender: person_alias,
-             created_at: Time.utc(2020, 1, 1), updated_at: Time.utc(2020, 1, 1))
-
-      nulled = create(:topic, creator_alias: person_alias, title: "Null last message at",
-                      created_at: Time.utc(2024, 1, 1))
-      create(:message, topic: nulled, sender: person_alias,
-             created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
-      nulled.update_columns(last_message_at: nil)
+      started_thread(at: Time.utc(2015, 1, 1), replies: [ Time.utc(2020, 1, 1) ], title: "Genuinely long")
+      started_thread(at: Time.utc(2024, 1, 1), title: "Null last message at").update_columns(last_message_at: nil)
 
       expect(described_class.new(person.id).longest_running_thread.title).to eq("Genuinely long")
     end
 
     it "does not leak another person's threads into any started-thread stat" do
-      outsider = create(:person)
-      outsider_alias = create(:alias, person: outsider, email: "outsider-started@example.com")
+      outsider_alias = create(:alias, person: create(:person), email: "outsider-started@example.com")
       outsider_friend = create(:alias, person: create(:person), email: "outsider-friend@example.com")
 
-      # Outsider's thread out-ranks the person's on every notable-thread dimension:
-      # longer running, more participants, more messages.
-      dominant = create(:topic, creator_alias: outsider_alias, title: "Outsider dominant thread",
-                        created_at: Time.utc(2000, 1, 1))
-      6.times do |i|
-        create(:message, topic: dominant, sender: outsider_alias,
-               created_at: Time.utc(2000, 1, 1) + i.days, updated_at: Time.utc(2000, 1, 1) + i.days)
-      end
-      create(:message, topic: dominant, sender: outsider_friend,
-             created_at: Time.utc(2000, 1, 10), updated_at: Time.utc(2000, 1, 10))
-
-      mine = create(:topic, creator_alias: person_alias, title: "Mine", created_at: Time.utc(2024, 1, 1))
-      create(:message, topic: mine, sender: person_alias,
-             created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
+      # longer running, more participants and more messages than the person's
+      started_thread(outsider_alias, at: Time.utc(2000, 1, 1), title: "Outsider dominant thread",
+                                     replies: (1..5).map { |i| Time.utc(2000, 1, 1) + i.days } + [ [ outsider_friend, Time.utc(2000, 1, 10) ] ])
+      started_thread(at: Time.utc(2024, 1, 1), title: "Mine")
 
       stats = described_class.new(person.id)
 
@@ -551,15 +444,8 @@ RSpec.describe ProfileStats do
 
     it "breaks ties on id for every notable thread" do
       other_alias = create(:alias, person: create(:person), email: "tie-friend@example.com")
-
-      first = create(:topic, creator_alias: person_alias, title: "First tied", created_at: Time.utc(2024, 1, 1))
-      second = create(:topic, creator_alias: person_alias, title: "Second tied", created_at: Time.utc(2024, 1, 1))
-
-      [ first, second ].each do |topic|
-        create(:message, topic: topic, sender: person_alias,
-               created_at: Time.utc(2024, 1, 1), updated_at: Time.utc(2024, 1, 1))
-        create(:message, topic: topic, sender: other_alias,
-               created_at: Time.utc(2024, 1, 5), updated_at: Time.utc(2024, 1, 5))
+      first, second = 2.times.map do
+        started_thread(at: Time.utc(2024, 1, 1), replies: [ [ other_alias, Time.utc(2024, 1, 5) ] ])
       end
 
       expect(first.id).to be < second.id

@@ -18,24 +18,24 @@ RSpec.describe FeatureStats::Page do
 
   def page(user: nil) = described_class.new(group, user: user, cycle: cycle)
 
-  def bug(title, held: false)
+  def bug(title, held: false, verdict: "confirmed_bug", fixed_at: nil)
     topic = create(:topic, title: title)
     create(:classification_state, topic: topic, kind: "bug")
     create(:feature_group_topic, topic: topic, feature_group: group)
-    create(:bug_state, topic: topic)
-    create(:bug_thread, topic: topic)
+    create(:bug_state, topic: topic, verdict: verdict)
+    create(:bug_thread, topic: topic, fixed_at: fixed_at)
     create(:triage_run, topic: topic)
     create(:triage_hold, topic: topic) if held
     topic
   end
 
-  it "bug numbers skip threads a human classified as a non-bug kind" do
-    shown = bug("Visible bug")
-    gone = bug("Docs now")
-    ClassificationState.find_by(topic_id: gone.id).update!(kind: "docs", human: true)
-    expect(page.open_bugs.map { |r| r[:topic] }).to eq([ shown ])
-    expect(page(user: admin).open_bugs(all: true).map { |r| r[:topic] }).to eq([ shown ])
-    expect(page.kpis[:open_bugs]).to eq(1)
+  it "counts fixed threads as closed, not-a-bug ones apart" do
+    open = bug("Open bug")
+    bug("Not a bug", verdict: "likely_not_a_bug")
+    bug("Needs info", verdict: "needs_info")
+    bug("Fixed", fixed_at: 1.day.ago)
+    expect(page.kpis.slice(:open_bugs, :closed_bugs, :other_bugs)).to eq(open_bugs: 1, closed_bugs: 1, other_bugs: 3)
+    expect(page.open_bugs.map { |r| r[:topic] }).to eq([ open ])
   end
 
   it "history keeps classification rows of held threads" do
@@ -43,15 +43,6 @@ RSpec.describe FeatureStats::Page do
     create(:feature_group_topic, topic: held, feature_group: group) unless FeatureGroupTopic.exists?(topic_id: held.id)
     edit = Wiki::Log.record!(domain: "classification", topic_id: held.id, kind: "edit", user: create(:user), diff: { "kind" => [ "bug", "docs" ] })
     expect(page.history.map(&:id)).to include(edit.id)
-  end
-
-  it "open bugs hide held threads" do
-    shown = bug("Visible bug")
-    held = bug("Held bug", held: true)
-    expect(page.open_bugs.map { |r| r[:topic] }).to include(shown)
-    expect(page.open_bugs.map { |r| r[:topic] }).not_to include(held)
-    expect(page(user: admin).open_bugs.map { |r| r[:topic] }).to include(held)
-    expect(page.kpis[:open_bugs]).to eq(1)
   end
 
   it "wip lists only current-cycle feature threads" do

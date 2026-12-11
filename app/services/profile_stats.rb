@@ -76,22 +76,23 @@ class ProfileStats
   # same person as both author and committer, and a team can have several members
   # on one commit. The role numbers below can and do sum to more than this.
   #
-  # Master only: a change backported to N stable branches is N extra commit rows
-  # for the same change, which would otherwise inflate this by N. See
+  # Canonical only, like the calendar: a change backported to N stable branches
+  # is N extra cherry-pick rows for the same change, which would otherwise
+  # inflate this by N. A stable-branch-only original counts. See
   # backport_credits for a separate count of the backports themselves.
   def commit_credits_total
     @commit_credits_total ||=
       if @person_ids.empty?
         0
       else
-        CommitPerson.where(source: @sources).joins(:commit).merge(Commit.on_master)
+        CommitPerson.where(source: @sources).joins(:commit).merge(Commit.canonical)
                     .where(person_id: @person_ids).distinct.count(:commit_id)
       end
   end
 
   def commit_credits_by_role
     @commit_credits_by_role ||= begin
-      counts = @person_ids.empty? ? {} : CommitPerson.where(source: @sources).joins(:commit).merge(Commit.on_master)
+      counts = @person_ids.empty? ? {} : CommitPerson.where(source: @sources).joins(:commit).merge(Commit.canonical)
                                                       .where(person_id: @person_ids).group(:role).count
       PROFILE_ROLE_ORDER.index_with { |role| counts[role].to_i }
     end
@@ -102,7 +103,7 @@ class ProfileStats
       if @person_ids.empty? || !@sources.include?(CommitterReviewer::SOURCE)
         0
       else
-        CommitPerson.committer_sourced.joins(:commit).merge(Commit.on_master)
+        CommitPerson.committer_sourced.joins(:commit).merge(Commit.canonical)
                     .where(person_id: @person_ids, role: "reviewer").distinct.count(:commit_id)
       end
   end

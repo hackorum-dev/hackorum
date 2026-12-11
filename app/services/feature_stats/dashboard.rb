@@ -255,31 +255,16 @@ module FeatureStats
       @node ? rel.where("fg.id IN (?)", @node.subtree_ids) : rel
     end
 
+    def bug_counts = @bug_counts ||= Bugs::Counts.new(@visibility, cycle: @cycle)
+
     def open_bug_rows
-      @open_bug_rows ||= begin
-        rel = bug_scope.joins("JOIN bug_states bs ON bs.topic_id = bug_threads.topic_id")
-                       .where(fixed_at: nil).where(reported_at: reported_range)
-                       .where(bs: { verdict: "confirmed_bug" })
-                       .where.not(topic_id: ClassificationState.hiding_bugs.select(:topic_id))
-        rel = rel.where(topic_id: @visibility.states.select(:topic_id)) unless @visibility.admin?
-        rel.pluck("bs.impact", *GROUP_COLS).map { |imp, g, a, c| { impact: imp, gid: g, aid: a, cid: c } }
-      end
+      @open_bug_rows ||= bug_scope.joins("JOIN bug_states bs ON bs.topic_id = bug_threads.topic_id")
+                                  .where("bs.id IN (?)", bug_counts.open.select(:id))
+                                  .pluck("bs.impact", *GROUP_COLS).map { |imp, g, a, c| { impact: imp, gid: g, aid: a, cid: c } }
     end
 
     def closed_bug_rows
-      @closed_bug_rows ||= begin
-        rel = bug_scope.where(fixed_at: reported_range)
-                       .where.not(topic_id: ClassificationState.hiding_bugs.select(:topic_id))
-        unless @visibility.admin?
-          hidden = BugState.where.not(topic_id: @visibility.states.select(:topic_id)).select(:topic_id)
-          rel = rel.where.not(topic_id: hidden).where.not(topic_id: TriageHold.active.select(:topic_id))
-        end
-        rel.pluck(*GROUP_COLS).map { |g, a, c| { gid: g, aid: a, cid: c } }
-      end
-    end
-
-    def reported_range
-      @cycle.ends_at ? (@cycle.starts_at...@cycle.ends_at) : (@cycle.starts_at..)
+      @closed_bug_rows ||= bug_scope.where(id: bug_counts.closed.select(:id)).pluck(*GROUP_COLS).map { |g, a, c| { gid: g, aid: a, cid: c } }
     end
 
     def bug_totals
@@ -362,7 +347,7 @@ module FeatureStats
       ids = thread_rows.map { |r| r[:topic_id] }
       return [] if ids.empty?
 
-      Message.where(topic_id: ids, created_at: reported_range)
+      Message.where(topic_id: ids, created_at: @cycle.range)
              .group(:topic_id, Arel.sql("to_char(messages.created_at, 'YYYY-MM')")).count
              .map { |(t, m), n| [ t, m, n ] }
     end

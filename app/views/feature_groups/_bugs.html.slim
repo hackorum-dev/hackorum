@@ -23,7 +23,7 @@ section.bug-card.fd-card
             td = [ r[:impact], r[:effect]&.tr("_", " ") ].compact.join(", ")
             td = r[:fixed] ? "fixed" : r[:waiting]
   p.fd-desc
-    - n = @kpis[:closed_bugs]
+    - n = @kpis[:other_bugs]
     - if @all_bugs
       = "Showing closed and not-a-bug threads too. "
       = link_to "Hide them", feature_group_path(@group.slug, tab: @tab, sort: @sort, dir: @dir)

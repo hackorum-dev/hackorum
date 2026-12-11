@@ -42,7 +42,8 @@ module FeatureStats
           commits: commit_scope.count,
           major: biggest_major,
           open_bugs: open_bug_states.count,
-          closed_bugs: closed_bug_count
+          closed_bugs: bug_counts.closed.count,
+          other_bugs: bug_states.count - open_bug_states.count
         }
       end
     end
@@ -104,10 +105,6 @@ module FeatureStats
           waiting: waiting_label(reported) }
       end
       rows.sort_by { |r| r[:reported_at] }
-    end
-
-    def closed_bug_count
-      @closed_bug_count ||= bug_states.count - open_bug_states.count
     end
 
     def versions
@@ -233,10 +230,9 @@ module FeatureStats
       @visibility.states.where(topic_id: topic_ids)
     end
 
-    def open_bug_states
-      bug_states.where(verdict: "confirmed_bug")
-                .where.not(topic_id: BugThread.where.not(fixed_at: nil).select(:topic_id))
-    end
+    def bug_counts = @bug_counts ||= Bugs::Counts.new(@visibility, topics: topic_ids)
+
+    def open_bug_states = bug_counts.open
 
     def waiting_label(reported)
       age = Time.current - reported

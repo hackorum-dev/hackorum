@@ -141,7 +141,7 @@ module Bugs
     end
 
     def open_confirmed
-      confirmed.where(self.class.open_sql)
+      @scope.where(Counts::OPEN_SQL)
     end
 
     def open_counts

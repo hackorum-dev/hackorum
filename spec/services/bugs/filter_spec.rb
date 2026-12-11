@@ -184,4 +184,25 @@ RSpec.describe Bugs::Filter do
     expect(board.total).to eq(1)
     expect(board.funnel).to include(confirmed: 1, replied: 1)
   end
+
+  describe "cycles" do
+    let(:from) { Time.utc(2026, 6, 1) }
+
+    before { create(:release_tag, name: "REL_19_BETA1", released_at: from) }
+
+    def bug(**thread)
+      state = create(:bug_state)
+      facts(state, **thread).topic_id
+    end
+
+    it "limits reported and fixed to the cycle, ignoring unknown keys", :aggregate_failures do
+      reported = bug(reported_at: from + 1.day)
+      bug(reported_at: from - 1.day)
+      fixed = bug(reported_at: from - 5.days, fixed_at: from + 1.day)
+      bug(reported_at: from - 50.days, fixed_at: from - 1.day)
+      expect(described_class.new("reported" => "pg20").apply(states).pluck(:topic_id)).to eq([ reported ])
+      expect(described_class.new("fixed" => "pg20").apply(states).pluck(:topic_id)).to eq([ fixed ])
+      expect(described_class.new("fixed" => "nope").to_h).to eq({})
+    end
+  end
 end

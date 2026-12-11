@@ -50,12 +50,13 @@ class ProfilePeriod
   def time_range = start_date.beginning_of_day..end_date.end_of_day
 
   def to_h
+    base = { start_date: start_date, end_date: end_date }
     case type
-    when :recent then { type: :recent }
-    when :year   then { type: :year, year: year }
-    when :day    then { type: :day, date: date }
-    when :week   then { type: :week, year: year, week: week, start_date: start_date, end_date: end_date }
-    when :month  then { type: :month, year: year, month: month }
+    when :recent then { type: :recent, **base }
+    when :year   then { type: :year, year: year, **base }
+    when :day    then { type: :day, date: date, **base }
+    when :week   then { type: :week, year: year, week: week, **base }
+    when :month  then { type: :month, year: year, month: month, **base }
     end
   end
 end

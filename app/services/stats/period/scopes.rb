@@ -47,6 +47,23 @@ module Stats
 
       def messages_between(from, to) = in_phase(Message.all, :created_at, :topic_id, from, to)
 
+      # person_id -> people they replied to or who replied to them, in the
+      # period's threads and window
+      def reply_partners(person_ids)
+        edges = Message.joins("JOIN messages parent ON parent.id = messages.reply_to_id")
+                       .where(topic_id: threads.select(:id), created_at: @period.start...@period.end_at)
+                       .where("messages.sender_person_id IN (:ids) OR parent.sender_person_id IN (:ids)", ids: person_ids)
+                       .pluck(Arel.sql("messages.sender_person_id"), Arel.sql("parent.sender_person_id"))
+        partners = Hash.new { |h, k| h[k] = Set.new }
+        edges.each do |a, b|
+          next if a == b
+
+          partners[a] << b if person_ids.include?(a)
+          partners[b] << a if person_ids.include?(b)
+        end
+        partners.transform_values(&:to_a)
+      end
+
       # person_id -> time of their first commit as committer, all history:
       # a commit bit is dated, so whether someone counts as a committer
       # depends on when the credit happened
@@ -72,6 +89,10 @@ module Stats
 
       def verdicts
         @verdicts ||= Verdicts.new(self)
+      end
+
+      def authorship
+        @authorship ||= Authorship.new(self)
       end
 
       # share of the commits with a thread that have a verdict; a commit

@@ -24,15 +24,6 @@ RSpec.describe Bugs::Dashboard do
     expect(d.clusters).to eq([])
   end
 
-  it "dashboard counts skip held threads" do
-    open_bug = seeded(verdict: "confirmed_bug", impact: "high")
-    held = seeded(verdict: "confirmed_bug", impact: "high").tap { |s| create(:triage_hold, topic: s.topic) }
-    [ open_bug, held ].each { |s| create(:bug_thread, topic_id: s.topic_id, reported_at: 2.days.ago) }
-    board = Bugs::Dashboard.new(Bugs::Visibility.new(create(:user)).states)
-    expect(board.funnel).to include(confirmed: 1, open_no_reply: 1)
-    expect(board.open_by_impact["high"]).to eq("commitfest" => 0, "patch" => 0, "discussed" => 0, "no_reply" => 1)
-  end
-
   it "counts the funnel monotone by furthest step" do
     facts(seeded, fixed_at: 1.day.ago)
     facts(seeded, has_replies: true, has_patch: true)

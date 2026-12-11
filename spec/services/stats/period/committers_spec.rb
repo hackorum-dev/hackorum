@@ -66,11 +66,4 @@ RSpec.describe Stats::Period::Committers do
     expect(nonzero(data[:monthly][:authored])["Alice"]).to eq("Jan 2026" => 1)
     expect(row("Alice")[:authors]).to eq(2)
   end
-
-  it "credits the committer when the only llm author is the committer" do
-    commit = create(:commit, committed_at: Time.zone.parse("2026-03-01 12:00"), branches: %w[REL_19_STABLE master])
-    create(:commit_person, commit: commit, person: fx.people["alice"], role: CommitPerson::COMMITTER, raw_name: "Alice", raw_email: "alice@example.com")
-    create(:commit_person, commit: commit, person: fx.people["alice"], role: "author", source: "llm", raw_name: "Alice", raw_email: "alice@example.com")
-    expect(nonzero(data[:monthly][:authored])["Alice"]).to eq("Jan 2026" => 1, "Mar 2026" => 1)
-  end
 end

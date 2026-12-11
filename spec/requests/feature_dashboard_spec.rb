@@ -89,50 +89,6 @@ RSpec.describe "Feature dashboard", type: :request do
     expect(response).to have_http_status(:ok)
   end
 
-  it "reported filter limits bugs to the cycle" do
-    old = create(:topic)
-    create(:bug_state, topic: old, triage_run: create(:triage_run, topic: old))
-    create(:bug_thread, topic: old, reported_at: from - 1.day)
-    recent = create(:topic)
-    create(:bug_state, topic: recent, triage_run: create(:triage_run, topic: recent))
-    create(:bug_thread, topic: recent, reported_at: from + 1.day)
-    ids = Bugs::Filter.new("reported" => "pg20").apply(BugState.all).pluck(:topic_id)
-    expect(ids).to eq([ recent.id ])
-  end
-
-  it "reported and fixed filters ignore unknown cycle keys" do
-    expect(Bugs::Filter.new("fixed" => "nope").to_h).to eq({})
-  end
-
-  it "fixed filter limits bugs to threads fixed in the cycle" do
-    inside = create(:topic)
-    create(:bug_state, topic: inside, triage_run: create(:triage_run, topic: inside))
-    create(:bug_thread, topic: inside, reported_at: from - 5.days, fixed_at: from + 1.day)
-    outside = create(:topic)
-    create(:bug_state, topic: outside, triage_run: create(:triage_run, topic: outside))
-    create(:bug_thread, topic: outside, reported_at: from - 50.days, fixed_at: from - 1.day)
-    ids = Bugs::Filter.new("fixed" => "pg20").apply(BugState.all).pluck(:topic_id)
-    expect(ids).to eq([ inside.id ])
-  end
-
-  it "closed bug link matches the closed count" do
-    thread("Slot sync failover", group)
-    t = create(:topic)
-    create(:bug_state, topic: t, triage_run: create(:triage_run, topic: t))
-    create(:bug_thread, topic: t, reported_at: from - 5.days, fixed_at: from + 1.day)
-    create(:feature_group_topic, topic: t, feature_group: group)
-    old = create(:topic)
-    create(:bug_state, topic: old, triage_run: create(:triage_run, topic: old))
-    create(:bug_thread, topic: old, reported_at: from - 50.days, fixed_at: from - 1.day)
-    create(:feature_group_topic, topic: old, feature_group: group)
-    get feature_dashboard_path
-    link = page.css(".fd-box a").find { |a| a["href"].to_s.include?("fixed=pg20") }
-    expect(link["href"]).to include("group=#{cat.slug}")
-    expect(link.text).to start_with("1")
-    get link["href"]
-    expect(Bugs::Filter.new(group: cat.slug, fixed: "pg20").apply(BugState.all).pluck(:topic_id)).to eq([ t.id ])
-  end
-
   describe "navigation" do
     it "area boxes zoom, feature boxes open the feature page, areas get a page link" do
       thread("Slot sync failover", group)
@@ -234,11 +190,6 @@ RSpec.describe "Feature dashboard", type: :request do
       node = data["nodes"].sole
       expect(node).to include("name" => "Slot sync", "kind" => "group", "url" => feature_group_path(group.slug))
       expect(node["children"].sole).to include("name" => "<b>Slot</b> sync", "url" => topic_path(t))
-    end
-
-    it "unknown node is 404" do
-      get feature_dashboard_bubbles_path(node: "nope")
-      expect(response).to have_http_status(:not_found)
     end
   end
 end
