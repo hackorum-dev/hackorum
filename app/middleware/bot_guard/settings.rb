@@ -1,8 +1,9 @@
 class BotGuard
   Settings = Data.define(
-    :mode, :cluster_mode, :trust_after, :cluster_window, :flag_for,
+    :mode, :cluster_mode, :cluster_window, :flag_for,
     :nonmember_cap, :untrusted_cap, :low_cap, :cluster_ips,
-    :regular_rpm, :crawler_rpm, :min_versions
+    :regular_rpm, :crawler_rpm, :min_versions,
+    :pow_bits, :verify_ttl, :visitor_cap, :verify_ua_mode, :verify_ua_max, :verify_ua_ips
   )
 
   class Settings
@@ -25,7 +26,6 @@ class BotGuard
       new(
         mode: parse_mode("BOT_GUARD", env["BOT_GUARD"], :on),
         cluster_mode: parse_mode("BOT_GUARD_CLUSTER", env["BOT_GUARD_CLUSTER"], :log),
-        trust_after: int.("BOT_GUARD_TRUST_AFTER", 1800),
         cluster_window: int.("BOT_GUARD_CLUSTER_WINDOW", 60),
         flag_for: int.("BOT_GUARD_FLAG_FOR", 600),
         nonmember_cap: nonmember,
@@ -34,7 +34,13 @@ class BotGuard
         cluster_ips: int.("BOT_GUARD_CLUSTER_IPS", 8),
         regular_rpm: int.("BOT_GUARD_REGULAR_RPM", 120),
         crawler_rpm: int.("BOT_GUARD_CRAWLER_RPM", 30),
-        min_versions: parse_versions(env["BOT_GUARD_MIN_VERSIONS"].presence || DEFAULT_MIN_VERSIONS)
+        min_versions: parse_versions(env["BOT_GUARD_MIN_VERSIONS"].presence || DEFAULT_MIN_VERSIONS),
+        pow_bits: int.("BOT_GUARD_POW_BITS", 15),
+        verify_ttl: int.("BOT_GUARD_VERIFY_TTL", 604_800),
+        visitor_cap: int.("BOT_GUARD_VISITOR_CAP", 2),
+        verify_ua_mode: parse_mode("BOT_GUARD_VERIFY_UA", env["BOT_GUARD_VERIFY_UA"], :on),
+        verify_ua_max: int.("BOT_GUARD_VERIFY_UA_MAX", 60),
+        verify_ua_ips: int.("BOT_GUARD_VERIFY_UA_IPS", 40)
       )
     end
 

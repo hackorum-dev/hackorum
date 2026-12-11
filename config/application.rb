@@ -28,6 +28,12 @@ module Hackorum
     require_relative "../app/middleware/bot_guard"
     config.middleware.insert_after ActionDispatch::Session::CookieStore, BotGuard
 
+    # Rack::Attack is only in the stack once its railtie initializer ran
+    initializer "bot_guard.check_endpoint", after: "rack-attack.middleware" do |app|
+      require_relative "../app/middleware/bot_guard/check_endpoint"
+      app.middleware.insert_after Rack::Attack, BotGuard::CheckEndpoint
+    end
+
     require_relative "../app/middleware/pending_migration_catcher"
     initializer "pending_migration_catcher.middleware", after: "active_record.migration_error" do |app|
       if app.config.active_record.migration_error

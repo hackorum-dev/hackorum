@@ -1,10 +1,9 @@
 require "rails_helper"
 
 RSpec.describe BotGuard::UaClusters do
-  let(:settings) { BotGuard::Settings.from_env({ "BOT_GUARD_CLUSTER_IPS" => "3" }, max_threads: 5) }
   let(:t) { Time.at(1_000_000) }
   let(:ua) { "Mozilla/5.0 test" }
-  subject(:clusters) { described_class.new(settings) }
+  subject(:clusters) { described_class.new(window: 60, ips: 3, flag_for: 600) }
 
   it "flags above the threshold" do
     3.times { |i| expect(clusters.observe(ua, "b#{i}", t)).to be(false) }
@@ -52,8 +51,23 @@ RSpec.describe BotGuard::UaClusters do
     expect(Rails.logger).to have_received(:info).with(/\Abot_guard unflagged/).once
   end
 
+  it "needs enough hits too" do
+    c = described_class.new(window: 60, ips: 3, flag_for: 600, hits: 5)
+    4.times { |i| expect(c.observe(ua, "b#{i}", t)).to be(false) }
+    expect(c.observe(ua, "b0", t)).to be(false)
+    expect(c.observe(ua, "b0", t)).to be(true)
+  end
+
+  it "logs its own unflag event" do
+    c = described_class.new(window: 60, ips: 3, flag_for: 600, unflag_event: "verify_unflagged")
+    allow(Rails.logger).to receive(:info)
+    4.times { |i| c.observe(ua, "b#{i}", t) }
+    c.flagged?(ua, t + 601)
+    expect(Rails.logger).to have_received(:info).with("bot_guard verify_unflagged ua=#{ua.inspect}").once
+  end
+
   it "bounds memory" do
-    small = described_class.new(settings, max_uas: 10)
+    small = described_class.new(window: 60, ips: 3, flag_for: 600, max_uas: 10)
     50.times { |i| small.observe("ua#{i}", "b", t) }
     expect(small.size).to be <= 10
   end

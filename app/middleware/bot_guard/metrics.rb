@@ -6,6 +6,8 @@ class BotGuard
 
     def self.flag = increment(:bot_guard_flags_total, {})
 
+    def self.verify(result) = increment(:bot_guard_verifications_total, result: result.to_s)
+
     def self.increment(name, tags)
       return unless Hackorum::Metrics.enabled?
 

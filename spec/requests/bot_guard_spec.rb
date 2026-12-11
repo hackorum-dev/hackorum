@@ -49,6 +49,60 @@ RSpec.describe "Bot guard", type: :request do
     expect(cookies["hk_v"]).to be_present
   end
 
+  it "puts the check script on an unverified guest page" do
+    get "/"
+
+    expect(response.body).to include('data-hk-mode="page"')
+    expect(response.body).to include("/hk/challenge")
+  end
+
+  it "leaves the check script off for verified guests and members" do
+    verify_cookie!
+    get "/"
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include("data-hk-mode")
+
+    log_in
+    get "/"
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include("data-hk-mode")
+  end
+
+  it "leaves the check script off for crawlers" do
+    get "/", headers: { "User-Agent" => perplexity }
+
+    expect(response).to have_http_status(:ok)
+    expect(response.body).not_to include("data-hk-mode")
+  end
+
+  it "serves the checking busy page to an unverified guest" do
+    fill(:untrusted, 2)
+    get "/"
+
+    expect(response).to have_http_status(:service_unavailable)
+    expect(response.body).to include('data-hk-mode="check"')
+    expect(response.body).to include('id="hk-status"')
+    expect(response.body).not_to include("data-hk-reload")
+  end
+
+  it "serves a no-reload busy page to a shed POST" do
+    fill(:untrusted, 2)
+    fill(:regular, 2)
+    post session_path, params: { email: "x@example.com", password: "nope" }
+
+    expect(response).to have_http_status(:service_unavailable)
+    expect(response.body).to include('data-hk-mode="check" data-hk-reload="false"')
+  end
+
+  it "serves the waiting busy page to a verified visitor" do
+    verify_cookie!
+    fill(:regular, 4)
+    get "/"
+
+    expect(response).to have_http_status(:service_unavailable)
+    expect(response.body).to include('data-hk-mode="wait"')
+  end
+
   it "tags a shed with the full pool and tier" do
     allow(BotGuard::Metrics).to receive(:shed).and_call_original
     fill(:untrusted, 2)
@@ -67,13 +121,82 @@ RSpec.describe "Bot guard", type: :request do
     expect(response).to have_http_status(:ok)
   end
 
-  it "serves a regular when untrusted slots are full" do
+  it "serves a verified visitor when untrusted slots are full" do
+    get "/"
+    verify_cookie!
+    fill(:untrusted, 2)
+    get "/"
+
+    expect(response).to have_http_status(:ok)
+  end
+
+  it "no longer trusts an aged cookie" do
     get "/"
     travel 31.minutes
     fill(:untrusted, 2)
     get "/"
 
+    expect(response).to have_http_status(:service_unavailable)
+  end
+
+  it "drops verification after the ttl" do
+    verify_cookie!
+    travel 7.days + 1.second
+    fill(:untrusted, 2)
+    get "/"
+
+    expect(response).to have_http_status(:service_unavailable)
+  end
+
+  it "lets verification beat an outdated UA" do
+    BotGuard.reset!(settings("BOT_GUARD_MIN_VERSIONS" => "chrome:151"))
+    verify_cookie!
+    fill(:untrusted, 1, low: true)
+    get "/", headers: { "User-Agent" => chrome }
+
     expect(response).to have_http_status(:ok)
+  end
+
+  it "keeps a verified crawler low" do
+    verify_cookie!
+    fill(:untrusted, 1, low: true)
+    get "/", headers: { "User-Agent" => perplexity }
+
+    expect(response).to have_http_status(:service_unavailable)
+  end
+
+  it "caps one verified visitor under load" do
+    allow(BotGuard::Metrics).to receive(:shed).and_call_original
+    visitor = verify_cookie!
+    2.times { expect(slots.acquire(:regular, low: false, visitor: visitor.id)).to be_present }
+    fill(:regular, 1)
+    get "/"
+
+    expect(response).to have_http_status(:service_unavailable)
+    expect(BotGuard::Metrics).to have_received(:shed).with("visitor_cap", tier: :regular)
+  end
+
+  it "marks who should run the check" do
+    guard = BotGuard.new(->(_env) { [ 200, {}, [ "ok" ] ] })
+    call = lambda do |ua, cookie = nil|
+      env = Rack::MockRequest.env_for("/", "HTTP_USER_AGENT" => ua, "HTTP_COOKIE" => cookie).merge(Rails.application.env_config)
+      guard.call(env).last.close
+      env.values_at("hackorum.bot_guard.verified", "hackorum.bot_guard.check")
+    end
+
+    expect(call.(chrome)).to eq([ false, true ])
+    expect(call.(perplexity)).to eq([ false, nil ])
+    verify_cookie!
+    expect(call.(chrome, "hk_v=#{Rack::Utils.escape(cookies['hk_v'])}")).to eq([ true, nil ])
+  end
+
+  it "logs visitor and verification on shed" do
+    BotGuard.reset!(settings("BOT_GUARD" => "log"))
+    allow(Rails.logger).to receive(:info).and_call_original
+    fill(:untrusted, 2)
+    get "/"
+
+    expect(Rails.logger).to have_received(:info).with(/would_shed reason=untrusted_cap tier=untrusted .* visitor=\h{32} verified=false/)
   end
 
   it "serves a member when non-member slots are full" do
@@ -124,7 +247,7 @@ RSpec.describe "Bot guard", type: :request do
     _status, _headers, body = guard.call(env)
 
     expect(env["hackorum.bot_guard.tier"]).to eq(:untrusted)
-    expect(slots.counts).to eq(nonmember: 1, untrusted: 0, low: 0)
+    expect(slots.counts).to eq(nonmember: 1, untrusted: 0, low: 0, visitors: 0)
     body.close
     expect(slots.counts.values).to all(eq(0))
   end
@@ -204,7 +327,7 @@ RSpec.describe "Bot guard", type: :request do
     _status, _headers, body = guard.call(env)
 
     expect(env["hackorum.bot_guard.tier"]).to eq(:untrusted)
-    expect(slots.counts).to eq(nonmember: 1, untrusted: 1, low: 0)
+    expect(slots.counts).to eq(nonmember: 1, untrusted: 1, low: 0, visitors: 0)
     body.close
     body.close
     expect(slots.counts.values).to all(eq(0))

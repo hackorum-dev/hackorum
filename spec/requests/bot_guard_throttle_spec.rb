@@ -20,8 +20,7 @@ RSpec.describe "Bot guard throttles", type: :request do
   before { use_settings }
 
   it "throttles a busy regular" do
-    get "/"
-    travel 31.minutes
+    verify_cookie!
     3.times do
       get "/"
       expect(response).to have_http_status(:ok)
@@ -85,6 +84,18 @@ RSpec.describe "Bot guard throttles", type: :request do
       post session_path, params: { email: "x@example.com", password: "nope" }, env: { "REMOTE_ADDR" => "198.51.100.1" }
       expect(response).not_to have_http_status(:too_many_requests)
     end
+  end
+
+  it "throttles check requests per IP" do
+    30.times do
+      get "/hk/challenge", env: { "REMOTE_ADDR" => "198.51.100.1" }
+      expect(response).to have_http_status(:ok)
+    end
+    get "/hk/challenge", env: { "REMOTE_ADDR" => "198.51.100.1" }
+    expect(response).to have_http_status(:too_many_requests)
+
+    get "/hk/challenge", env: { "REMOTE_ADDR" => "198.51.100.2" }
+    expect(response).to have_http_status(:ok)
   end
 
   it "counts a crawler 429 as a shed" do

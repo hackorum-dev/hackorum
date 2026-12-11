@@ -5,7 +5,8 @@ RSpec.describe BotGuard::Settings do
     s = described_class.from_env({}, max_threads: 5)
 
     expect(s).to have_attributes(
-      nonmember_cap: 4, untrusted_cap: 2, low_cap: 1, trust_after: 1800, cluster_ips: 8,
+      nonmember_cap: 4, untrusted_cap: 2, low_cap: 1, pow_bits: 15, verify_ttl: 604_800, visitor_cap: 2, verify_ua_mode: :on,
+      verify_ua_max: 60, verify_ua_ips: 40, cluster_ips: 8,
       flag_for: 600, regular_rpm: 120, crawler_rpm: 30, mode: :on, cluster_mode: :log
     )
   end
@@ -27,6 +28,13 @@ RSpec.describe BotGuard::Settings do
     s = described_class.from_env(env, max_threads: 5)
 
     expect(s).to have_attributes(mode: :log, untrusted_cap: 3, min_versions: { "chrome" => 140, "safari" => 19 })
+  end
+
+  it "reads proof overrides" do
+    env = { "BOT_GUARD_POW_BITS" => "8", "BOT_GUARD_VERIFY_UA" => "log", "BOT_GUARD_VISITOR_CAP" => "3" }
+    s = described_class.from_env(env, max_threads: 5)
+
+    expect(s).to have_attributes(pow_bits: 8, verify_ua_mode: :log, visitor_cap: 3)
   end
 
   it "falls back on junk with a warning" do

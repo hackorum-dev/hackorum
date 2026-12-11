@@ -41,22 +41,22 @@ RSpec.describe BotGuard::Slots do
     expect(token).to be_present
     slots.release(token)
     slots.release(tokens.pop)
-    expect(slots.counts).to eq(nonmember: 0, untrusted: 0, low: 0)
+    expect(slots.counts).to eq(nonmember: 0, untrusted: 0, low: 0, visitors: 0)
   end
 
   it "does not count members" do
     slots.release(slots.acquire(:member, low: false))
-    expect(slots.counts).to eq(nonmember: 0, untrusted: 0, low: 0)
+    expect(slots.counts).to eq(nonmember: 0, untrusted: 0, low: 0, visitors: 0)
   end
 
   it "is thread safe" do
-    max = { nonmember: 0, untrusted: 0, low: 0 }
+    max = { nonmember: 0, untrusted: 0, low: 0, visitors: 0 }
     lock = Mutex.new
     threads = 20.times.map do |i|
       Thread.new do
         1000.times do
-          tier, low = [ [ :regular, false ], [ :untrusted, false ], [ :untrusted, true ] ][i % 3]
-          token = slots.acquire(tier, low: low)
+          tier, low, visitor = [ [ :regular, false ], [ :untrusted, false ], [ :untrusted, true ], [ :regular, false, "v#{i % 2}" ] ][i % 4]
+          token = slots.acquire(tier, low: low, visitor: visitor)
           next unless token
           lock.synchronize { slots.counts.each { |k, v| max[k] = [ max[k], v ].max } }
           slots.release(token)
@@ -64,9 +64,28 @@ RSpec.describe BotGuard::Slots do
       end
     end
     threads.each(&:join)
-    expect(slots.counts).to eq(nonmember: 0, untrusted: 0, low: 0)
+    expect(slots.counts).to eq(nonmember: 0, untrusted: 0, low: 0, visitors: 0)
     expect(max[:nonmember]).to be <= settings.nonmember_cap
     expect(max[:untrusted]).to be <= settings.untrusted_cap
     expect(max[:low]).to be <= settings.low_cap
+  end
+
+  it "lets one visitor use a quiet pool" do
+    3.times { expect(slots.acquire(:regular, low: false, visitor: "v")).to be_present }
+  end
+
+  it "caps a visitor when the pool is nearly full" do
+    2.times { slots.acquire(:regular, low: false, visitor: "v") }
+    slots.acquire(:regular, low: false)
+    expect(slots.acquire_with_reason(:regular, low: false, visitor: "v")).to eq([ nil, "visitor_cap" ])
+    expect(slots.acquire(:regular, low: false, visitor: "w")).to be_present
+  end
+
+  it "frees a visitor slot on release" do
+    tokens = 2.times.map { slots.acquire(:regular, low: false, visitor: "v") }
+    slots.release(tokens.pop)
+    expect(slots.counts[:visitors]).to eq(1)
+    slots.release(tokens.pop)
+    expect(slots.counts).to eq(nonmember: 0, untrusted: 0, low: 0, visitors: 0)
   end
 end

@@ -21,6 +21,7 @@ html data-theme="light"
       meta[name="turbo-prefetch" content="false"]
     = csrf_meta_tags
     = csp_meta_tag
+    = bot_guard_check_tag
     = yield :head
     link[rel="icon" href="/icon.png" type="image/png"]
     link[rel="apple-touch-icon" href="/icon.png"]

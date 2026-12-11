@@ -35,6 +35,7 @@ if Hackorum::Metrics.enabled?
       counter :bot_guard_requests_total, comment: "Requests seen by the bot guard", tags: %i[tier]
       counter :bot_guard_shed_total,     comment: "Requests shed by the bot guard", tags: %i[reason tier]
       counter :bot_guard_flags_total,    comment: "UAs flagged by clustering"
+      counter :bot_guard_verifications_total, comment: "Browser proof verifications", tags: %i[result]
     end
 
     collect do

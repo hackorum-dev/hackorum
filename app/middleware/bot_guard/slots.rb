@@ -6,14 +6,15 @@ class BotGuard
       @nonmember = 0
       @untrusted = 0
       @low = 0
+      @visitors = Hash.new(0)
     end
 
-    def acquire(tier, low:)
-      acquire_with_reason(tier, low:).first
+    def acquire(tier, low:, visitor: nil)
+      acquire_with_reason(tier, low:, visitor:).first
     end
 
     # [token, nil] or [nil, name of the full pool]
-    def acquire_with_reason(tier, low:)
+    def acquire_with_reason(tier, low:, visitor: nil)
       return [ :member, nil ] if tier == :member
 
       @mutex.synchronize do
@@ -27,6 +28,14 @@ class BotGuard
           @low += 1 if low
           @nonmember += 1
           [ low ? :low : :untrusted, nil ]
+        elsif visitor
+          if @visitors[visitor] >= @settings.visitor_cap && @nonmember >= @settings.nonmember_cap - 1
+            return [ nil, "visitor_cap" ]
+          end
+
+          @visitors[visitor] += 1
+          @nonmember += 1
+          [ [ :regular, visitor ], nil ]
         else
           @nonmember += 1
           [ :regular, nil ]
@@ -39,6 +48,10 @@ class BotGuard
         case token
         when :regular
           @nonmember -= 1
+        when Array
+          @nonmember -= 1
+          visitor = token.last
+          @visitors.delete(visitor) if (@visitors[visitor] -= 1) <= 0
         when :untrusted
           @nonmember -= 1
           @untrusted -= 1
@@ -51,7 +64,7 @@ class BotGuard
     end
 
     def counts
-      @mutex.synchronize { { nonmember: @nonmember, untrusted: @untrusted, low: @low } }
+      @mutex.synchronize { { nonmember: @nonmember, untrusted: @untrusted, low: @low, visitors: @visitors.size } }
     end
   end
 end

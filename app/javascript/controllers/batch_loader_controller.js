@@ -37,14 +37,26 @@ export default class extends Controller {
 
   async fetchAndInjectBatch(ids, signal) {
     const url = `${this.urlValue}?ids=${ids.join(",")}`
-    try {
-      const response = await fetch(url, { signal })
-      if (!response.ok) return
-      const html = await response.text()
-      this.injectBatch(html)
-    } catch (e) {
-      if (e.name === "AbortError") return
-      console.warn("batch load failed", e)
+    for (let attempt = 0; ; attempt++) {
+      let html
+      try {
+        const response = await fetch(url, { signal })
+        if (response.ok) html = await response.text()
+        else if (response.status !== 503) return
+      } catch (e) {
+        if (e.name === "AbortError") return
+        if (attempt >= 3) {
+          console.warn("batch load failed", e)
+          return
+        }
+      }
+      if (html !== undefined) {
+        this.injectBatch(html)
+        return
+      }
+      if (attempt >= 3) return
+      await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt + Math.random() * 500))
+      if (signal.aborted) return
     }
   }
 

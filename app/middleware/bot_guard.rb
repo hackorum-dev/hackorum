@@ -1,9 +1,9 @@
 class BotGuard
-  EXEMPT = %r{\A/(?:api/|assets/|favicon|robots\.txt\z|(?:up|cable|metrics)(?:[/.]|\z))}
+  EXEMPT = %r{\A/(?:api/|assets/|hk/|favicon|robots\.txt\z|(?:up|cable|metrics)(?:[/.]|\z))}
   CAP_EXEMPT = %r{\A/(?:auth/|(?:session|registration|verify|password)(?:[/.]|\z))}
   HTML = "text/html; charset=utf-8".freeze
 
-  State = Data.define(:settings, :slots, :clusters)
+  State = Data.define(:settings, :slots, :clusters, :verify_clusters)
 
   STATE_LOCK = Mutex.new
 
@@ -27,10 +27,29 @@ class BotGuard
       (@pages ||= {})[name] ||= File.read(Rails.public_path.join(name)).freeze
     end
 
+    def check_script
+      @check_script ||= File.read(File.expand_path("bot_guard/check.js", __dir__)).freeze
+    end
+
+    def busy_page(kind, reload: true)
+      (@busy_pages ||= {})[[ kind, reload ]] ||= begin
+        tag = %(<script data-hk-mode="#{kind}"#{' data-hk-reload="false"' unless reload}>#{check_script}</script>)
+        page("503-busy.html").sub("<!-- hk-script -->") { tag }.freeze
+      end
+    end
+
     private
 
     def build_state(settings)
-      State.new(settings:, slots: Slots.new(settings), clusters: UaClusters.new(settings))
+      State.new(
+        settings:,
+        slots: Slots.new(settings),
+        clusters: UaClusters.new(window: settings.cluster_window, ips: settings.cluster_ips, flag_for: settings.flag_for),
+        verify_clusters: UaClusters.new(
+          window: settings.cluster_window, ips: settings.verify_ua_ips, flag_for: settings.flag_for,
+          hits: settings.verify_ua_max, unflag_event: "verify_unflagged"
+        )
+      )
     end
   end
 
@@ -47,7 +66,7 @@ class BotGuard
       Rails.logger.error("bot_guard error #{e.class}: #{e.message}")
       :pass
     end
-    return verdict if verdict.is_a?(Array)
+    return verdict if verdict.is_a?(Array) && verdict.first.is_a?(Integer)
     return @app.call(env) if verdict == :pass || verdict == :member
 
     serve_with_slot(env, state.slots, verdict)
@@ -55,7 +74,7 @@ class BotGuard
 
   private
 
-  # rack response, :pass (no slot) or a slot token; must not call the app
+  # rack response, :pass (no slot) or a slot token (may be an Array); must not call the app
   def admit(env, state)
     settings = state.settings
     return :pass if settings.mode == :off || EXEMPT.match?(env["PATH_INFO"].to_s)
@@ -64,23 +83,23 @@ class BotGuard
     now = Time.current
     ua = request.user_agent.to_s
     info = UaInfo.new(ua, settings.min_versions)
-    visitor = VisitorCookie.read(request.cookie_jar, now)
     # set up front so shed and 406 answers carry it too
-    VisitorCookie.issue(request.cookie_jar, now) unless visitor
+    visitor = VisitorCookie.read(request.cookie_jar, now) || VisitorCookie.issue(request.cookie_jar, now)
+    verified = visitor.verified?(now, settings.verify_ttl)
 
     if info.unsupported?(request)
       if settings.mode == :on
-        log("shed", request, ua, reason: "unsupported")
+        log("shed", request, ua, visitor, verified, reason: "unsupported")
         Metrics.shed("unsupported")
         return [ 406, { "content-type" => HTML }, [ self.class.page("406-unsupported-browser.html") ] ]
       end
-      log("would_shed", request, ua, reason: "unsupported")
+      log("would_shed", request, ua, visitor, verified, reason: "unsupported")
     end
 
-    tier, low = classify(state, request, ua, info, visitor, now)
+    tier, low = classify(state, request, ua, info, verified, now)
     env["hackorum.bot_guard.tier"] = tier
     env["hackorum.bot_guard.low"] = low
-    env["hackorum.bot_guard.visitor_id"] = visitor&.first
+    env["hackorum.bot_guard.visitor_id"] = visitor.id
     env["hackorum.bot_guard.crawler"] = info.crawler_family
     Metrics.request(tier)
 
@@ -88,16 +107,17 @@ class BotGuard
     if CAP_EXEMPT.match?(request.path) && tier != :member
       token, reason = state.slots.acquire_with_reason(:regular, low: false)
     else
-      token, reason = state.slots.acquire_with_reason(tier, low: low)
+      token, reason = state.slots.acquire_with_reason(tier, low:, visitor: (visitor.id if tier == :regular))
     end
     return token if token
 
     if settings.mode == :on
-      log("shed", request, ua, reason:, tier:)
+      log("shed", request, ua, visitor, verified, reason:, tier:)
       Metrics.shed(reason, tier:)
-      return [ 503, { "content-type" => HTML, "retry-after" => "5" }, [ self.class.page("503-busy.html") ] ]
+      page = self.class.busy_page(env["hackorum.bot_guard.check"] ? :check : :wait, reload: request.get? || request.head?)
+      return [ 503, { "content-type" => HTML, "retry-after" => "5" }, [ page ] ]
     end
-    log("would_shed", request, ua, reason:, tier:)
+    log("would_shed", request, ua, visitor, verified, reason:, tier:)
     :pass
   end
 
@@ -112,7 +132,7 @@ class BotGuard
     slots.release(token) unless proxied
   end
 
-  def classify(state, request, ua, info, visitor, now)
+  def classify(state, request, ua, info, verified, now)
     if request.session[:user_id].present?
       user = User.from_session(request.session)
       request.env["hackorum.bot_guard.user"] = user
@@ -120,14 +140,13 @@ class BotGuard
     end
 
     crawler = info.crawler_family
-    aged = visitor && now - visitor.last > state.settings.trust_after
-    tier = aged && crawler.nil? ? :regular : :untrusted
-    observe(state, request, ua, now) if tier == :untrusted
+    request.env["hackorum.bot_guard.verified"] = verified
+    return [ :regular, false ] if verified && crawler.nil?
 
+    request.env["hackorum.bot_guard.check"] = true unless crawler
+    observe(state, request, ua, now)
     flagged = state.settings.cluster_mode == :on && state.clusters.flagged?(ua, now)
-    tier = :untrusted if flagged
-    low = tier == :untrusted && (crawler.present? || flagged || info.outdated?)
-    [ tier, low ]
+    [ :untrusted, crawler.present? || flagged || info.outdated? ]
   end
 
   def observe(state, request, ua, now)
@@ -138,10 +157,11 @@ class BotGuard
     Rails.logger.info("bot_guard #{state.settings.cluster_mode == :on ? 'flagged' : 'would_flag'} ua=#{ua.inspect}")
   end
 
-  def log(event, request, ua, reason:, tier: nil)
+  def log(event, request, ua, visitor, verified, reason:, tier: nil)
     tier_field = " tier=#{tier}" if tier
     Rails.logger.info(
-      "bot_guard #{event} reason=#{reason}#{tier_field} path=#{request.path} ua=#{ua.inspect} ip=#{self.class.ip_bucket(request.remote_ip)}"
+      "bot_guard #{event} reason=#{reason}#{tier_field} path=#{request.path} ua=#{ua.inspect} " \
+      "ip=#{self.class.ip_bucket(request.remote_ip)} visitor=#{visitor.id} verified=#{verified}"
     )
   end
 end

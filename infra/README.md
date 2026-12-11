@@ -584,13 +584,18 @@ Area pass export (offline): `bin/rails runner script/feature_area_export.rb OUT.
 `BotGuard` (Rack middleware, `app/middleware/bot_guard.rb`) keeps puma threads free for logged-in users when
 scrapers flood the site.
 Every request gets a tier:
-member (logged in), regular (visitor cookie `hk_v` older than 30 min), untrusted (everything else).
+member (logged in), regular (visitor cookie `hk_v` verified by the browser check), untrusted (everything else).
+The check is a small proof of work (`/hk/challenge`, `/hk/verify`), run by an inline script on guest pages and on the busy page.
+Crawlers skip it. A verified cookie is valid for 7 days, there is no cookie aging.
+`/hk/verify` also flags a UA that verifies from too many IPs, see `verify_ua`.
 Crawlers, outdated browsers and UAs seen from too many IPs (clustering) are low priority within untrusted.
 Per worker, with 5 threads: members always have 1 thread no one else can take, non-members get at most 4,
 untrusted at most 2, low priority at most 1.
+A visitor gets at most 2 requests in flight per worker, enforced only while the worker has fewer than 2 free non-member slots (`visitor_cap`).
 Over the cap the request gets a fast 503 (`public/503-busy.html`).
 Rack::Attack adds per-minute limits: 120 per regular visitor, 30 per crawler family per worker,
-10 login/registration/password POSTs per IP. Members are never capped or throttled.
+10 login/registration/password POSTs per IP, 30 `/hk/challenge` and `/hk/verify` requests together per IP
+(about 15 checks per minute per IP per worker). Members are never capped or throttled.
 All counters are per worker, nothing is shared.
 
 ### Knobs
@@ -601,26 +606,38 @@ Group vars (`all.yml`, override per env in `group_vars/<env>/vars.yml`), rendere
   instead of answering 503/429. Keep it quoted, but an unquoted `off` (a YAML boolean) works too.
 - `bot_guard_cluster_mode`: same values, `"log"` by default. In `log` clustering only logs `would_flag`.
 - `bot_guard_env`: the rest, key without the `BOT_GUARD_` prefix, for example
-  `bot_guard_env: { cluster_ips: 12, trust_after: 900 }`.
-  Keys: `trust_after` (s, 1800), `reserve` (1), `untrusted` (2), `low` (1), `cluster_window` (s, 60),
-  `cluster_ips` (8 per worker), `flag_for` (s, 600), `regular_rpm` (120), `crawler_rpm` (30),
+  `bot_guard_env: { cluster_ips: 12, pow_bits: 18 }`.
+  Keys: `reserve` (1), `untrusted` (2), `low` (1), `cluster_window` (s, 60),
+  `cluster_ips` (8 per worker), `pow_bits` (15), `verify_ttl` (s, 604800), `visitor_cap` (2),
+  `verify_ua` (`on`/`log`/`off`, `on`), `verify_ua_max` (60), `verify_ua_ips` (40), `flag_for` (s, 600), `regular_rpm` (120), `crawler_rpm` (30),
   `min_versions` (`chrome:131,edge:131,firefox:133,safari:18`). Junk values fall back to the default.
+  `verify_ua_max`/`verify_ua_ips`: a UA is flagged (for `flag_for`) when, within `cluster_window`, it has more than
+  `verify_ua_max` valid verifies from more than `verify_ua_ips` distinct IP buckets, per worker.
 
 ### Watching it
 
     DCH="sudo docker compose -f /srv/hackorum/compose/compose.yml"
     $DCH logs web --since 30m 2>&1 | grep -oE 'bot_guard [a-z_]+ reason=[a-z_]+( tier=[a-z]+)?' | sort | uniq -c
     $DCH logs web --since 30m 2>&1 | grep -E 'bot_guard (would_flag|flagged|unflagged)' | sort | uniq -c | sort -rn | head
+    $DCH logs web --since 30m 2>&1 | grep -E 'bot_guard (verify_flagged|would_flag_verify|verify_unflagged)' | sort | uniq -c | sort -rn | head
     $DCH logs web --since 30m 2>&1 | grep -E 'bot_guard would_throttle|rack_attack throttle=site/' | grep -oE 'rule=[^ ]+|throttle=[^ ]+' | sort | uniq -c
     $DCH logs web --since 30m 2>&1 | grep 'bot_guard error'      # must be empty: the guard fails open, but says so here
 
-Grafana dashboard "Bot guard": requests by tier, sheds by reason and tier, UA flags.
-Alert `BotGuardShedding`: capacity sheds (`*_cap` reasons) above 1/s for 10 minutes, so an attack is going on.
+Grafana dashboard "Bot guard": requests by tier, sheds by reason and tier, UA flags, verifications by result (`ok`, `bad`, `flagged`).
+The `reason=visitor_cap` sheds are one visitor hogging a worker, a few are normal.
+Alert `BotGuardShedding`: capacity sheds (`*_cap` reasons, `visitor_cap` too) above 1/s for 10 minutes, so an attack is going on.
 
 Emergency off without a deploy (the next deploy renders `.env` again, so commit `bot_guard_mode: "off"` too):
 
     sudo sed -i 's/^BOT_GUARD=.*/BOT_GUARD=off/' /srv/hackorum/compose/.env
     $DCH up -d web
+
+### Rollout of the browser check (2026-12, delete once done)
+
+Deploy with `scope=site`, not `deploy`: the platform role has to copy the updated `bot-guard.json`
+(verifications panel). Every guest is unverified until their next page view, so expect a burst of
+`/hk/challenge` and `/hk/verify` right after. If `verify_flagged` hits real users, switch the UA check to
+log only (`bot_guard_env: { verify_ua: "log" }`) and look at `would_flag_verify`.
 
 ### Rollout (2026-12, delete once done)
 

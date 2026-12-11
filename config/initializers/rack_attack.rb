@@ -42,7 +42,8 @@ class Rack::Attack
   {
     "site/regular" => [ ->(s) { s.regular_rpm }, ->(req) { req.env["hackorum.bot_guard.tier"] == :regular && req.env["hackorum.bot_guard.visitor_id"] } ],
     "site/crawler" => [ ->(s) { s.crawler_rpm }, ->(req) { req.env["hackorum.bot_guard.tier"] != :member && req.env["hackorum.bot_guard.crawler"] } ],
-    "site/login" => [ ->(_s) { 10 }, ->(req) { req.post? && LOGIN_POSTS.include?(req.path) && req.env["hackorum.bot_guard.tier"] != :member && remote_ip_bucket(req) } ]
+    "site/login" => [ ->(_s) { 10 }, ->(req) { req.post? && LOGIN_POSTS.include?(req.path) && req.env["hackorum.bot_guard.tier"] != :member && remote_ip_bucket(req) } ],
+    "site/verify" => [ ->(_s) { 30 }, ->(req) { req.path.start_with?("/hk/") && remote_ip_bucket(req) } ]
   }.each do |name, (limit, discriminator)|
     throttle(name, limit: ->(_req) { limit.call(BotGuard.state.settings) }, period: PERIOD) do |req|
       discriminator.call(req) if BotGuard.state.settings.mode == :on
