@@ -381,7 +381,7 @@ without it the backups are unreadable.
 Create the checks and put the ping URLs (no trailing slash) into the vault:
 - `vault_healthchecks_backup_url`: period 1 day, grace 3 hours (nightly at 02:00 + up to 5 min delay).
 - `vault_healthchecks_restore_url`: period 2 days, grace 3 hours (staging restore: Mon-Sat 04:00, Sundays are the wipe drill or nothing).
-- `vault_healthchecks_monthly_url`: period 1 month, grace 1 day.
+- `vault_healthchecks_monthly_url`: period 1 day, grace 3 hours (daily at 05:00).
 - `vault_healthchecks_mail_backup_url` (optional, prod): period 1 hour, grace 1 hour.
 
 Scripts ping `<url>/start`, `<url>` on success and `<url>/fail` on failure.
@@ -402,8 +402,9 @@ Timers exist on both envs but are enabled only if `backup_enabled` (staging fals
   check once with `--dry-run` that neither lists a snapshot of the other.
 - `hackorum-restic-check.timer`: Saturday 03:00, `restic_check.sh` (`restic check --read-data-subset=10%`); a failure
   pings `vault_healthchecks_backup_url/fail`, so it shows up on the backup check.
-- `hackorum-monthly-dumps.timer`: 1st of the month 02:15, public/private SQL dumps into `<dumps root>/public` and
-  `<dumps root>/private` (public is served on `dumps_host`).
+- `hackorum-monthly-dumps.timer`: daily 05:00, public/private SQL dumps into `<dumps root>/public` and
+  `<dumps root>/private` (public is served on `dumps_host`). One set per month, each run replaces the current one.
+  The nightly restic backup skips the set of the current month, it is added once the month is over.
 
 Manual run and inspection:
 

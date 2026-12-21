@@ -33,7 +33,10 @@ for db in hackorum umami; do
   mv "$DUMPS/$db.dump.tmp" "$DUMPS/$db.dump"
 done
 
+# split dumps of the current month change daily and gzip does not dedup: only finished months
 restic backup --quiet --retry-lock 30m --tag nightly \
+  --exclude "$HACKORUM_DUMPS_ROOT/*/*-$(date +%Y-%m).sql.gz" \
+  --exclude "$HACKORUM_DUMPS_ROOT/*/*.tmp" \
   --exclude "$HACKORUM_ROOT/data/mail-logs" \
   "$HACKORUM_DUMPS_ROOT" \
   "$HACKORUM_MAIL_DATA" \

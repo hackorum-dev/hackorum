@@ -32,7 +32,7 @@ Useful commands:
 * Import postgres commit history: `task commit-import` (expects a checkout in `./postgres`, override with `PG_REPO=/path/to/postgres`; extra importer args after `--`, e.g. `-- --limit 100`)
 * Other targets: `task dev-detach` / `task down` / `task logs` / `task db-reset` / `task psql`
 
-Public database dumps (schema + public data) are published at https://dumps.hackorum.dev/
+Public database dumps (schema + public data) are published at https://dumps.hackorum.dev/, the files of the current month are refreshed daily.
 
 ### Incoming email simulator
 

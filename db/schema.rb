@@ -1514,7 +1514,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_11_100500) do
     t.string "relation", default: "same_bug", null: false
     t.index ["other_topic_id"], name: "index_triage_links_on_other_topic_id"
     t.index ["topic_id", "other_topic_id"], name: "index_triage_links_on_topic_id_and_other_topic_id", unique: true
-    t.check_constraint "relation::text = ANY (ARRAY['same_bug'::character varying::text, 'fix_together'::character varying::text])", name: "triage_links_relation"
+    t.check_constraint "relation::text = ANY (ARRAY['same_bug'::character varying, 'fix_together'::character varying]::text[])", name: "triage_links_relation"
     t.check_constraint "topic_id < other_topic_id", name: "triage_links_ordered"
   end
 

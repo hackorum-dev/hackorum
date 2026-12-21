@@ -165,13 +165,21 @@ tasks:
     cmds:
       - |
         mkdir -p "{{.DUMP_DIR}}"
+        list=$(curl -fsS -H 'Accept: application/json' "{{.DUMPS_URL}}/") || exit 1
+        # same name, new content every day: cache and resume only the same version
         for f in schema-{{.MONTH}}.sql.gz public-data-{{.MONTH}}.sql.gz; do
-          if [ -f "{{.DUMP_DIR}}/$f" ]; then echo "Using cached $f"; continue; fi
+          out="{{.DUMP_DIR}}/$f"
+          version=$(echo "$list" | grep -o "\"name\":\"$f\"[^}]*" | grep -o '"mod_time":"[^"]*"' | tr -dc 0-9)
+          [ -n "$version" ] || { echo "no mod_time for $f"; exit 1; }
+          if [ -f "$out" ] && [ "$(cat "$out.version" 2>/dev/null)" = "$version" ]; then echo "Using cached $f"; continue; fi
           echo "Downloading $f..."
-          curl -fL -C - -o "{{.DUMP_DIR}}/$f.part" "{{.DUMPS_URL}}/$f" || { echo "download of $f failed"; exit 1; }
-          mv "{{.DUMP_DIR}}/$f.part" "{{.DUMP_DIR}}/$f"
+          find "{{.DUMP_DIR}}" -maxdepth 1 -name "$f*.part" ! -name "$f.$version.part" -delete
+          curl -fL -C - -o "$out.$version.part" "{{.DUMPS_URL}}/$f" || { echo "download of $f failed"; exit 1; }
+          rm -f "$out.version"
+          mv "$out.$version.part" "$out"
+          echo "$version" > "$out.version"
         done
-        find "{{.DUMP_DIR}}" -maxdepth 1 -name '*.sql.gz' ! -name '*-{{.MONTH}}.sql.gz' -delete
+        find "{{.DUMP_DIR}}" -maxdepth 1 -name '*.sql.gz*' ! -name '*-{{.MONTH}}.sql.gz*' -delete
       - task: db-import
         vars:
           SCHEMA: '{{.DUMP_DIR}}/schema-{{.MONTH}}.sql.gz'

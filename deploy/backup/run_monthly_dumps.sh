@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Create monthly SQL dumps (compressed) into the /dumps volume.
+# Create SQL dumps (compressed) into the /dumps volume, one set per month.
+# Runs daily, each run replaces the set of the current month.
 # Layout (avoids circular dependencies between public and private dumps):
 #   /dumps/public/schema-YYYY-MM.sql.gz       Full schema (all tables), no data.
 #   /dumps/public/public-data-YYYY-MM.sql.gz  Data only, excluding private tables.
@@ -94,11 +95,19 @@ private_aliases() {
 
 mkdir -p /dumps/public /dumps/private
 
-"${DUMP[@]}" --schema-only | gzip -9 > "/dumps/public/schema-${STAMP}.sql.gz"
+# public is served live: write elsewhere, move when all are complete
+TMP=/dumps/private
+trap 'rm -f "$TMP"/*.tmp' EXIT
+
+"${DUMP[@]}" --schema-only | gzip -9 > "$TMP/schema.tmp"
 { "${DUMP[@]}" --data-only "${EXCLUDE_ARGS[@]}"; public_aliases; } \
-  | gzip -9 > "/dumps/public/public-data-${STAMP}.sql.gz"
+  | gzip -9 > "$TMP/public-data.tmp"
 { "${DUMP[@]}" --data-only "${INCLUDE_ARGS[@]}"; private_aliases; private_default_aliases; } \
-  | gzip -9 > "/dumps/private/private-data-${STAMP}.sql.gz"
+  | gzip -9 > "$TMP/private-data.tmp"
+
+mv "$TMP/schema.tmp" "/dumps/public/schema-${STAMP}.sql.gz"
+mv "$TMP/public-data.tmp" "/dumps/public/public-data-${STAMP}.sql.gz"
+mv "$TMP/private-data.tmp" "/dumps/private/private-data-${STAMP}.sql.gz"
 
 find /dumps/public /dumps/private -name '*.sql.gz' -mtime "+${RETENTION_DAYS}" -print -delete
 SCRIPT

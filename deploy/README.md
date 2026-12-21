@@ -232,11 +232,13 @@ can send. In the Google Cloud Console for the OAuth client referenced by
   `/admin/features` — no env var is required to enable it, but it is off by
   default for new users.
 
-## Backups (monthly SQL dumps)
+## Backups (SQL dumps)
 The database dumps are split into public and private data, written to a Docker volume mounted at `/dumps` inside the Postgres container:
 - `public/schema-YYYY-MM.sql.gz` (full schema, no data)
 - `public/public-data-YYYY-MM.sql.gz` (data, excluding private tables)
 - `private/private-data-YYYY-MM.sql.gz` (data for private tables only)
+
+There is one set per month, each run replaces the set of the current month.
 
 The table list lives in `deploy/backup/private_tables.txt` and is used for both dumps.
 `aliases` is split by row: the public dump only gets addresses seen in the archive, without the account link, the private dump adds the rest.
@@ -248,11 +250,11 @@ Run (from `deploy/`):
 ./backup/run_monthly_dumps.sh
 ```
 Recommended cadence:
-- Run monthly (or more often if you want fresher dev data).
+- Run daily, only the last run of each month is kept.
 
-Example crontab (runs at 02:15 on the 1st of each month):
+Example crontab (runs at 05:00 every day):
 ```bash
-15 2 1 * * cd /path/to/hackorum/deploy && ./backup/run_monthly_dumps.sh >> /var/log/hackorum-dumps.log 2>&1
+0 5 * * * cd /path/to/hackorum/deploy && ./backup/run_monthly_dumps.sh >> /var/log/hackorum-dumps.log 2>&1
 ```
 
 ## Initial archive import (mbox)

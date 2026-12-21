@@ -1,8 +1,8 @@
 [Unit]
-Description=hackorum monthly public/private dumps timer
+Description=hackorum public/private dumps timer (daily, one set per month)
 
 [Timer]
-OnCalendar=*-*-01 02:15:00
+OnCalendar=*-*-* 05:00:00
 Persistent=true
 
 [Install]
