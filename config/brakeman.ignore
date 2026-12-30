@@ -1,24 +1,27 @@
 {
   "ignored_warnings": [
     {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "049e98fc0c531c80dbcab8f8644dc7504f39aebec4ede7ac9cf4d54f61fe95e0",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 559,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "Arel.sql(\"topics.id IN (#{\"SELECT DISTINCT topic_id FROM thread_awarenesses WHERE user_id IN (#{user_ids.map(&:to_i).join(\",\")})\\nUNION\\nSELECT DISTINCT topic_id FROM message_read_ranges WHERE user_id IN (#{user_ids.map(&:to_i).join(\",\")})\\n\".squish})\")",
+      "warning_type": "Path Traversal",
+      "warning_code": 125,
+      "fingerprint": "7d1e6619a920063534a5f942506d3c51736d1812e16faab427d522f29d87289d",
+      "check_name": "Pathname",
+      "message": "Absolute paths in `Pathname#join` cause the entire path to be relative to the absolute path, ignoring any prior values",
+      "file": "app/controllers/help_controller.rb",
+      "line": 23,
+      "link": "https://brakemanscanner.org/docs/warning_types/path_traversal/",
+      "code": "Rails.root.join(\"app/views/help/pages\", \"#{params[:slug]}.md\")",
       "render_path": null,
       "location": {
         "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "apply_new_for_users"
+        "class": "HelpController",
+        "method": "show"
       },
-      "user_input": "user_ids.map(&:to_i).join(\",\")",
-      "confidence": "Medium",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
+      "user_input": "params[:slug]",
+      "confidence": "High",
+      "cwe_id": [
+        22
+      ],
+      "note": "slug whitelisted against PAGES hash"
     },
     {
       "warning_type": "File Access",
@@ -27,7 +30,7 @@
       "check_name": "FileAccess",
       "message": "Parameter value used in file name",
       "file": "app/controllers/help_controller.rb",
-      "line": 25,
+      "line": 26,
       "link": "https://brakemanscanner.org/docs/warning_types/file_access/",
       "code": "File.read(Rails.root.join(\"app/views/help/pages\", \"#{params[:slug]}.md\"))",
       "render_path": null,
@@ -38,7 +41,56 @@
       },
       "user_input": "params[:slug]",
       "confidence": "Weak",
+      "cwe_id": [
+        22
+      ],
       "note": "slug whitelisted against PAGES hash"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "28b661b3398a0af51700d9bcf6773c9e7f9fa780ae1e03ddf402afa755d96612",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/controllers/topics_controller.rb",
+      "line": 773,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Topic.select(\"#{select}, activity.last_activity\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "TopicsController",
+        "method": "activity_window"
+      },
+      "user_input": "select",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "activity_window only called with literal select strings"
+    },
+    {
+      "warning_type": "File Access",
+      "warning_code": 16,
+      "fingerprint": "77f40c40faa2bba5ed504f399e6a6947efafd736b4c0dcedeaa201f8490024fd",
+      "check_name": "SendFile",
+      "message": "Model attribute used in file name",
+      "file": "app/controllers/triage_api/topics_controller.rb",
+      "line": 7,
+      "link": "https://brakemanscanner.org/docs/warning_types/file_access/",
+      "code": "send_file(::Triage::Claims.preview_tar(Topic.active.find_by(:id => params[:id])), :type => \"application/gzip\", :filename => (\"preview-#{Topic.active.find_by(:id => params[:id]).id}.tar.gz\"))",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "TriageApi::TopicsController",
+        "method": "bundle"
+      },
+      "user_input": "Topic.active.find_by(:id => params[:id])",
+      "confidence": "Weak",
+      "cwe_id": [
+        22
+      ],
+      "note": "topic loaded via Topic.active.find_by(id:); preview_tar uses topic.id"
     },
     {
       "warning_type": "SQL Injection",
@@ -58,47 +110,723 @@
       },
       "user_input": "as_name",
       "confidence": "Medium",
-      "note": "as_name only called with literal"
+      "cwe_id": [
+        89
+      ],
+      "note": "as_name only called with literal \"bin\""
     },
     {
       "warning_type": "SQL Injection",
       "warning_code": 0,
-      "fingerprint": "22b55615f295d086eb71ef7b720866ac46d04b23aebdf48cd61062050b66ef12",
+      "fingerprint": "93581921cfccd6e1e51b6d510f9659627a5df70e51cb14dded3bf720c4d1a97e",
       "check_name": "SQL",
       "message": "Possible SQL injection",
-      "file": "script/build_stats.rb",
-      "line": 592,
+      "file": "app/services/bugs/dashboard.rb",
+      "line": 64,
       "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "ActiveRecord::Base.connection.select_all(\"WITH buckets(bucket) AS (\\n  VALUES #{[{ :label => \"0-1\", :max => 1 }, { :label => \"2-7\", :max => 7 }, { :label => \"8-30\", :max => 30 }, { :label => \"31-90\", :max => 90 }, { :label => \"91-180\", :max => 180 }, { :label => \"181-365\", :max => 365 }, { :label => \"365+\", :max => nil }].map do\n \"('#{entry[:label]}')\"\n end.join(\", \")}\\n),\\ntopic_buckets AS (\\n  SELECT ita.interval_start,\\n         CASE\\n           WHEN tl.longevity_days <= 1 THEN '0-1'\\n           WHEN tl.longevity_days <= 7 THEN '2-7'\\n           WHEN tl.longevity_days <= 30 THEN '8-30'\\n           WHEN tl.longevity_days <= 90 THEN '31-90'\\n           WHEN tl.longevity_days <= 180 THEN '91-180'\\n           WHEN tl.longevity_days <= 365 THEN '181-365'\\n           ELSE '365+'\\n         END AS bucket\\n  FROM tmp_interval_topic_activity ita\\n  INNER JOIN tmp_topic_longevity tl ON tl.topic_id = ita.topic_id\\n),\\ncounts AS (\\n  SELECT interval_start, bucket, COUNT(*) AS count\\n  FROM topic_buckets\\n  GROUP BY interval_start, bucket\\n)\\nSELECT\\n  ti.interval_start,\\n  ti.interval_end,\\n  b.bucket,\\n  COALESCE(c.count, 0) AS count\\nFROM tmp_intervals ti\\nCROSS JOIN buckets b\\nLEFT JOIN counts c\\n  ON c.interval_start = ti.interval_start\\n AND c.bucket = b.bucket\\nORDER BY ti.interval_start, b.bucket\\n\".squish)",
+      "code": "Arel.sql(\"COUNT(*) FILTER (WHERE #{c})\")",
       "render_path": null,
       "location": {
         "type": "method",
-        "class": "StatsAggregator",
-        "method": "upsert_longevity_histogram"
+        "class": "Bugs::Dashboard",
+        "method": "funnel"
       },
-      "user_input": "[{ :label => \"0-1\", :max => 1 }, { :label => \"2-7\", :max => 7 }, { :label => \"8-30\", :max => 30 }, { :label => \"31-90\", :max => 90 }, { :label => \"91-180\", :max => 180 }, { :label => \"181-365\", :max => 365 }, { :label => \"365+\", :max => nil }].map do\n \"('#{entry[:label]}')\"\n end.join(\", \")",
+      "user_input": "c",
       "confidence": "Medium",
-      "note": "offline admin script, interpolated values internally generated"
+      "cwe_id": [
+        89
+      ],
+      "note": "funnel conditions built from hardcoded literals and Closure constants"
     },
     {
       "warning_type": "SQL Injection",
       "warning_code": 0,
-      "fingerprint": "3f45623c593c166139d040ca56e25426803fb765fb838a7c98cc268c43bdebf6",
+      "fingerprint": "bbc8ba2e5f9b598dd665cd49b24b908662cd5c92c3ef766598c1753347ff027b",
       "check_name": "SQL",
       "message": "Possible SQL injection",
-      "file": "script/build_stats.rb",
-      "line": 261,
+      "file": "app/services/bugs/timeline.rb",
+      "line": 71,
       "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "ActiveRecord::Base.connection.execute(\"CREATE TEMP TABLE tmp_interval_topics AS\\nSELECT topics.id,\\n       #{interval_expr_for(granularity).gsub(\"created_at\", \"topics.created_at\")} AS interval_start\\nFROM topics\\nWHERE created_at BETWEEN '#{start_date.beginning_of_day.to_fs(:db)}' AND '#{end_date.end_of_day.to_fs(:db)}'\\n\".squish)",
+      "code": "Arel.sql(\"bt.reported_at, #{Closure.state_sql} AS state,\\nCASE #{Closure.state_sql}\\n  WHEN 'fixed' THEN bt.fixed_at\\n  WHEN 'closed' THEN COALESCE(#{Closure.confirmed_at_sql}, bug_states.edited_at, bt.reported_at)\\nEND AS closed_at\\n\".squish)",
       "render_path": null,
       "location": {
         "type": "method",
-        "class": "StatsAggregator",
-        "method": "prepare_interval_tables"
+        "class": "Bugs::Timeline",
+        "method": "rows"
       },
-      "user_input": "interval_expr_for(granularity).gsub(\"created_at\", \"topics.created_at\")",
+      "user_input": "Closure.state_sql",
       "confidence": "Medium",
-      "note": "offline admin script, interpolated values internally generated"
+      "cwe_id": [
+        89
+      ],
+      "note": "Closure SQL helpers interpolate only frozen constants"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "e5cdf5efee325e77c37376d903eb5cfffcdd5a7da2462d76db7a9a10d25ac64a",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/classify/queue.rb",
+      "line": 74,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Scope.topics.joins(\"JOIN (#{ClassificationRun.latest_for(ClassificationRun.done.select(:topic_id)).to_sql}) r ON r.topic_id = topics.id AND r.status = 'done'\").joins(\"JOIN LATERAL (\\n  SELECT count(*)::int AS n FROM classification_runs c\\n  WHERE c.topic_id = topics.id AND c.status = 'done'\\n) d ON true\\nLEFT JOIN LATERAL (\\n  SELECT p.kind, p.size, p.enhancement, p.not_a_bug, p.feature_group_id FROM classification_runs p\\n  WHERE p.topic_id = topics.id AND p.status = 'done'\\n  ORDER BY p.created_at DESC, p.id DESC OFFSET 1 LIMIT 1\\n) prev ON true\\nJOIN LATERAL (\\n  SELECT COALESCE(r.finished_at, r.created_at) + CASE\\n    WHEN topics.message_count >= #{30} AND d.n >= 2\\n         AND ROW(prev.kind, prev.size, prev.enhancement, prev.not_a_bug, prev.feature_group_id)\\n             IS NOT DISTINCT FROM ROW(r.kind, r.size, r.enhancement, r.not_a_bug, r.feature_group_id)\\n    THEN make_interval(secs => #{SETTLED_GAP.to_i})\\n    ELSE make_interval(days => COALESCE((ARRAY[#{\"1, 2, 4, 8, 16, 32\"}])[d.n], #{[1, 2, 4, 8, 16, 32].last}))\\n  END AS due_at\\n) due ON true\\n\".squish)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Classify::Queue",
+        "method": "self.recheck"
+      },
+      "user_input": "[1, 2, 4, 8, 16, 32].last",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "BACKOFF_DAYS is a frozen integer array; SETTLED_GAP is a 90.days duration converted with to_i"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "3ae3283adf8255bfc49c3e2c235ebc16b8fb9eea58b34aafc83b971812aba58f",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/feed_events/backfill.rb",
+      "line": 127,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "connection.select_value(\"SELECT setval(#{\"pg_get_serial_sequence('feed_events', 'id')\"}, #{(connection.select_value(\"SELECT nextval(#{\"pg_get_serial_sequence('feed_events', 'id')\"})\") + connection.exec_update(FeedEvent.sanitize_sql([RENUMBER, { :base => connection.select_value(\"SELECT nextval(#{\"pg_get_serial_sequence('feed_events', 'id')\"})\") }]), \"FeedEvent Renumber\"))})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "FeedEvents::Backfill",
+        "method": "renumber"
+      },
+      "user_input": "(connection.select_value(\"SELECT nextval(#{\"pg_get_serial_sequence('feed_events', 'id')\"})\") + connection.exec_update(FeedEvent.sanitize_sql([RENUMBER, { :base => connection.select_value(\"SELECT nextval(#{\"pg_get_serial_sequence('feed_events', 'id')\"})\") }]), \"FeedEvent Renumber\"))",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "base and moved are integers from nextval and exec_update"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "d04e4617f2a9345c7958b792d0148236794c05d1b1babdde605d78da4e2b8508",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/lineage/queue.rb",
+      "line": 36,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "((((base.where(:id => CommitTopic.trailer.select(:topic_id)) or update) or discussion(CommitTopic.trailer.select(:topic_id))) or base.where.not(:id => CommitTopic.trailer.select(:topic_id)).where(\"s.first_at < ?\", CUTOFF)) or base.where.not(:id => CommitTopic.trailer.select(:topic_id)).where(\"s.first_at >= ? AND s.n >= 2\", CUTOFF)).where(\"NOT #{held_sql(\"topics.id\")}\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Lineage::Queue",
+        "method": "self.phase_scope"
+      },
+      "user_input": "held_sql(\"topics.id\")",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "held_sql only called with literal \"topics.id\""
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "902dbc1092b158a37496dce8c8b712780fda7fecfcd74d2dc4db9db3542cf7f2",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/lineage/queue.rb",
+      "line": 58,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"count(*) FILTER (WHERE NOT #{held_sql(\"topics.id\")})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Lineage::Queue",
+        "method": "self.phase_counts"
+      },
+      "user_input": "held_sql(\"topics.id\")",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "held_sql only called with literal \"topics.id\""
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "39cd74e8303b956232f9e3fd24dfb403ff34d1a1b3412cdcc125521883f01eaf",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/lineage/queue.rb",
+      "line": 113,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Topic.active.joins(\"JOIN (#{Updates::NEWEST_RUNS_SQL}) r ON r.topic_id = topics.id AND r.status = 'done'\").joins(\"JOIN (#{last_at(Message.where(:topic_id => PatchsetRun.done.select(:topic_id))).to_sql}) s ON s.topic_id = topics.id\").where(\"#{Updates.new_commit_sql(\"topics.id\", \"r.id\")} OR #{Updates.new_patch_sql(\"topics.id\", \"r\")} OR #{Updates.recheck_sql(\"topics.id\")}\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Lineage::Queue",
+        "method": "self.update"
+      },
+      "user_input": "Updates.new_commit_sql(\"topics.id\", \"r.id\")",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "Updates::NEWEST_RUNS_SQL is frozen; new_commit_sql/new_patch_sql/recheck_sql called with literals \"topics.id\", \"r.id\", \"r\""
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "852ac3119a0771c740c55aeffa46942847058c09699bf62aff5453e81d219ae3",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/patch_ci/branch_health.rb",
+      "line": 39,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "base_scope.where(\"#{bucket_sql} = ?\", :BRAKEMAN_SAFE_LITERAL)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "PatchCi::BranchHealth",
+        "method": "scope_for"
+      },
+      "user_input": "bucket_sql",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "bucket_sql uses sanitize_sql_array; bucket bound as parameter"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "9eee10cd6598b2a41b000d0afb537bbc58f12f9a53ba0f6450fd9845ff87f7c7",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/patch_ci/branch_health.rb",
+      "line": 54,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "relation.joins(:topic, :message).where(\"#{bucket_sql} IN (?)\", (Array(buckets).map(&:to_s) & [\"applies\", \"needs_rebase\", \"awaiting_ci\", \"wont_retry\", \"never_applied\"]))",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "PatchCi::BranchHealth",
+        "method": "filter"
+      },
+      "user_input": "bucket_sql",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "bucket_sql uses sanitize_sql_array; buckets intersected with BUCKETS and bound"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "69d1dcc65fc04553d86da4acb07e0e6caf8a802cb07afa1c48596c85a0eef572",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/patch_ci/branch_health.rb",
+      "line": 81,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"(#{bucket_sql}) AS health_bucket\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "PatchCi::BranchHealth",
+        "method": "with_bucket"
+      },
+      "user_input": "bucket_sql",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "bucket_sql uses sanitize_sql_array and frozen constant lists"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "59d898daacc60dba5c6e9d126170081134f93fc191ef33be83745137ae7f3080",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/patch_ci/branch_health.rb",
+      "line": 93,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"(#{wont_retry_reason_sql}) AS wont_retry_reason\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "PatchCi::BranchHealth",
+        "method": "with_reason"
+      },
+      "user_input": "wont_retry_reason_sql",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "wont_retry_reason_sql is fixed SQL with CommitCutoff constant"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "539e50969ebc6d33c19a0cf3b0581334d2e1ea593c6364f9c4867844f993b197",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/patch_ci/branch_query.rb",
+      "line": 142,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"#{{ \"activity\" => ({ :columns => ([\"topics.last_message_at\", \"topics.id\"]), :not_null => ([\"topics.last_message_at\"]) }), \"created\" => ({ :columns => ([\"topics.created_at\", \"topics.id\"]), :not_null => ([]) }) }.fetch(sort_key).fetch(:sql)} #{column_dir({ \"activity\" => ({ :columns => ([\"topics.last_message_at\", \"topics.id\"]), :not_null => ([\"topics.last_message_at\"]) }), \"created\" => ({ :columns => ([\"topics.created_at\", \"topics.id\"]), :not_null => ([]) }) }.fetch(sort_key))}#{if { \"activity\" => ({ :columns => ([\"topics.last_message_at\", \"topics.id\"]), :not_null => ([\"topics.last_message_at\"]) }), \"created\" => ({ :columns => ([\"topics.created_at\", \"topics.id\"]), :not_null => ([]) }) }.fetch(sort_key)[:nulls_last] then\n  \" NULLS LAST\"\nend}\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "PatchCi::BranchQuery",
+        "method": "ordered"
+      },
+      "user_input": "{ \"activity\" => ({ :columns => ([\"topics.last_message_at\", \"topics.id\"]), :not_null => ([\"topics.last_message_at\"]) }), \"created\" => ({ :columns => ([\"topics.created_at\", \"topics.id\"]), :not_null => ([]) }) }.fetch(sort_key).fetch(:sql)",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "sort_key looked up in frozen SORTS hash; dir is ASC or DESC"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "d3d086e757a4075ee1388c2804a5c9399607e716167da325dbd3c3c0ac4f753d",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/patch_ci/bucket_case.rb",
+      "line": 23,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"CASE\\n  WHEN #{null_check} THEN 'unknown'\\n  #{buckets.filter_map do\n next if bound.nil?\nActiveRecord::Base.sanitize_sql_array([\"WHEN #{expr} #{operator} #{bound_sql.call(bound)} THEN ?\", label])\n end.join(\"\\n\")}\\n  ELSE #{ActiveRecord::Base.connection.quote(buckets.last.first)}\\nEND\\n\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "PatchCi::BucketCase",
+        "method": "self.sql"
+      },
+      "user_input": "null_check",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "callers (CorpusStats#dated_base_age_sql, #size_bucket_sql; RunStats#lag_band_sql) pass literal expr/operator/null_check and quoted or to_i/sanitize_sql_array bound_sql"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "1060f3b5e92383029af8a7c33e0adb24f48fe0bbe98ab23a2741a806ac1763ce",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/patch_ci/corpus_stats.rb",
+      "line": 270,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"percentile_cont(0.5) WITHIN GROUP (ORDER BY #{column})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "PatchCi::CorpusStats",
+        "method": "median_of"
+      },
+      "user_input": "column",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "median_of only called with hardcoded column names"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "518c56e7a460fb742164f1165947d251817ad143450af9cc6c8fe9be9869ba84",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/patch_ci/run_stats.rb",
+      "line": 289,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"percentile_cont(0.5) WITHIN GROUP (ORDER BY #{column})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "PatchCi::RunStats",
+        "method": "median_of"
+      },
+      "user_input": "column",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "median_of only called with hardcoded column names"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "1b96e5c4b2e56617e61053211fd3877b0984385454274ae9dcab4f811c44ecdb",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/patch_ci/run_stats.rb",
+      "line": 340,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"percentile_cont(#{:BRAKEMAN_SAFE_LITERAL}) WITHIN GROUP (ORDER BY patch_ci_runs.#{column})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "PatchCi::RunStats",
+        "method": "percentiles"
+      },
+      "user_input": "column",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "percentiles only called with literal symbols; fractions from fixed array"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "564924ed7af62cee616bab2c9ad09ef495c7d0efc53a1e6d90ef54be54138456",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/patch_ci/run_stats.rb",
+      "line": 353,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"CASE patch_ci_runs.pg_major #{Eras.families.flat_map do\n family.majors.map do\n \"WHEN #{major.to_i} THEN #{ActiveRecord::Base.connection.quote(family.name)}\"\n end\n end.join(\" \")} ELSE 'unknown' END\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "PatchCi::RunStats",
+        "method": "era_sql"
+      },
+      "user_input": "Eras.families.flat_map do\n family.majors.map do\n \"WHEN #{major.to_i} THEN #{ActiveRecord::Base.connection.quote(family.name)}\"\n end\n end.join(\" \")",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "majors cast with to_i; family names quoted via connection.quote"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "2226eaaa52e2b318da9d66360eb5b3d878ad1a744f49fe83d432762fa4eea798",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/patch_ci/tier_facet.rb",
+      "line": 14,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"(#{tier_sql}) AS #{self.class::COLUMN}\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "PatchCi::TierFacet",
+        "method": "with_tier"
+      },
+      "user_input": "tier_sql",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "COLUMN is a frozen subclass constant; tier_sql is sanitized subclass SQL"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "fed49a2a31d492134c3a8b9c8bd07b3ac3f6e78b6fb1b622bc0bd8e53f03d884",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/patch_ci/tier_facet.rb",
+      "line": 20,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "relation.where(\"#{tier_sql} IN (?)\", (Array(tiers).map(&:to_s) & self.class::TIERS))",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "PatchCi::TierFacet",
+        "method": "filter"
+      },
+      "user_input": "tier_sql",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "tier_sql is sanitized subclass SQL; tiers intersected with TIERS and bound"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "8dd9262ac552aa9e0b70173ac2de5dba38c61e69c29bccce12c13f72b90aa028",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/commit_query.rb",
+      "line": 82,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Commit.where(\"commits.committed_at #{operator} ?\", DateParser.new(value).parse)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::CommitQuery",
+        "method": "date_keys"
+      },
+      "user_input": "operator",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "date_keys only called with literal \">=\" or \"<\"; date bound as parameter"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "f688e6a1205e76bad4d535b9f9daa7940f19bb2e0b44c69c22d19ef8908a9dc8",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/query_builder.rb",
+      "line": 68,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"topics.id IN (#{topic_ids})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::QueryBuilder",
+        "method": "restrict_topics"
+      },
+      "user_input": "topic_ids",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "SQL string callers (apply_unread/read/reading/new_for_user(s)) pass fixed queries using user_id.to_i, outer_topic, and connection.quote(aware_before)"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "b5729c21d55d3450ee8f089fdad27081ce8180e0947eb16498022c600c0ea9ce",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/query_builder.rb",
+      "line": 84,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "topic_ids.distinct(false).where(\"#{(topic_ids.select_values.first or \"#{topic_ids.klass.quoted_table_name}.#{topic_ids.select_values.first}\")} = topics.id\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::QueryBuilder",
+        "method": "without_topics"
+      },
+      "user_input": "topic_ids.select_values.first",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "ActiveRecord relation callers in QueryBuilder select only :id/:topic_id symbols or literal \"messages.topic_id\" (lines 712, 815-822)"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "c94749254ceec3065f44a18905834a90259285e3d710d0fc69eb63b0467563d0",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/query_builder.rb",
+      "line": 87,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"NOT EXISTS (#{(topic_ids or if (topic_ids.klass == Topic) then\n  \"SELECT 1 FROM (#{topic_ids.to_sql}) excluded(topic_id) WHERE excluded.topic_id = topics.id\"\nelse\n  column = topic_ids.select_values.first\n  if topic_ids.select_values.first.is_a?(Symbol) then\n    column = \"#{topic_ids.klass.quoted_table_name}.#{topic_ids.select_values.first}\"\n  end\n  topic_ids.distinct(false).where(\"#{(topic_ids.select_values.first or \"#{topic_ids.klass.quoted_table_name}.#{topic_ids.select_values.first}\")} = topics.id\").to_sql\nend)})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::QueryBuilder",
+        "method": "without_topics"
+      },
+      "user_input": "topic_ids",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "callers pass QueryBuilder ActiveRecord relations or apply_unread/read/reading/new_for_user(s) SQL using user_id.to_i, outer_topic, and connection.quote(aware_before)"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "c43a351da057e2df0523857c35fc936c45e8db0cc01a8be5fa5716c5c5415d04",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/query_builder.rb",
+      "line": 112,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "relation.where(\"topics.id IN (#{children.map do\n apply_node(child, Topic.all)\n end.map do\n sq.select(:id)\n end.map do\n \"(#{sq.to_sql})\"\n end.join(\" UNION \")})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::QueryBuilder",
+        "method": "apply_or"
+      },
+      "user_input": "Topic.all",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "union of ActiveRecord Topic subqueries"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "866e29f17074eefb32d0ed9f926a944f5d7621fb54b4f94610869cb0a78c9c84",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/query_builder.rb",
+      "line": 221,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"(#{\"topics.title_tsv @@ #{(\"phraseto_tsquery\" or \"plainto_tsquery\")}('english', #{ActiveRecord::Base.connection.quote(sanitize_fts_query(value))})\"} OR #{topic_has_message(Message.where(\"body_tsv @@ #{(\"phraseto_tsquery\" or \"plainto_tsquery\")}('english', ?)\", sanitize_fts_query(value)))})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::QueryBuilder",
+        "method": "build_text_search_condition"
+      },
+      "user_input": "Message.where(\"body_tsv @@ #{(\"phraseto_tsquery\" or \"plainto_tsquery\")}('english', ?)\", sanitize_fts_query(value))",
+      "confidence": "High",
+      "cwe_id": [
+        89
+      ],
+      "note": "tsquery_func from boolean ternary; sanitized text quoted via connection.quote"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "c89532e6af9aa74d5238f7220a104fbbf0f1c7114459f8466c79d97fcb42674f",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/query_builder.rb",
+      "line": 226,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"(#{\"topics.title_tsv @@ #{(\"phraseto_tsquery\" or \"plainto_tsquery\")}('english', #{ActiveRecord::Base.connection.quote(sanitize_fts_query(value))})\"} OR #{topic_has_message(Message.where(\"body ILIKE ?\", \"%#{sanitize_like(value)}%\"))})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::QueryBuilder",
+        "method": "build_text_search_condition"
+      },
+      "user_input": "Message.where(\"body ILIKE ?\", \"%#{sanitize_like(value)}%\")",
+      "confidence": "High",
+      "cwe_id": [
+        89
+      ],
+      "note": "tsquery_func from boolean ternary; sanitized text quoted or bound"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "12f81f2261e182829961fbde81afc05227e6f905d1d01483d7bdceb675738715",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/query_builder.rb",
+      "line": 232,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"(topics.title ILIKE #{ActiveRecord::Base.connection.quote(\"%#{sanitize_like(value)}%\")} OR #{topic_has_message(Message.where(\"body ILIKE ?\", \"%#{sanitize_like(value)}%\"))})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::QueryBuilder",
+        "method": "build_text_search_condition"
+      },
+      "user_input": "Message.where(\"body ILIKE ?\", \"%#{sanitize_like(value)}%\")",
+      "confidence": "High",
+      "cwe_id": [
+        89
+      ],
+      "note": "pattern quoted via connection.quote; body ILIKE bound via placeholder"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "3bb951c15c6166e79605c5d21f65d3205a61b9f005dcd5d0deb481d0c4a12c53",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/query_builder.rb",
+      "line": 295,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "apply_participant_row_condition(TopicParticipant.where(:person_id => person_ids), cond).where(:topic_id => build_body_condition_subquery(person_ids, conditions.select do\n (c[:key] == :body)\n end.first[:value], conditions.select do\n (c[:key] == :body)\n end.first[:quoted])).group(:topic_id).having(\"SUM(topic_participants.message_count) #{op} ?\", num)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::QueryBuilder",
+        "method": "build_from_condition_query"
+      },
+      "user_input": "op",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "op from parse_count_value regex; num bound as parameter"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "c32ca57eb5f71091f7ec9eafd10046bdaa522c075cb0ea35bda10fe93a93025e",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/query_builder.rb",
+      "line": 309,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "participants.where(\"topic_participants.message_count #{op} ?\", num)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::QueryBuilder",
+        "method": "apply_participant_row_condition"
+      },
+      "user_input": "op",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "op from parse_count_value regex; num bound as parameter"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "4ad0ec59d9c640c3a53385972a3c5b47abce553f62991655bac1711b1485b7b1",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/query_builder.rb",
+      "line": 814,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "(Attachment.joins(:message).where(:messages => ({ :is_patch_submission => true })) or (Attachment.joins(:message).where(:messages => ({ :is_patch_submission => true })).where(:messages => ({ :sender_person_id => ValueResolver.new(:user => user).resolve_author(conditions.find do\n (c[:key] == :from)\n end[:value], :quoted => conditions.find do\n (c[:key] == :from)\n end[:quoted]).person_ids })) or Attachment.joins(:message).where(:messages => ({ :is_patch_submission => true })).none)).where(\"attachments.file_name ILIKE ?\", \"%#{sanitize_like(conditions.find do\n (c[:key] == :name)\n end[:value])}%\").group(\"messages.topic_id\").having(\"COUNT(*) #{op} ?\", num)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::QueryBuilder",
+        "method": "build_has_condition_query"
+      },
+      "user_input": "op",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "op from parse_count_value regex; num bound as parameter"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "e88b96b6d8252af5bdf3cbec1ed60e3ee0b3afbe1c09d264a35462fbfb1a7a71",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/query_builder.rb",
+      "line": 881,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "relation.where(\"topics.#{:BRAKEMAN_SAFE_LITERAL} #{(case operator\nwhen :>= then\n  :<\nwhen :< then\n  :>=\nwhen :> then\n  :<=\nwhen :<= then\n  :>\nelse\n  operator\nend or operator)} ?\", DateParser.new(value).parse)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::QueryBuilder",
+        "method": "apply_date_selector"
+      },
+      "user_input": "case operator\nwhen :>= then\n  :<\nwhen :< then\n  :>=\nwhen :> then\n  :<=\nwhen :<= then\n  :>\nelse\n  operator\nend",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "column checked in ALLOWED_DATE_COLUMNS; operator from fixed symbol case map"
     },
     {
       "warning_type": "SQL Injection",
@@ -107,7 +835,7 @@
       "check_name": "SQL",
       "message": "Possible SQL injection",
       "file": "app/services/search/query_builder.rb",
-      "line": 867,
+      "line": 890,
       "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
       "code": "Message.where(\"messages.created_at #{operator} ?\", DateParser.new(value).parse)",
       "render_path": null,
@@ -118,10 +846,286 @@
       },
       "user_input": "operator",
       "confidence": "Medium",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i",
       "cwe_id": [
         89
-      ]
+      ],
+      "note": "operator from fixed symbol case map; date bound as parameter"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "dd16b8076fe2005c0242afe5dabcb8e4ca9f8e9792ae0bdccde968be9eea2ec7",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/search/query_builder.rb",
+      "line": 909,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "relation.where(\"topics.last_message_at #{(case operator\nwhen :>= then\n  :<\nwhen :< then\n  :>=\nelse\n  operator\nend or operator)} ?\", DateParser.new(value).parse)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Search::QueryBuilder",
+        "method": "apply_last_date_selector"
+      },
+      "user_input": "case operator\nwhen :>= then\n  :<\nwhen :< then\n  :>=\nelse\n  operator\nend",
+      "confidence": "Weak",
+      "cwe_id": [
+        89
+      ],
+      "note": "operator from fixed symbol case map; date bound as parameter"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "f5e8c85b6976ab49cd7cdc157d84119a12c3c6389eefc5e47a3bc82d363eabf0",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/stats/lists/builder.rb",
+      "line": 47,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "ActiveRecord::Base.connection.execute(\"DROP TABLE IF EXISTS #{name}\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Stats::Lists::Builder",
+        "method": "temp"
+      },
+      "user_input": "name",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "temp only called with literal table names"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "34c79c2f7c2c480ddcdfa9b69bf7c3d86cd2cec62073164acbee3168ade568ed",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/stats/lists/builder.rb",
+      "line": 48,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "ActiveRecord::Base.connection.execute(\"CREATE TEMP TABLE #{name} ON COMMIT DROP AS #{sql}\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Stats::Lists::Builder",
+        "method": "temp"
+      },
+      "user_input": "name",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "temp called only with literal sl_* table names and heredoc or inline SELECT SQL (masks from stats_bit ints, mask ints)"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "43379d15c1def800f966fcbbbc2fc30c91c6647c46b3ff7c39afcf48b4852496",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/stats/lists/builder.rb",
+      "line": 212,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "ActiveRecord::Base.connection.execute(\"INSERT INTO stats_regulars_monthly (month, person_id, score_messages, score_threads, score_days, rank_messages, rank_threads, rank_days, list_mask) SELECT r.*, #{mask} FROM (#{Monthly.new(:source_sql => \"SELECT * FROM sl_sel_months\", :keep => 100).rows_sql}) r\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Stats::Lists::Builder",
+        "method": "regulars"
+      },
+      "user_input": "mask",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "mask is integer bitmask from MailingList.stats_bit; Monthly#rows_sql uses SCORES constant and keep.to_i on sl_sel_months"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "fc3194be9299b4b283d5e1c57489822f33c70b35262835a423cfa521524f6857",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/stats/lists/builder.rb",
+      "line": 214,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "ActiveRecord::Base.connection.execute(\"INSERT INTO stats_regulars_totals (month, total_messages, total_threads, total_days, list_mask) SELECT t.*, #{mask} FROM (#{Monthly.new(:source_sql => \"SELECT * FROM sl_sel_months\", :keep => 100).totals_sql}) t\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Stats::Lists::Builder",
+        "method": "regulars"
+      },
+      "user_input": "mask",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "mask is integer bitmask from MailingList.stats_bit; Monthly#totals_sql uses SCORES constant on sl_sel_months"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "1c05aa76af638a5bbf515a247a00a5db667f57a0a6b2098dc0e69604f87747d6",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/stats/lists/builder.rb",
+      "line": 225,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "ActiveRecord::Base.connection.execute(\"UPDATE stats_newcomers n SET reached_top50_at = (r.first_month + interval '1 month' - interval '1 day')\\nFROM (\\n  SELECT r.person_id, min(r.month) AS first_month\\n  FROM stats_regulars_monthly r JOIN stats_newcomers n2 ON n2.person_id = r.person_id\\n  WHERE r.list_mask = #{default} AND least(r.rank_messages, r.rank_threads, r.rank_days) <= 50\\n    AND r.month <= n2.first_at + interval '2 years'\\n  GROUP BY r.person_id\\n) r\\nWHERE n.person_id = r.person_id\\n\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Stats::Lists::Builder",
+        "method": "reached_top50"
+      },
+      "user_input": "default",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "default is integer bitmask computed from MailingList.stats_bit"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "5b08d4ddd154c6e1bb8f7654cf56971e9c73271394cd680d767695ccc03692f1",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/stats/period.rb",
+      "line": 119,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Commit.where.not(:cherry_picked_from_sha => nil).where(\"cherry_picked_from_sha IN (SELECT COALESCE(cherry_picked_from_sha, sha) FROM (#{representatives_sql}) AS scope)\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Stats::Period",
+        "method": "backported_keys"
+      },
+      "user_input": "representatives_sql",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "representatives_sql quotes start/end timestamps via connection.quote"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "351ccb4f8f3161cdc8e1bd6fb26d2a35e3c7349f818bd810aef1404c9bc11a8f",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/stats/period/pulse.rb",
+      "line": 36,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"date_trunc('#{Phases.new(period, :gran => gran).gran}', #{column})\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Stats::Stats::Period::Pulse",
+        "method": "trunc_sql"
+      },
+      "user_input": "Phases.new(period, :gran => gran).gran",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "gran whitelisted by PulseParams::GRANS; column is hardcoded"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "8293648e10ba0ae0f30c02e808dbc229756f86028c6e30bb9368d077ab185a2a",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/stats/period/release.rb",
+      "line": 133,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Commit.where(\"COALESCE(cherry_picked_from_sha, sha) IN (SELECT COALESCE(cherry_picked_from_sha, sha) FROM (#{representatives_sql}) AS scope)\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Stats::Stats::Period::Release",
+        "method": "backported_keys"
+      },
+      "user_input": "representatives_sql",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "Stats::Period::Release#representatives_sql quotes branch, previous_branch, ga_at, and previous_ga via connection.quote"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "8790a8f83d60aee8a5809925d882a664a0b0ada22b313bf75505867d5c5a67d0",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/stats/period/scopes.rb",
+      "line": 12,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Arel.sql(\"(#{period.representatives_sql}) AS commits\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Stats::Stats::Period::Scopes",
+        "method": "commits"
+      },
+      "user_input": "period.representatives_sql",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "Stats::Period#representatives_sql quotes start/end timestamps via connection.quote; Release#representatives_sql also quotes branch, previous_branch, ga_at, and previous_ga"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "61d7398db4c53d6741d2e93f2def57390ea5614b110e486720cdc19f5818f968",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/stats/period/verdicts.rb",
+      "line": 33,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "CommitVerdict.joins(\"JOIN commits c ON c.id = commit_verdicts.commit_id\").joins(\"JOIN (#{scopes.representatives_sql}) r ON COALESCE(r.cherry_picked_from_sha, r.sha) = COALESCE(c.cherry_picked_from_sha, c.sha)\")",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Stats::Stats::Period::Verdicts",
+        "method": "relation"
+      },
+      "user_input": "scopes.representatives_sql",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "Stats::Period#representatives_sql quotes timestamps (Release also quotes branch, previous_branch, ga_at, previous_ga) via connection.quote; CURRENT_RUNS_SQL is constant"
+    },
+    {
+      "warning_type": "SQL Injection",
+      "warning_code": 0,
+      "fingerprint": "963f1de79b8761963db296ed295efd91802d05c09d778afd17969c38232268ef",
+      "check_name": "SQL",
+      "message": "Possible SQL injection",
+      "file": "app/services/triage/candidates.rb",
+      "line": 106,
+      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
+      "code": "Message.where(:topic_id => eligible.select(:id)).where(\"messages.body_tsv @@ #{query}\", text)",
+      "render_path": null,
+      "location": {
+        "type": "method",
+        "class": "Triage::Candidates",
+        "method": "topic_ids_matching"
+      },
+      "user_input": "query",
+      "confidence": "Medium",
+      "cwe_id": [
+        89
+      ],
+      "note": "query only passed literal tsquery templates; text bound as parameter"
     },
     {
       "warning_type": "Cross-Site Scripting",
@@ -138,7 +1142,7 @@
           "type": "controller",
           "class": "HelpController",
           "method": "show",
-          "line": 28,
+          "line": 29,
           "file": "app/controllers/help_controller.rb",
           "rendered": {
             "name": "help/show",
@@ -152,7 +1156,10 @@
       },
       "user_input": "params[:slug]",
       "confidence": "Weak",
-      "note": "markdown rendered from repo-controlled files"
+      "cwe_id": [
+        79
+      ],
+      "note": "markdown rendered from repo-controlled help files"
     },
     {
       "warning_type": "SQL Injection",
@@ -172,67 +1179,10 @@
       },
       "user_input": "intervals.map do\n \"('#{interval[:start].to_fs(:db)}', '#{interval[:end].to_fs(:db)}')\"\n end.join(\", \")",
       "confidence": "Medium",
-      "note": "offline admin script, interpolated values internally generated"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "3bb951c15c6166e79605c5d21f65d3205a61b9f005dcd5d0deb481d0c4a12c53",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 239,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "apply_participant_row_condition(TopicParticipant.where(:person_id => person_ids), cond).where(:topic_id => build_body_condition_subquery(person_ids, conditions.select do\n (c[:key] == :body)\n end.first[:value], conditions.select do\n (c[:key] == :body)\n end.first[:quoted])).group(:topic_id).having(\"SUM(topic_participants.message_count) #{op} ?\", num)",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "build_from_condition_query"
-      },
-      "user_input": "op",
-      "confidence": "Weak",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "58ee2e7a33248da7c298485e751b522164eb19d947622136f811f6716067104c",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 562,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "Arel.sql(\"topics.id NOT IN (#{\"SELECT DISTINCT topic_id FROM thread_awarenesses WHERE user_id IN (#{user_ids.map(&:to_i).join(\",\")})\\nUNION\\nSELECT DISTINCT topic_id FROM message_read_ranges WHERE user_id IN (#{user_ids.map(&:to_i).join(\",\")})\\n\".squish})\")",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "apply_new_for_users"
-      },
-      "user_input": "user_ids.map(&:to_i).join(\",\")",
-      "confidence": "Medium",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
-    },
-    {
-      "warning_type": "Path Traversal",
-      "warning_code": 125,
-      "fingerprint": "61b14e67ff94ad182e1ec4f0e131491bf8abeb82fccb09f213db85cfc77985a0",
-      "check_name": "Pathname",
-      "message": "Absolute paths in `Pathname#join` cause the entire path to be relative to the absolute path, ignoring any prior values",
-      "file": "app/controllers/scripts_controller.rb",
-      "line": 11,
-      "link": "https://brakemanscanner.org/docs/warning_types/path_traversal/",
-      "code": "Rails.root.join(\"public\", \"scripts\", \"#{params[:name]}.changelog.json\")",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "ScriptsController",
-        "method": "version"
-      },
-      "user_input": "params[:name]",
-      "confidence": "High",
-      "note": "name validated against /\\A[a-z0-9-]+\\z/i before path use"
+      "cwe_id": [
+        89
+      ],
+      "note": "offline stats script; intervals built from Date#to_fs(:db) starting at @start_date"
     },
     {
       "warning_type": "SQL Injection",
@@ -252,7 +1202,10 @@
       },
       "user_input": "interval_expr_for(granularity)",
       "confidence": "Medium",
-      "note": "offline admin script, interpolated values internally generated"
+      "cwe_id": [
+        89
+      ],
+      "note": "offline stats script; @interval_expr from interval_expr_for case map, bounds from Date#beginning_of_day/end_of_day.to_fs(:db)"
     },
     {
       "warning_type": "SQL Injection",
@@ -272,127 +1225,56 @@
       },
       "user_input": "interval_expr_for(granularity).gsub(\"created_at\", \"tf.first_at\")",
       "confidence": "Medium",
-      "note": "offline admin script, interpolated values internally generated"
-    },
-    {
-      "warning_type": "Path Traversal",
-      "warning_code": 125,
-      "fingerprint": "7d1e6619a920063534a5f942506d3c51736d1812e16faab427d522f29d87289d",
-      "check_name": "Pathname",
-      "message": "Absolute paths in `Pathname#join` cause the entire path to be relative to the absolute path, ignoring any prior values",
-      "file": "app/controllers/help_controller.rb",
-      "line": 22,
-      "link": "https://brakemanscanner.org/docs/warning_types/path_traversal/",
-      "code": "Rails.root.join(\"app/views/help/pages\", \"#{params[:slug]}.md\")",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "HelpController",
-        "method": "show"
-      },
-      "user_input": "params[:slug]",
-      "confidence": "High",
-      "note": "slug whitelisted against PAGES hash"
-    },
-    {
-      "warning_type": "File Access",
-      "warning_code": 16,
-      "fingerprint": "7f8107d174111089c8f6e672fdddc3e6be2ed5cfb38f741c6c5e4f068f3165db",
-      "check_name": "FileAccess",
-      "message": "Parameter value used in file name",
-      "file": "app/controllers/scripts_controller.rb",
-      "line": 21,
-      "link": "https://brakemanscanner.org/docs/warning_types/file_access/",
-      "code": "File.read(Rails.root.join(\"public\", \"scripts\", \"#{params[:name]}.changelog.json\"))",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "ScriptsController",
-        "method": "version"
-      },
-      "user_input": "params[:name]",
-      "confidence": "Weak",
-      "note": "name validated against /\\A[a-z0-9-]+\\z/i before path use"
+      "cwe_id": [
+        89
+      ],
+      "note": "offline stats script; @interval_expr from interval_expr_for case map, bounds from Date#beginning_of_day/end_of_day.to_fs(:db)"
     },
     {
       "warning_type": "SQL Injection",
       "warning_code": 0,
-      "fingerprint": "8a5516fad33126e95b227095d053f48daba0ddb25b1825f3e12eab9a53eb7768",
+      "fingerprint": "e7ac6b9d8e847f984e7872a4950010f75e20ab68bd2d2c966a3b1198154bb209",
       "check_name": "SQL",
       "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 462,
+      "file": "script/build_stats.rb",
+      "line": 261,
       "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "Arel.sql(\"topics.id IN (\\n  SELECT mrr.topic_id FROM message_read_ranges mrr\\n  JOIN topics t ON t.id = mrr.topic_id\\n  WHERE mrr.user_id IN (#{user_ids.map(&:to_i).join(\",\")})\\n  GROUP BY mrr.topic_id, t.last_message_id\\n  HAVING MAX(mrr.range_end_message_id) >= t.last_message_id\\n)\\n\".squish)",
+      "code": "ActiveRecord::Base.connection.execute(\"CREATE TEMP TABLE tmp_interval_topics AS\\nSELECT topics.id,\\n       #{interval_expr_for(granularity).gsub(\"created_at\", \"topics.created_at\")} AS interval_start\\nFROM topics\\nWHERE created_at BETWEEN '#{start_date.beginning_of_day.to_fs(:db)}' AND '#{end_date.end_of_day.to_fs(:db)}'\\n  AND NOT hidden_by_default\\n  AND merged_into_topic_id IS NULL\\n\".squish)",
       "render_path": null,
       "location": {
         "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "apply_read_for_users"
+        "class": "StatsAggregator",
+        "method": "prepare_interval_tables"
       },
-      "user_input": "user_ids.map(&:to_i).join(\",\")",
+      "user_input": "interval_expr_for(granularity).gsub(\"created_at\", \"topics.created_at\")",
       "confidence": "Medium",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
+      "cwe_id": [
+        89
+      ],
+      "note": "offline stats script; @interval_expr from interval_expr_for case map, bounds from Date#beginning_of_day/end_of_day.to_fs(:db)"
     },
     {
       "warning_type": "SQL Injection",
       "warning_code": 0,
-      "fingerprint": "8a5516fad33126e95b227095d053f48daba0ddb25b1825f3e12eab9a53eb7768",
+      "fingerprint": "1de0dea789fcfb83da7c1fd8a59752acc81b642b6e8f79aae3dd400342d2932a",
       "check_name": "SQL",
       "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 464,
+      "file": "script/build_stats.rb",
+      "line": 594,
       "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "Arel.sql(\"topics.id IN (\\n  SELECT mrr.topic_id FROM message_read_ranges mrr\\n  JOIN topics t ON t.id = mrr.topic_id\\n  WHERE mrr.user_id IN (#{user_ids.map(&:to_i).join(\",\")})\\n  GROUP BY mrr.topic_id, t.last_message_id\\n  HAVING MAX(mrr.range_end_message_id) >= t.last_message_id\\n)\\n\".squish)",
+      "code": "ActiveRecord::Base.connection.select_all(\"WITH buckets(bucket) AS (\\n  VALUES #{[\"applies\", \"needs_rebase\", \"awaiting_ci\", \"wont_retry\", \"never_applied\"].map do\n \"('#{:BRAKEMAN_SAFE_LITERAL[:label]}')\"\n end.join(\", \")}\\n),\\ntopic_buckets AS (\\n  SELECT ita.interval_start,\\n         CASE\\n           WHEN tl.longevity_days <= 1 THEN '0-1'\\n           WHEN tl.longevity_days <= 7 THEN '2-7'\\n           WHEN tl.longevity_days <= 30 THEN '8-30'\\n           WHEN tl.longevity_days <= 90 THEN '31-90'\\n           WHEN tl.longevity_days <= 180 THEN '91-180'\\n           WHEN tl.longevity_days <= 365 THEN '181-365'\\n           ELSE '365+'\\n         END AS bucket\\n  FROM tmp_interval_topic_activity ita\\n  INNER JOIN tmp_topic_longevity tl ON tl.topic_id = ita.topic_id\\n),\\ncounts AS (\\n  SELECT interval_start, bucket, COUNT(*) AS count\\n  FROM topic_buckets\\n  GROUP BY interval_start, bucket\\n)\\nSELECT\\n  ti.interval_start,\\n  ti.interval_end,\\n  b.bucket,\\n  COALESCE(c.count, 0) AS count\\nFROM tmp_intervals ti\\nCROSS JOIN buckets b\\nLEFT JOIN counts c\\n  ON c.interval_start = ti.interval_start\\n AND c.bucket = b.bucket\\nORDER BY ti.interval_start, b.bucket\\n\".squish)",
       "render_path": null,
       "location": {
         "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "apply_read_for_users"
+        "class": "StatsAggregator",
+        "method": "upsert_longevity_histogram"
       },
-      "user_input": "user_ids.map(&:to_i).join(\",\")",
+      "user_input": "[\"applies\", \"needs_rebase\", \"awaiting_ci\", \"wont_retry\", \"never_applied\"].map do\n \"('#{:BRAKEMAN_SAFE_LITERAL[:label]}')\"\n end.join(\", \")",
       "confidence": "Medium",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "8f43df4403fc9ff86d77fb8fa54a157202adf22df40c667b1c23603e189e266e",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 489,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "Arel.sql(\"topics.id IN (\\n  SELECT mrr.topic_id FROM message_read_ranges mrr\\n  JOIN topics t ON t.id = mrr.topic_id\\n  WHERE mrr.user_id IN (#{ValueResolver.new(:user => user).resolve_state_subject(value).user_ids.map(&:to_i).join(\",\")})\\n  GROUP BY mrr.topic_id, t.last_message_id\\n  HAVING MAX(mrr.range_end_message_id) > 0\\n    AND MAX(mrr.range_end_message_id) < t.last_message_id\\n)\\n\".squish)",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "apply_reading_selector"
-      },
-      "user_input": "ValueResolver.new(:user => user).resolve_state_subject(value).user_ids.map(&:to_i).join(\",\")",
-      "confidence": "Medium",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "8f43df4403fc9ff86d77fb8fa54a157202adf22df40c667b1c23603e189e266e",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 491,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "Arel.sql(\"topics.id IN (\\n  SELECT mrr.topic_id FROM message_read_ranges mrr\\n  JOIN topics t ON t.id = mrr.topic_id\\n  WHERE mrr.user_id IN (#{ValueResolver.new(:user => user).resolve_state_subject(value).user_ids.map(&:to_i).join(\",\")})\\n  GROUP BY mrr.topic_id, t.last_message_id\\n  HAVING MAX(mrr.range_end_message_id) > 0\\n    AND MAX(mrr.range_end_message_id) < t.last_message_id\\n)\\n\".squish)",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "apply_reading_selector"
-      },
-      "user_input": "ValueResolver.new(:user => user).resolve_state_subject(value).user_ids.map(&:to_i).join(\",\")",
-      "confidence": "Medium",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
+      "cwe_id": [
+        89
+      ],
+      "note": "offline stats script; bucket labels from frozen BUCKETS constant"
     },
     {
       "warning_type": "SQL Injection",
@@ -401,138 +1283,21 @@
       "check_name": "SQL",
       "message": "Possible SQL injection",
       "file": "script/build_stats.rb",
-      "line": 695,
+      "line": 697,
       "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "ActiveRecord::Base.connection.select_all(\"WITH firsts AS (\\n  SELECT aliases.person_id, date_trunc('month', MIN(messages.created_at))::date AS cohort_start\\n  FROM messages\\n  INNER JOIN aliases ON aliases.id = messages.sender_id\\n  GROUP BY aliases.person_id\\n),\\ncohort_bucketed AS (\\n  SELECT\\n    person_id,\\n    cohort_start,\\n    CASE\\n      WHEN #{:BRAKEMAN_SAFE_LITERAL} = 3 THEN date_trunc('quarter', cohort_start)::date\\n      ELSE cohort_start\\n    END AS cohort_start_bucket\\n  FROM firsts\\n),\\ntopic_starters AS (\\n  SELECT DISTINCT ON (messages.topic_id)\\n    messages.topic_id,\\n    aliases.person_id AS starter_person_id\\n  FROM messages\\n  INNER JOIN aliases ON aliases.id = messages.sender_id\\n  ORDER BY messages.topic_id, messages.created_at ASC, messages.id ASC\\n),\\neligible_users AS (\\n  SELECT DISTINCT cb.person_id, cb.cohort_start_bucket\\n  FROM cohort_bucketed cb\\n  #{if segment[:reply_filter] then\n  \"INNER JOIN aliases a ON a.person_id = cb.person_id\\nINNER JOIN messages m ON m.sender_id = a.id\\nINNER JOIN topic_starters ts ON ts.topic_id = m.topic_id\\nWHERE m.created_at >= cb.cohort_start_bucket\\n  AND m.created_at < (cb.cohort_start_bucket + interval '#{:BRAKEMAN_SAFE_LITERAL} months')\\n  AND ts.starter_person_id <> cb.person_id\\n\".squish\nelse\n  \"\"\nend}\\n  #{if segment[:reply_filter] then\n  \"\"\nelse\n  \"WHERE cb.cohort_start_bucket IS NOT NULL\"\nend}\\n),\\ncohort_sizes AS (\\n  SELECT cohort_start_bucket, COUNT(*) AS cohort_size\\n  FROM eligible_users\\n  GROUP BY cohort_start_bucket\\n),\\nmessages_by_month AS (\\n  SELECT eu.person_id,\\n         eu.cohort_start_bucket,\\n         date_trunc('month', m.created_at)::date AS msg_month\\n  FROM messages m\\n  INNER JOIN aliases a ON a.id = m.sender_id\\n  INNER JOIN eligible_users eu ON eu.person_id = a.person_id\\n),\\nper_person_month AS (\\n  SELECT\\n    cohort_start_bucket AS cohort_start,\\n    (\\n      (date_part('year', msg_month) - date_part('year', cohort_start_bucket)) * 12 +\\n      (date_part('month', msg_month) - date_part('month', cohort_start_bucket))\\n    )::int AS months_since,\\n    person_id,\\n    COUNT(*) AS message_count\\n  FROM messages_by_month\\n  GROUP BY cohort_start_bucket, months_since, person_id\\n),\\nbucketed AS (\\n  SELECT\\n    cohort_start,\\n    (months_since / #{:BRAKEMAN_SAFE_LITERAL}) * #{:BRAKEMAN_SAFE_LITERAL} AS months_since_bucket,\\n    person_id,\\n    SUM(message_count) AS message_count\\n  FROM per_person_month\\n  GROUP BY cohort_start, months_since_bucket, person_id\\n),\\naggregated AS (\\n  SELECT\\n    cohort_start,\\n    months_since_bucket AS months_since,\\n    COUNT(*) AS active_users,\\n    SUM(message_count) AS total_messages\\n  FROM bucketed\\n  GROUP BY cohort_start, months_since\\n)\\nSELECT\\n  aggregated.cohort_start,\\n  aggregated.months_since,\\n  cohort_sizes.cohort_size,\\n  aggregated.active_users,\\n  CASE\\n    WHEN aggregated.active_users > 0 THEN aggregated.total_messages::float / aggregated.active_users\\n    ELSE 0\\n  END AS avg_messages_per_active_user\\nFROM aggregated\\nINNER JOIN cohort_sizes ON cohort_sizes.cohort_start_bucket = aggregated.cohort_start\\nWHERE aggregated.cohort_start BETWEEN '#{start_date.beginning_of_month.to_fs(:db)}' AND '#{end_date.beginning_of_month.to_fs(:db)}'\\nORDER BY aggregated.cohort_start, aggregated.months_since\\n\".squish)",
+      "code": "ActiveRecord::Base.connection.select_all(\"WITH firsts AS (\\n  SELECT aliases.person_id, date_trunc('month', MIN(messages.created_at))::date AS cohort_start\\n  FROM visible_messages AS messages\\n  INNER JOIN aliases ON aliases.id = messages.sender_id\\n  GROUP BY aliases.person_id\\n),\\ncohort_bucketed AS (\\n  SELECT\\n    person_id,\\n    cohort_start,\\n    CASE\\n      WHEN #{:BRAKEMAN_SAFE_LITERAL} = 3 THEN date_trunc('quarter', cohort_start)::date\\n      ELSE cohort_start\\n    END AS cohort_start_bucket\\n  FROM firsts\\n),\\ntopic_starters AS (\\n  SELECT DISTINCT ON (messages.topic_id)\\n    messages.topic_id,\\n    aliases.person_id AS starter_person_id\\n  FROM visible_messages AS messages\\n  INNER JOIN aliases ON aliases.id = messages.sender_id\\n  ORDER BY messages.topic_id, messages.created_at ASC, messages.id ASC\\n),\\neligible_users AS (\\n  SELECT DISTINCT cb.person_id, cb.cohort_start_bucket\\n  FROM cohort_bucketed cb\\n  #{if segment[:reply_filter] then\n  \"INNER JOIN aliases a ON a.person_id = cb.person_id\\nINNER JOIN visible_messages m ON m.sender_id = a.id\\nINNER JOIN topic_starters ts ON ts.topic_id = m.topic_id\\nWHERE m.created_at >= cb.cohort_start_bucket\\n  AND m.created_at < (cb.cohort_start_bucket + interval '#{:BRAKEMAN_SAFE_LITERAL} months')\\n  AND ts.starter_person_id <> cb.person_id\\n\".squish\nelse\n  \"\"\nend}\\n  #{if segment[:reply_filter] then\n  \"\"\nelse\n  \"WHERE cb.cohort_start_bucket IS NOT NULL\"\nend}\\n),\\ncohort_sizes AS (\\n  SELECT cohort_start_bucket, COUNT(*) AS cohort_size\\n  FROM eligible_users\\n  GROUP BY cohort_start_bucket\\n),\\nmessages_by_month AS (\\n  SELECT eu.person_id,\\n         eu.cohort_start_bucket,\\n         date_trunc('month', m.created_at)::date AS msg_month\\n  FROM visible_messages m\\n  INNER JOIN aliases a ON a.id = m.sender_id\\n  INNER JOIN eligible_users eu ON eu.person_id = a.person_id\\n),\\nper_person_month AS (\\n  SELECT\\n    cohort_start_bucket AS cohort_start,\\n    (\\n      (date_part('year', msg_month) - date_part('year', cohort_start_bucket)) * 12 +\\n      (date_part('month', msg_month) - date_part('month', cohort_start_bucket))\\n    )::int AS months_since,\\n    person_id,\\n    COUNT(*) AS message_count\\n  FROM messages_by_month\\n  GROUP BY cohort_start_bucket, months_since, person_id\\n),\\nbucketed AS (\\n  SELECT\\n    cohort_start,\\n    (months_since / #{:BRAKEMAN_SAFE_LITERAL}) * #{:BRAKEMAN_SAFE_LITERAL} AS months_since_bucket,\\n    person_id,\\n    SUM(message_count) AS message_count\\n  FROM per_person_month\\n  GROUP BY cohort_start, months_since_bucket, person_id\\n),\\naggregated AS (\\n  SELECT\\n    cohort_start,\\n    months_since_bucket AS months_since,\\n    COUNT(*) AS active_users,\\n    SUM(message_count) AS total_messages\\n  FROM bucketed\\n  GROUP BY cohort_start, months_since\\n)\\nSELECT\\n  aggregated.cohort_start,\\n  aggregated.months_since,\\n  cohort_sizes.cohort_size,\\n  aggregated.active_users,\\n  CASE\\n    WHEN aggregated.active_users > 0 THEN aggregated.total_messages::float / aggregated.active_users\\n    ELSE 0\\n  END AS avg_messages_per_active_user\\nFROM aggregated\\nINNER JOIN cohort_sizes ON cohort_sizes.cohort_start_bucket = aggregated.cohort_start\\nWHERE aggregated.cohort_start BETWEEN '#{start_date.beginning_of_month.to_fs(:db)}' AND '#{end_date.beginning_of_month.to_fs(:db)}'\\nORDER BY aggregated.cohort_start, aggregated.months_since\\n\".squish)",
       "render_path": null,
       "location": {
         "type": "method",
         "class": "RetentionAggregator",
         "method": "run!"
       },
-      "user_input": "if segment[:reply_filter] then\n  \"INNER JOIN aliases a ON a.person_id = cb.person_id\\nINNER JOIN messages m ON m.sender_id = a.id\\nINNER JOIN topic_starters ts ON ts.topic_id = m.topic_id\\nWHERE m.created_at >= cb.cohort_start_bucket\\n  AND m.created_at < (cb.cohort_start_bucket + interval '#{:BRAKEMAN_SAFE_LITERAL} months')\\n  AND ts.starter_person_id <> cb.person_id\\n\".squish\nelse\n  \"\"\nend",
+      "user_input": "if segment[:reply_filter] then\n  \"INNER JOIN aliases a ON a.person_id = cb.person_id\\nINNER JOIN visible_messages m ON m.sender_id = a.id\\nINNER JOIN topic_starters ts ON ts.topic_id = m.topic_id\\nWHERE m.created_at >= cb.cohort_start_bucket\\n  AND m.created_at < (cb.cohort_start_bucket + interval '#{:BRAKEMAN_SAFE_LITERAL} months')\\n  AND ts.starter_person_id <> cb.person_id\\n\".squish\nelse\n  \"\"\nend",
       "confidence": "Medium",
-      "note": "offline admin script, interpolated values internally generated"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "c32ca57eb5f71091f7ec9eafd10046bdaa522c075cb0ea35bda10fe93a93025e",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 253,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "participants.where(\"topic_participants.message_count #{op} ?\", num)",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "apply_participant_row_condition"
-      },
-      "user_input": "op",
-      "confidence": "Weak",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "c43a351da057e2df0523857c35fc936c45e8db0cc01a8be5fa5716c5c5415d04",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 70,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "relation.where(\"topics.id IN (#{children.map do\n apply_node(child, Topic.all)\n end.map do\n sq.select(:id)\n end.map do\n \"(#{sq.to_sql})\"\n end.join(\" UNION \")})\")",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "apply_or"
-      },
-      "user_input": "Topic.all",
-      "confidence": "Medium",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "ca9a96809ff2e527cb5c19c57f2246df7d68d0bf8688a11b05d992fa58f6fb9d",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 410,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "Arel.sql(\"topics.id IN (#{\"SELECT DISTINCT mrr.topic_id FROM message_read_ranges mrr\\nJOIN topics t ON t.id = mrr.topic_id\\nWHERE mrr.user_id IN (#{user_ids.map(&:to_i).join(\",\")})\\nGROUP BY mrr.topic_id, t.last_message_id\\nHAVING MAX(mrr.range_end_message_id) >= t.last_message_id\\n\".squish})\")",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "apply_unread_for_users"
-      },
-      "user_input": "user_ids.map(&:to_i).join(\",\")",
-      "confidence": "Medium",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "cfdd030349dbe843cead8112eb93b4775f09db5b918010528f9f55a1d029af3c",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 413,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "Arel.sql(\"topics.id NOT IN (#{\"SELECT DISTINCT mrr.topic_id FROM message_read_ranges mrr\\nJOIN topics t ON t.id = mrr.topic_id\\nWHERE mrr.user_id IN (#{user_ids.map(&:to_i).join(\",\")})\\nGROUP BY mrr.topic_id, t.last_message_id\\nHAVING MAX(mrr.range_end_message_id) >= t.last_message_id\\n\".squish})\")",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "apply_unread_for_users"
-      },
-      "user_input": "user_ids.map(&:to_i).join(\",\")",
-      "confidence": "Medium",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "dd16b8076fe2005c0242afe5dabcb8e4ca9f8e9792ae0bdccde968be9eea2ec7",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 843,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "relation.where(\"topics.last_message_at #{(case operator\nwhen :>= then\n  :<\nwhen :< then\n  :>=\nelse\n  operator\nend or operator)} ?\", DateParser.new(value).parse)",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "apply_last_date_selector"
-      },
-      "user_input": "case operator\nwhen :>= then\n  :<\nwhen :< then\n  :>=\nelse\n  operator\nend",
-      "confidence": "Weak",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "e2ca8d8837368299eedd2fa3fbd382099e5528211134fac8a3cd68cf2ccfa8c1",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/outgoing/message_builder.rb",
-      "line": 18,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "from(\"#{draft.sender_alias.name} <#{draft.sender_alias.email}>\")",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "Outgoing::MessageBuilder",
-        "method": "self.build"
-      },
-      "user_input": "draft.sender_alias.name",
-      "confidence": "Medium",
-      "note": "Mail.new block, not SQL"
+      "cwe_id": [
+        89
+      ],
+      "note": "offline stats script; period/horizons from constants, segment[:reply_filter] is boolean, bounds from beginning_of_month.to_fs(:db)"
     },
     {
       "warning_type": "SQL Injection",
@@ -541,9 +1306,9 @@
       "check_name": "SQL",
       "message": "Possible SQL injection",
       "file": "script/build_stats.rb",
-      "line": 783,
+      "line": 785,
       "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "ActiveRecord::Base.connection.select_all(\"WITH horizons AS (\\n  #{[3, 6, 12, 18, 24, 30, 36, 48, 60].map do\n \"SELECT #{:BRAKEMAN_SAFE_LITERAL} AS horizon_months\"\n end.join(\" UNION ALL \")}\\n),\\nfirsts AS (\\n  SELECT aliases.person_id, date_trunc('month', MIN(messages.created_at))::date AS cohort_start\\n  FROM messages\\n  INNER JOIN aliases ON aliases.id = messages.sender_id\\n  GROUP BY aliases.person_id\\n),\\ncohort_bucketed AS (\\n  SELECT\\n    person_id,\\n    cohort_start,\\n    CASE\\n      WHEN #{:BRAKEMAN_SAFE_LITERAL} = 3 THEN date_trunc('quarter', cohort_start)::date\\n      ELSE cohort_start\\n    END AS cohort_start_bucket\\n  FROM firsts\\n),\\ntopic_starters AS (\\n  SELECT DISTINCT ON (messages.topic_id)\\n    messages.topic_id,\\n    aliases.person_id AS starter_person_id\\n  FROM messages\\n  INNER JOIN aliases ON aliases.id = messages.sender_id\\n  ORDER BY messages.topic_id, messages.created_at ASC, messages.id ASC\\n),\\neligible_users AS (\\n  SELECT DISTINCT cb.person_id, cb.cohort_start_bucket\\n  FROM cohort_bucketed cb\\n  #{if segment[:reply_filter] then\n  \"INNER JOIN aliases a ON a.person_id = cb.person_id\\nINNER JOIN messages m ON m.sender_id = a.id\\nINNER JOIN topic_starters ts ON ts.topic_id = m.topic_id\\nWHERE m.created_at >= cb.cohort_start_bucket\\n  AND m.created_at < (cb.cohort_start_bucket + interval '#{:BRAKEMAN_SAFE_LITERAL} months')\\n  AND ts.starter_person_id <> cb.person_id\\n\".squish\nelse\n  \"\"\nend}\\n  #{if segment[:reply_filter] then\n  \"\"\nelse\n  \"WHERE cb.cohort_start_bucket IS NOT NULL\"\nend}\\n),\\ncohort_sizes AS (\\n  SELECT cohort_start_bucket, COUNT(*) AS cohort_size\\n  FROM eligible_users\\n  GROUP BY cohort_start_bucket\\n),\\nmessages_by_month AS (\\n  SELECT eu.person_id,\\n         eu.cohort_start_bucket,\\n         date_trunc('month', m.created_at)::date AS msg_month\\n  FROM messages m\\n  INNER JOIN aliases a ON a.id = m.sender_id\\n  INNER JOIN eligible_users eu ON eu.person_id = a.person_id\\n),\\nper_person_month AS (\\n  SELECT\\n    cohort_start_bucket AS cohort_start,\\n    (\\n      (date_part('year', msg_month) - date_part('year', cohort_start_bucket)) * 12 +\\n      (date_part('month', msg_month) - date_part('month', cohort_start_bucket))\\n    )::int AS months_since,\\n    person_id\\n  FROM messages_by_month\\n  GROUP BY cohort_start_bucket, months_since, person_id\\n),\\nmax_activity AS (\\n  SELECT cohort_start, person_id, MAX(months_since) AS max_months\\n  FROM per_person_month\\n  GROUP BY cohort_start, person_id\\n)\\nSELECT\\n  cohort_sizes.cohort_start_bucket AS cohort_start,\\n  horizons.horizon_months,\\n  cohort_sizes.cohort_size,\\n  SUM(CASE WHEN max_activity.max_months >= horizons.horizon_months THEN 1 ELSE 0 END) AS retained_users\\nFROM cohort_sizes\\nLEFT JOIN max_activity ON max_activity.cohort_start = cohort_sizes.cohort_start_bucket\\nCROSS JOIN horizons\\nWHERE cohort_sizes.cohort_start_bucket BETWEEN '#{start_date.beginning_of_month.to_fs(:db)}' AND '#{end_date.beginning_of_month.to_fs(:db)}'\\nGROUP BY cohort_sizes.cohort_start_bucket, horizons.horizon_months, cohort_sizes.cohort_size\\nORDER BY cohort_sizes.cohort_start_bucket, horizons.horizon_months\\n\".squish)",
+      "code": "ActiveRecord::Base.connection.select_all(\"WITH horizons AS (\\n  #{[3, 6, 12, 18, 24, 30, 36, 48, 60].map do\n \"SELECT #{:BRAKEMAN_SAFE_LITERAL} AS horizon_months\"\n end.join(\" UNION ALL \")}\\n),\\nfirsts AS (\\n  SELECT aliases.person_id, date_trunc('month', MIN(messages.created_at))::date AS cohort_start\\n  FROM visible_messages AS messages\\n  INNER JOIN aliases ON aliases.id = messages.sender_id\\n  GROUP BY aliases.person_id\\n),\\ncohort_bucketed AS (\\n  SELECT\\n    person_id,\\n    cohort_start,\\n    CASE\\n      WHEN #{:BRAKEMAN_SAFE_LITERAL} = 3 THEN date_trunc('quarter', cohort_start)::date\\n      ELSE cohort_start\\n    END AS cohort_start_bucket\\n  FROM firsts\\n),\\ntopic_starters AS (\\n  SELECT DISTINCT ON (messages.topic_id)\\n    messages.topic_id,\\n    aliases.person_id AS starter_person_id\\n  FROM visible_messages AS messages\\n  INNER JOIN aliases ON aliases.id = messages.sender_id\\n  ORDER BY messages.topic_id, messages.created_at ASC, messages.id ASC\\n),\\neligible_users AS (\\n  SELECT DISTINCT cb.person_id, cb.cohort_start_bucket\\n  FROM cohort_bucketed cb\\n  #{if segment[:reply_filter] then\n  \"INNER JOIN aliases a ON a.person_id = cb.person_id\\nINNER JOIN visible_messages m ON m.sender_id = a.id\\nINNER JOIN topic_starters ts ON ts.topic_id = m.topic_id\\nWHERE m.created_at >= cb.cohort_start_bucket\\n  AND m.created_at < (cb.cohort_start_bucket + interval '#{:BRAKEMAN_SAFE_LITERAL} months')\\n  AND ts.starter_person_id <> cb.person_id\\n\".squish\nelse\n  \"\"\nend}\\n  #{if segment[:reply_filter] then\n  \"\"\nelse\n  \"WHERE cb.cohort_start_bucket IS NOT NULL\"\nend}\\n),\\ncohort_sizes AS (\\n  SELECT cohort_start_bucket, COUNT(*) AS cohort_size\\n  FROM eligible_users\\n  GROUP BY cohort_start_bucket\\n),\\nmessages_by_month AS (\\n  SELECT eu.person_id,\\n         eu.cohort_start_bucket,\\n         date_trunc('month', m.created_at)::date AS msg_month\\n  FROM visible_messages m\\n  INNER JOIN aliases a ON a.id = m.sender_id\\n  INNER JOIN eligible_users eu ON eu.person_id = a.person_id\\n),\\nper_person_month AS (\\n  SELECT\\n    cohort_start_bucket AS cohort_start,\\n    (\\n      (date_part('year', msg_month) - date_part('year', cohort_start_bucket)) * 12 +\\n      (date_part('month', msg_month) - date_part('month', cohort_start_bucket))\\n    )::int AS months_since,\\n    person_id\\n  FROM messages_by_month\\n  GROUP BY cohort_start_bucket, months_since, person_id\\n),\\nmax_activity AS (\\n  SELECT cohort_start, person_id, MAX(months_since) AS max_months\\n  FROM per_person_month\\n  GROUP BY cohort_start, person_id\\n)\\nSELECT\\n  cohort_sizes.cohort_start_bucket AS cohort_start,\\n  horizons.horizon_months,\\n  cohort_sizes.cohort_size,\\n  SUM(CASE WHEN max_activity.max_months >= horizons.horizon_months THEN 1 ELSE 0 END) AS retained_users\\nFROM cohort_sizes\\nLEFT JOIN max_activity ON max_activity.cohort_start = cohort_sizes.cohort_start_bucket\\nCROSS JOIN horizons\\nWHERE cohort_sizes.cohort_start_bucket BETWEEN '#{start_date.beginning_of_month.to_fs(:db)}' AND '#{end_date.beginning_of_month.to_fs(:db)}'\\nGROUP BY cohort_sizes.cohort_start_bucket, horizons.horizon_months, cohort_sizes.cohort_size\\nORDER BY cohort_sizes.cohort_start_bucket, horizons.horizon_months\\n\".squish)",
       "render_path": null,
       "location": {
         "type": "method",
@@ -552,52 +1317,12 @@
       },
       "user_input": "[3, 6, 12, 18, 24, 30, 36, 48, 60].map do\n \"SELECT #{:BRAKEMAN_SAFE_LITERAL} AS horizon_months\"\n end.join(\" UNION ALL \")",
       "confidence": "Medium",
-      "note": "offline admin script, interpolated values internally generated"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "e88b96b6d8252af5bdf3cbec1ed60e3ee0b3afbe1c09d264a35462fbfb1a7a71",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 807,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "relation.where(\"topics.#{:BRAKEMAN_SAFE_LITERAL} #{(case operator\nwhen :>= then\n  :<\nwhen :< then\n  :>=\nwhen :> then\n  :<=\nwhen :<= then\n  :>\nelse\n  operator\nend or operator)} ?\", DateParser.new(value).parse)",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "apply_date_selector"
-      },
-      "user_input": "case operator\nwhen :>= then\n  :<\nwhen :< then\n  :>=\nwhen :> then\n  :<=\nwhen :<= then\n  :>\nelse\n  operator\nend",
-      "confidence": "Weak",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i"
-    },
-    {
-      "warning_type": "SQL Injection",
-      "warning_code": 0,
-      "fingerprint": "4ad0ec59d9c640c3a53385972a3c5b47abce553f62991655bac1711b1485b7b1",
-      "check_name": "SQL",
-      "message": "Possible SQL injection",
-      "file": "app/services/search/query_builder.rb",
-      "line": 791,
-      "link": "https://brakemanscanner.org/docs/warning_types/sql_injection/",
-      "code": "(Attachment.joins(:message).where(:messages => ({ :is_patch_submission => true })) or (Attachment.joins(:message).where(:messages => ({ :is_patch_submission => true })).where(:messages => ({ :sender_person_id => ValueResolver.new(:user => user).resolve_author(conditions.find do\n (c[:key] == :from)\n end[:value], :quoted => conditions.find do\n (c[:key] == :from)\n end[:quoted]).person_ids })) or Attachment.joins(:message).where(:messages => ({ :is_patch_submission => true })).none)).where(\"attachments.file_name ILIKE ?\", \"%#{sanitize_like(conditions.find do\n (c[:key] == :name)\n end[:value])}%\").group(\"messages.topic_id\").having(\"COUNT(*) #{op} ?\", num)",
-      "render_path": null,
-      "location": {
-        "type": "method",
-        "class": "Search::QueryBuilder",
-        "method": "build_has_condition_query"
-      },
-      "user_input": "op",
-      "confidence": "Weak",
-      "note": "operators/columns whitelisted via parse_count_value regex, symbol case maps, ALLOWED_DATE_COLUMNS; ids via to_i",
       "cwe_id": [
         89
-      ]
+      ],
+      "note": "offline stats script; period/horizons from constants, segment[:reply_filter] is boolean, bounds from beginning_of_month.to_fs(:db)"
     }
   ],
-  "updated": "2026-07-10",
+  "updated": "2026-12-30",
   "brakeman_version": "8.0.5"
 }
