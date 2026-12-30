@@ -131,10 +131,14 @@
 
 - name: Rspamd multimap override
   ansible.builtin.copy:
-    src: multimap.conf
-    dest: "{{ hackorum_root }}/dms/config/rspamd/override.d/multimap.conf"
+    src: "{{ item.src }}"
+    dest: "{{ hackorum_root }}/dms/config/{{ item.dest }}"
     group: "{{ omit if render_only else 'hackorum-mail' }}"
     mode: "0644"
+  loop:
+    - { src: multimap.conf, dest: rspamd/override.d/multimap.conf }
+    - { src: postgresql-domains.map, dest: postgresql-domains.map }
+  notify: Hackorum recreate mailserver
 
 - name: Rspamd dkim signing
   ansible.builtin.template:
