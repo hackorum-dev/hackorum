@@ -85,6 +85,15 @@ RSpec.describe Topic, type: :model do
       expect(topic.slug_editable_by?(create(:user))).to be(false)
     end
 
+    it "denies non-admin users whose person_id is nil even if creator_person_id is nil" do
+      unsaved_topic = Topic.new(title: "Unsaved", creator_person_id: nil)
+      user_without_person = create(:user, person: nil, admin: false)
+      admin_without_person = create(:user, person: nil, admin: true)
+
+      expect(unsaved_topic.slug_editable_by?(user_without_person)).to be(false)
+      expect(unsaved_topic.slug_editable_by?(admin_without_person)).to be(true)
+    end
+
     it "denies nil" do
       expect(topic.slug_editable_by?(nil)).to be(false)
     end

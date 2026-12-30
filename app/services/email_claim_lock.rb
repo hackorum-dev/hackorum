@@ -2,6 +2,7 @@
 
 module EmailClaimLock
   LOCK_NAMESPACE = "email_claim:"
+  MAX_LOCK_ORDER_RETRIES = 5
 
   module_function
 
@@ -9,25 +10,53 @@ module EmailClaimLock
     normalized = EmailNormalizer.normalize(email)
     raise ArgumentError, "Email is required" if normalized.blank?
 
-    ActiveRecord::Base.uncached do
-      ActiveRecord::Base.transaction do
-        conn = ActiveRecord::Base.connection
-        conn.execute(
-          "SELECT pg_advisory_xact_lock(hashtextextended(#{conn.quote(LOCK_NAMESPACE + normalized)}, 0))"
-        )
+    attempts = 0
+    loop do
+      attempts += 1
+      restarted = false
+      result = nil
 
-        locked_person_ids = []
-        loop do
-          alias_person_ids = Alias.by_email(normalized).where.not(person_id: nil).distinct.pluck(:person_id)
-          target_person_id = target_user&.reload&.person_id
-          needed = (alias_person_ids + [ target_person_id ]).compact.uniq - locked_person_ids
-          break if needed.empty?
+      ActiveRecord::Base.uncached do
+        ActiveRecord::Base.transaction(requires_new: true) do
+          conn = ActiveRecord::Base.connection
+          conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(#{conn.quote(LOCK_NAMESPACE + normalized)}, 0))"
+          )
 
-          Person.where(id: needed).order(:id).lock.pluck(:id)
-          locked_person_ids |= needed
+          # Match TeamRoster / AccountDeletionService order: users before people/tokens/aliases.
+          target_user.lock!(TeamRoster::USER_LOCK) if target_user
+
+          locked_person_ids = []
+          max_locked_id = nil
+          loop do
+            alias_person_ids = Alias.by_email(normalized).where.not(person_id: nil).distinct.pluck(:person_id)
+            target_person_id = target_user&.person_id
+            needed = ((alias_person_ids + [ target_person_id ]).compact.uniq - locked_person_ids).sort
+            break if needed.empty?
+
+            if max_locked_id && needed.first < max_locked_id
+              restarted = true
+              raise ActiveRecord::Rollback
+            end
+
+            locked_ids = Person.where(id: needed).order(:id).lock.pluck(:id)
+            if locked_ids.empty?
+              restarted = true
+              raise ActiveRecord::Rollback
+            end
+
+            locked_person_ids |= locked_ids
+            max_locked_id = [ max_locked_id, locked_ids.last ].compact.max
+          end
+
+          result = yield normalized
         end
+      end
 
-        yield normalized
+      return result unless restarted
+
+      if attempts >= MAX_LOCK_ORDER_RETRIES
+        raise ActiveRecord::Deadlocked, "EmailClaimLock exhausted lock-order retries for #{normalized}"
       end
     end
   end

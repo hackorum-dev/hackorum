@@ -29,6 +29,33 @@
       p
         = link_to "← Back to users", admin_users_path
 
+    - elsif @blocked_archive_people.any?
+      .settings-warning
+        i.fas.fa-exclamation-triangle
+        |  This email cannot be associated directly because it belongs to an archive profile that requires manual review or cleanup first.
+
+      - @blocked_archive_people.each do |blocker|
+        .settings-section
+          h3
+            | Person ##{blocker.person.id} (#{blocker.person.display_name})
+            - if blocker.contributor_badge.present?
+              |  — #{blocker.contributor_badge}
+          p
+            strong Addresses:
+            |  #{blocker.emails.join(", ")}
+          - if blocker.inactive_user_conflict
+            p This archive profile has an inactive user reference that must be resolved before it can be merged or associated.
+          - elsif @user.person_id.present?
+            p Use Person Merge to combine this archive profile into #{@user.username || "User ##{@user.id}"}.
+            = form_tag preview_admin_person_merge_path(blocker.person), method: :post, data: { turbo: false } do
+              = hidden_field_tag :target_person_id, @user.person_id
+              = submit_tag "Preview Person Merge", class: "button-primary"
+          - else
+            p #{@user.username || "User ##{@user.id}"} has no Person record yet and cannot be merged into until a Person exists.
+
+      p
+        = link_to "← Back to users", admin_users_path
+
     - else
       - if @existing_aliases.any?
         .settings-section

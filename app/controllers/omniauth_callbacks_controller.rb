@@ -34,6 +34,11 @@ class OmniauthCallbacksController < ApplicationController
 
     outcome = nil
     EmailClaimLock.with_lock(email, target_user: current_user) do |normalized_email|
+      unless current_user.verified? && current_user.deleted_at.nil?
+        outcome = :inactive_user
+        raise ActiveRecord::Rollback
+      end
+
       if Alias.claimed_by_other?(normalized_email, current_user)
         outcome = :claimed
         raise ActiveRecord::Rollback
@@ -45,8 +50,18 @@ class OmniauthCallbacksController < ApplicationController
         raise ActiveRecord::Rollback
       end
 
+      status, other_people = ArchivePersonClaim.locked_prepare_self_service!(
+        normalized_email,
+        exclude_person_id: current_user.person_id
+      )
+      if status != :ok
+        outcome = status
+        raise ActiveRecord::Rollback
+      end
+
       current_person = ensure_user_person(current_user)
-      ensure_alias_verified(current_person, current_user, normalized_email, info["name"])
+      other_people.each { |other_person| current_person.absorb!(other_person) }
+      verify_or_create_aliases!(current_person, current_user, normalized_email, info["name"])
       UserToken.consume_for_email!(normalized_email)
 
       identity ||= Identity.new(provider: provider, uid: uid)
@@ -69,10 +84,16 @@ class OmniauthCallbacksController < ApplicationController
     end
 
     case outcome
+    when :inactive_user
+      redirect_to new_session_path, alert: "Sign in first."
     when :claimed
       redirect_to settings_account_path, alert: "Email is linked to another account. Delete that account first to release it."
     when :other_user
       redirect_to settings_account_path, alert: "That Google account is linked to another user."
+    when :inactive_user_conflict
+      redirect_to settings_account_path, alert: ArchivePersonClaim::INACTIVE_USER_CONFLICT_ALERT
+    when :guarded_refused
+      redirect_to settings_account_path, alert: ArchivePersonClaim::GUARDED_LINK_ALERT
     else
       redirect_to settings_account_path, notice: "Sending authorized."
     end
@@ -81,6 +102,11 @@ class OmniauthCallbacksController < ApplicationController
   def handle_linking(auth, provider, uid, info, email)
     outcome = nil
     EmailClaimLock.with_lock(email, target_user: current_user) do |normalized_email|
+      unless current_user.verified? && current_user.deleted_at.nil?
+        outcome = :inactive_user
+        raise ActiveRecord::Rollback
+      end
+
       identity = Identity.find_by(provider: provider, uid: uid)
       if identity
         if identity.user_id != current_user.id
@@ -96,8 +122,18 @@ class OmniauthCallbacksController < ApplicationController
         raise ActiveRecord::Rollback
       end
 
+      status, other_people = ArchivePersonClaim.locked_prepare_self_service!(
+        normalized_email,
+        exclude_person_id: current_user.person_id
+      )
+      if status != :ok
+        outcome = status
+        raise ActiveRecord::Rollback
+      end
+
       current_person = ensure_user_person(current_user)
-      ensure_alias_verified(current_person, current_user, normalized_email, info["name"])
+      other_people.each { |other_person| current_person.absorb!(other_person) }
+      verify_or_create_aliases!(current_person, current_user, normalized_email, info["name"])
       UserToken.consume_for_email!(normalized_email)
 
       Identity.create!(
@@ -112,12 +148,18 @@ class OmniauthCallbacksController < ApplicationController
     end
 
     case outcome
+    when :inactive_user
+      redirect_to new_session_path, alert: "Sign in first."
     when :other_user
       redirect_to settings_account_path, alert: "That Google account is already linked to another user."
     when :already_linked
       redirect_to settings_account_path, notice: "That Google account is already linked to your account."
     when :claimed
       redirect_to settings_account_path, alert: "Email is linked to another account. Delete that account first to release it."
+    when :inactive_user_conflict
+      redirect_to settings_account_path, alert: ArchivePersonClaim::INACTIVE_USER_CONFLICT_ALERT
+    when :guarded_refused
+      redirect_to settings_account_path, alert: ArchivePersonClaim::GUARDED_LINK_ALERT
     else
       redirect_to settings_account_path, notice: "Google account linked."
     end
@@ -157,9 +199,21 @@ class OmniauthCallbacksController < ApplicationController
         raise ActiveRecord::Rollback
       end
 
-      person = Person.find_or_create_by_email(normalized_email)
+      status, archive_people = ArchivePersonClaim.locked_prepare_self_service!(normalized_email)
+      if status != :ok
+        outcome = status
+        raise ActiveRecord::Rollback
+      end
+
+      if archive_people.any?
+        person = archive_people.first
+        archive_people.drop(1).each { |other_person| person.absorb!(other_person) }
+      else
+        person = Person.create!
+      end
+
       user = User.create!(person_id: person.id, verified_at: Time.current)
-      ensure_alias_verified(person, user, normalized_email, info["name"])
+      verify_or_create_aliases!(person, user, normalized_email, info["name"])
       UserToken.consume_for_email!(normalized_email)
       identity = Identity.create!(
         user: user,
@@ -172,8 +226,13 @@ class OmniauthCallbacksController < ApplicationController
       outcome = :ok
     end
 
-    if outcome == :claimed
+    case outcome
+    when :claimed
       return redirect_to new_session_path, alert: "That Google account is already associated with an existing user. Link it from Settings instead."
+    when :inactive_user_conflict
+      return redirect_to new_session_path, alert: ArchivePersonClaim::INACTIVE_USER_CONFLICT_ALERT
+    when :guarded_refused
+      return redirect_to new_session_path, alert: ArchivePersonClaim::GUARDED_SIGNUP_ALERT
     end
 
     identity.update!(last_used_at: Time.current)
@@ -189,17 +248,14 @@ class OmniauthCallbacksController < ApplicationController
     person
   end
 
-  def ensure_alias_verified(person, user, email, name)
+  def verify_or_create_aliases!(person, user, email, name)
     aliases = Alias.by_email(email).where(user_id: [ nil, user.id ])
     if aliases.exists?
+      now = Time.current
       aliases.find_each do |al|
-        person.attach_alias!(al, user: user)
-        al.update_columns(verified_at: Time.current)
+        al.update!(user_id: user.id, verified_at: now)
       end
-      if person.default_alias_id.nil?
-        primary = aliases.find_by(primary_alias: true) || aliases.first
-        person.update!(default_alias_id: primary.id) if primary
-      end
+      ArchivePersonClaim.initialize_default_alias_if_nil!(person, email)
     else
       display_name = name.presence || email
       al = Alias.create!(

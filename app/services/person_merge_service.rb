@@ -14,24 +14,30 @@ class PersonMergeService
   def call
     validate!
 
-    moved_alias_ids = source_person.aliases.pluck(:id)
-    counts = move_counts
+    moved_alias_ids = []
     person_merge = nil
 
-    ActiveRecord::Base.transaction do
+    ActiveRecord::Base.transaction(requires_new: true) do
+      locked_ids = Person.where(id: [ source_person.id, target_person.id ].sort).order(:id).lock.pluck(:id)
+      raise Error, "Source person not found" unless locked_ids.include?(source_person.id)
+      raise Error, "Target person not found" unless locked_ids.include?(target_person.id)
+
+      if User.where(person_id: source_person.id).exists?
+        raise Error, "Source person has a user account. Merge in the other direction, " \
+                     "or delete the account first."
+      end
+
+      source_person.reload
+      target_person.reload
+      source_person.aliases.reset
+      target_person.aliases.reset
+
+      moved_alias_ids = Alias.where(person_id: source_person.id).pluck(:id)
+      counts = move_counts
       person_merge = create_audit_record!(counts)
 
-      Alias.where(person_id: source_person.id).update_all(person_id: target_person.id)
-      target_person.merge_contributor_memberships_from(source_person)
-      # must run before reassign_authored_records, which drops any participant
-      # row for a topic both people are in instead of summing it
-      affected_topic_ids = merge_topic_participants!
-      target_person.reassign_authored_records(source_person)
-
-      source_person.update_columns(default_alias_id: nil)
-      source_person.destroy!
+      target_person.absorb!(source_person)
       target_person.recalculate_default_alias!
-      Topic.where(id: affected_topic_ids).find_each(&:update_denormalized_counts!)
     end
 
     # update_all skips the after_commit hook that normally queues these
@@ -40,7 +46,7 @@ class PersonMergeService
     end
 
     Result.new(success?: true, person_merge: person_merge)
-  rescue Error => e
+  rescue Error, Person::AbsorbError => e
     Result.new(success?: false, error: e.message)
   rescue ActiveRecord::RecordInvalid => e
     Result.new(success?: false, error: e.record.errors.full_messages.join(", "))
@@ -71,38 +77,10 @@ class PersonMergeService
     raise Error, "Cannot merge a person into itself" if source_person.id == target_person.id
     raise Error, "User must be an admin" unless merged_by&.admin?
 
-    if source_person.user.present?
+    if User.where(person_id: source_person.id).exists?
       raise Error, "Source person has a user account. Merge in the other direction, " \
                    "or delete the account first."
     end
-  end
-
-  # Both people can sit in the same topic. Sum the two rows into one rather
-  # than keeping the target's and dropping the source's, which would lose the
-  # source's message_count and pull first_message_at forward.
-  def merge_topic_participants!
-    contributor = ContributorMembership.exists?(person_id: target_person.id)
-    affected_topic_ids = []
-
-    TopicParticipant.where(person_id: source_person.id).find_each do |source_row|
-      existing = TopicParticipant.find_by(topic_id: source_row.topic_id, person_id: target_person.id)
-
-      if existing
-        existing.update!(
-          message_count: existing.message_count + source_row.message_count,
-          first_message_at: [ existing.first_message_at, source_row.first_message_at ].compact.min,
-          last_message_at: [ existing.last_message_at, source_row.last_message_at ].compact.max,
-          is_contributor: contributor
-        )
-        source_row.destroy!
-      else
-        source_row.update!(person_id: target_person.id, is_contributor: contributor)
-      end
-
-      affected_topic_ids << source_row.topic_id
-    end
-
-    affected_topic_ids.uniq
   end
 
   def move_counts
@@ -121,7 +99,7 @@ class PersonMergeService
       target_person_id: target_person.id,
       source_name: source_person.display_name,
       target_name: target_person.display_name,
-      source_emails: source_person.aliases.map(&:email).uniq,
+      source_emails: Alias.where(person_id: source_person.id).distinct.pluck(:email),
       aliases_moved: counts[:aliases],
       topics_moved: counts[:topics],
       messages_moved: counts[:messages]

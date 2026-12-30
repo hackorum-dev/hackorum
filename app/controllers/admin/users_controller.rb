@@ -31,13 +31,18 @@ class Admin::UsersController < Admin::BaseController
   end
 
   def confirm_email
-    @email = params[:email].to_s.strip.downcase
+    @email = EmailNormalizer.normalize(params[:email].is_a?(String) ? params[:email] : nil)
     if @email.blank?
       return redirect_to new_email_admin_user_path(@user), alert: "Email address is required."
     end
 
-    @existing_aliases = Alias.by_email(@email)
+    @existing_aliases = Alias.by_email(@email).includes(:user, person: :contributor_memberships)
     @owned_by_other = Alias.claimed_by_other?(@email, @user)
+    @blocked_archive_people = if @owned_by_other
+      []
+    else
+      ArchivePersonClaim.admin_confirm_blockers(@email, exclude_person_id: @user.person_id)
+    end
   end
 
   def add_email
@@ -48,26 +53,45 @@ class Admin::UsersController < Admin::BaseController
 
     outcome = nil
     EmailClaimLock.with_lock(email, target_user: @user) do |normalized_email|
+      if @user.deleted_at.present?
+        outcome = :deleted_user
+        raise ActiveRecord::Rollback
+      end
+
       if Alias.claimed_by_other?(normalized_email, @user)
         outcome = :claimed
+        raise ActiveRecord::Rollback
+      end
+
+      status, unguarded_people = ArchivePersonClaim.locked_prepare_admin!(
+        normalized_email,
+        exclude_person_id: @user.person_id
+      )
+      if status != :ok
+        outcome = status
         raise ActiveRecord::Rollback
       end
 
       person = @user.person || Person.create!
       @user.update!(person_id: person.id) if @user.person_id.nil?
 
+      unguarded_people.each { |other_person| person.absorb!(other_person) }
+
       aliases = Alias.by_email(normalized_email)
       if aliases.exists?
+        now = Time.current
+        aliases_count = 0
         aliases.find_each do |al|
-          person.attach_alias!(al, user: @user)
-          al.update_columns(verified_at: Time.current)
+          al.update!(user_id: @user.id, verified_at: now)
+          aliases_count += 1
         end
+        ArchivePersonClaim.initialize_default_alias_if_nil!(person, normalized_email)
 
         AdminEmailChange.create!(
           performed_by: current_user,
           target_user: @user,
           email: normalized_email,
-          aliases_attached: aliases.count,
+          aliases_attached: aliases_count,
           created_new_alias: false
         )
       else
@@ -87,11 +111,20 @@ class Admin::UsersController < Admin::BaseController
       outcome = :ok
     end
 
-    if outcome == :claimed
+    case outcome
+    when :deleted_user
+      return redirect_to admin_users_path, alert: "Cannot associate email with a deleted user."
+    when :claimed
       return redirect_to admin_users_path, alert: "Email is linked to another account. Cannot associate."
+    when :inactive_user_conflict
+      return redirect_to admin_users_path, alert: ArchivePersonClaim::ADMIN_INACTIVE_USER_ALERT
+    when :guarded_refused
+      return redirect_to admin_users_path, alert: ArchivePersonClaim::ADMIN_GUARDED_PERSON_ALERT
     end
 
     redirect_to admin_users_path, notice: "Email #{email} has been associated with #{@user.username || 'the user'}."
+  rescue ActiveRecord::Deadlocked
+    redirect_to admin_users_path, alert: "Could not associate email due to a concurrent update. Please try again."
   end
 
   private

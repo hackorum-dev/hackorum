@@ -26,4 +26,6 @@ These options keep everything in one account and ensure your mailing list activi
 
 If you have posted to the mailing list from multiple addresses over the years, add those addresses to your Hackorum account too. This ensures all of your past and future posts appear under one user account, no matter which email you used at the time.
 
-If you no longer have access to an old address (and cannot verify it), contact an administrator. They can add it to your account manually.
+For archive profiles with multiple email addresses or a contributor badge, automatic claiming during registration or email linking only succeeds when you verify an address that has established, recent sending activity on that profile (and has not been superseded by a newer address or revived after a long period of inactivity).
+
+If you only control an older, superseded, mention-only, or recently revived address on a multi-address or contributor archive profile, or if you no longer have access to an old address, register or sign in with another email address and contact an administrator. An administrator can merge your archive profile into your account via **Admin → People → Merge**.

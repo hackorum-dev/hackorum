@@ -299,6 +299,57 @@ class Topic < ApplicationRecord
     update_denormalized_counts!
   end
 
+  def self.refresh_participant_counts!(topic_ids)
+    ids = Array(topic_ids).map(&:to_i).uniq
+    return if ids.empty?
+
+    ids.each_slice(1000) do |batch|
+      sql = sanitize_sql_array([ <<~SQL, { ids: batch } ])
+        UPDATE topics
+        SET participant_count = sub.p_count,
+            contributor_participant_count = sub.c_count,
+            highest_contributor_type = sub.highest_type
+        FROM (
+          SELECT t.id,
+                 COALESCE(tp_stats.p_count, 0) AS p_count,
+                 COALESCE(tp_stats.c_count, 0) AS c_count,
+                 highest.contributor_type AS highest_type
+          FROM topics t
+          LEFT JOIN (
+            SELECT topic_id,
+                   COUNT(*) AS p_count,
+                   COUNT(*) FILTER (WHERE is_contributor) AS c_count
+            FROM topic_participants
+            WHERE topic_id IN (:ids)
+            GROUP BY topic_id
+          ) tp_stats ON tp_stats.topic_id = t.id
+          LEFT JOIN (
+            SELECT DISTINCT ON (tp.topic_id)
+                   tp.topic_id,
+                   cm.contributor_type
+            FROM topic_participants tp
+            JOIN contributor_memberships cm ON cm.person_id = tp.person_id
+            WHERE tp.topic_id IN (:ids)
+              AND tp.is_contributor = true
+            ORDER BY tp.topic_id,
+              CASE cm.contributor_type
+                WHEN 'core_team' THEN 1
+                WHEN 'committer' THEN 2
+                WHEN 'major_contributor' THEN 3
+                WHEN 'significant_contributor' THEN 4
+                WHEN 'past_major_contributor' THEN 5
+                WHEN 'past_significant_contributor' THEN 6
+                ELSE 99
+              END ASC
+          ) highest ON highest.topic_id = t.id
+          WHERE t.id IN (:ids)
+        ) sub
+        WHERE topics.id = sub.id
+      SQL
+      connection.execute(sql)
+    end
+  end
+
   # Update denormalized counts on the topic from topic_participants
   def update_denormalized_counts!
     last_msg = messages.order(created_at: :desc, id: :desc).first
@@ -464,7 +515,7 @@ class Topic < ApplicationRecord
 
   def slug_editable_by?(user)
     return false unless user
-    user.admin? || user.person_id == creator_person_id
+    user.admin? || (user.person_id.present? && user.person_id == creator_person_id)
   end
 
   private

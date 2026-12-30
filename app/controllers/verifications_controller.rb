@@ -119,6 +119,15 @@ class VerificationsController < ApplicationController
       return redirect_to new_session_path, alert: EMAIL_CLAIMED_REGISTER_ALERT
     end
 
+    case ArchivePersonClaim.read_only_check(token.email)
+    when :inactive_user_conflict
+      clear_pending_verification_session
+      return redirect_to new_registration_path, alert: ArchivePersonClaim::INACTIVE_USER_CONFLICT_ALERT
+    when :guarded_refused
+      clear_pending_verification_session
+      return redirect_to new_registration_path, alert: ArchivePersonClaim::GUARDED_SIGNUP_ALERT
+    end
+
     prepare_register_form(token, raw)
     render :register
   end
@@ -146,6 +155,15 @@ class VerificationsController < ApplicationController
       return redirect_to settings_account_path, alert: EMAIL_CLAIMED_ADD_ALIAS_ALERT
     end
 
+    case ArchivePersonClaim.read_only_check(token.email, exclude_person_id: current_user.person_id)
+    when :inactive_user_conflict
+      clear_pending_verification_session
+      return redirect_to settings_account_path, alert: ArchivePersonClaim::INACTIVE_USER_CONFLICT_ALERT
+    when :guarded_refused
+      clear_pending_verification_session
+      return redirect_to settings_account_path, alert: ArchivePersonClaim::GUARDED_LINK_ALERT
+    end
+
     metadata = parse_metadata(token)
     @raw = raw
     @email = token.email
@@ -167,12 +185,23 @@ class VerificationsController < ApplicationController
         raise ActiveRecord::Rollback
       end
 
+      status, archive_people = ArchivePersonClaim.locked_prepare_self_service!(normalized_email)
+      if status != :ok
+        outcome = status
+        raise ActiveRecord::Rollback
+      end
+
       token.consume!
       cleanup_legacy_unverified_for_email!(normalized_email)
       UserToken.consume_for_email!(normalized_email)
 
-      archive_person = Person.find_by_email(normalized_email)
-      person = archive_person || Person.create!
+      if archive_people.any?
+        person = archive_people.first
+        archive_people.drop(1).each { |other_person| person.absorb!(other_person) }
+      else
+        person = Person.create!
+      end
+
       user = User.new(
         person: person,
         username: username,
@@ -184,14 +213,11 @@ class VerificationsController < ApplicationController
 
       existing_aliases = Alias.by_email(normalized_email)
       if existing_aliases.exists?
+        now = Time.current
         existing_aliases.find_each do |al|
-          person.attach_alias!(al, user: user)
-          al.update_columns(verified_at: Time.current)
+          al.update!(user_id: user.id, verified_at: now)
         end
-        if person.default_alias_id.nil?
-          primary = existing_aliases.find_by(primary_alias: true) || existing_aliases.first
-          person.update!(default_alias_id: primary.id) if primary
-        end
+        ArchivePersonClaim.initialize_default_alias_if_nil!(person, normalized_email)
       else
         display_name = name.presence || normalized_email
         al = Alias.create!(person: person, user: user, name: display_name, email: normalized_email, verified_at: Time.current)
@@ -201,9 +227,16 @@ class VerificationsController < ApplicationController
       outcome = :ok
     end
 
-    if outcome == :claimed
+    case outcome
+    when :claimed
       clear_pending_verification_session
       return redirect_to new_session_path, alert: EMAIL_CLAIMED_REGISTER_ALERT
+    when :inactive_user_conflict
+      clear_pending_verification_session
+      return redirect_to new_registration_path, alert: ArchivePersonClaim::INACTIVE_USER_CONFLICT_ALERT
+    when :guarded_refused
+      clear_pending_verification_session
+      return redirect_to new_registration_path, alert: ArchivePersonClaim::GUARDED_SIGNUP_ALERT
     end
 
     clear_pending_verification_session
@@ -263,21 +296,33 @@ class VerificationsController < ApplicationController
         raise ActiveRecord::Rollback
       end
 
+      status, other_people = ArchivePersonClaim.locked_prepare_self_service!(
+        normalized_email,
+        exclude_person_id: current_user.person_id
+      )
+      if status != :ok
+        outcome = status
+        raise ActiveRecord::Rollback
+      end
+
       token.consume!
       UserToken.consume_for_email!(normalized_email)
 
       person = current_user.person || Person.create!
       current_user.update!(person_id: person.id) if current_user.person_id.nil?
 
+      other_people.each { |other_person| person.absorb!(other_person) }
+
       aliases = Alias.by_email(normalized_email)
       if aliases.exists?
+        now = Time.current
         aliases.find_each do |al|
-          person.attach_alias!(al, user: current_user)
-          al.update_columns(verified_at: Time.current)
+          al.update!(user_id: current_user.id, verified_at: now)
         end
         if name.present? && !aliases.where(name: name).exists?
-          Alias.create!(person: person, user: current_user, name: name, email: normalized_email, verified_at: Time.current)
+          Alias.create!(person: person, user: current_user, name: name, email: normalized_email, verified_at: now)
         end
+        ArchivePersonClaim.initialize_default_alias_if_nil!(person, normalized_email)
       else
         al = Alias.create!(person: person, user: current_user, name: name, email: normalized_email, verified_at: Time.current)
         person.update!(default_alias_id: al.id) if person.default_alias_id.nil?
@@ -293,6 +338,12 @@ class VerificationsController < ApplicationController
     when :claimed
       clear_pending_verification_session
       return redirect_to settings_account_path, alert: EMAIL_CLAIMED_ADD_ALIAS_ALERT
+    when :inactive_user_conflict
+      clear_pending_verification_session
+      return redirect_to settings_account_path, alert: ArchivePersonClaim::INACTIVE_USER_CONFLICT_ALERT
+    when :guarded_refused
+      clear_pending_verification_session
+      return redirect_to settings_account_path, alert: ArchivePersonClaim::GUARDED_LINK_ALERT
     end
 
     clear_pending_verification_session

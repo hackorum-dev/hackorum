@@ -16,6 +16,13 @@ module Settings
         return redirect_to settings_account_path, alert: "Email is linked to another account. Delete that account first to release it."
       end
 
+      case ArchivePersonClaim.read_only_check(email, exclude_person_id: current_user.person_id)
+      when :inactive_user_conflict
+        return redirect_to settings_account_path, alert: ArchivePersonClaim::INACTIVE_USER_CONFLICT_ALERT
+      when :guarded_refused
+        return redirect_to settings_account_path, alert: ArchivePersonClaim::GUARDED_LINK_ALERT
+      end
+
       existing_in_db = Alias.by_email(email)
       user_has_verified = current_user.aliases.by_email(email).where.not(verified_at: nil).exists?
 
