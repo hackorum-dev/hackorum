@@ -23,7 +23,7 @@ class OrphanReplyLinker
     end
     true
   rescue StandardError => e
-    Rails.logger.error("OrphanReplyLinker: message #{child.id} -> #{parent.id} failed: #{e.class}: #{e.message}")
+    Rails.logger.error("OrphanReplyLinker: message #{child.id} -> #{parent.id} failed: #{e.class}")
     false
   end
 

@@ -4,16 +4,24 @@ class EmailIngestor
   # trusted_author: false for a From address that nothing proves. The mail then changes nothing for its owner.
   def ingest_raw(raw_message, mailing_list:, fallback_threading: false, trust_date: false, update_existing: [],
                  trusted_author: true)
-    m = Mail.new(raw_message)
+    incoming = ListMail::IncomingMail.new(raw_message)
+    m = incoming.mail
+    message_id = clean_reference(incoming.message_id)
+    return if message_id.blank?
 
-    message_id = clean_reference(m.message_id)
-    message_id = nil if message_id.blank?
-    unless message_id
-      Rails.logger.warn("EmailIngestor: skipping mail without Message-ID (subject: #{m.subject.inspect})")
-      return nil
+    now = Time.current
+    date = trust_date ? m.date : sanitize_email_date(m.date, m[:date], message_id)
+    sent_at = date.respond_to?(:utc) && date.utc < now ? date : now
+    sent_at = nil if !trust_date && date.nil?
+    # Keep NUL visible until we can distinguish mailboxes from display names.
+    @nul = nil
+    %i[from to cc].each do |key|
+      @nul ||= SecureRandom.hex if m[key]&.unparsed_value&.include?("\0")
+      MailParts.clean_field(m, key, nul: @nul.to_s)
     end
-    # an unparseable Date: comes back as a String even when trusted
-    sent_at = trust_date && m.date.respond_to?(:utc) ? m.date : sanitize_email_date(m.date, m[:date], message_id)
+    MailParts.clean_field(m, :subject)
+    @parts = MailParts.new(m)
+    raise ArgumentError, "invalid sender" if trust_date && extract_from_emails(m).empty?
 
     body = normalize_body(extract_body(m))
     reply_to_message_id = m.in_reply_to ? clean_reference(m.in_reply_to) : nil
@@ -31,7 +39,7 @@ class EmailIngestor
       from_addresses: extract_from_emails(m),
       echo_body: body,
       echo_sent_at: sent_at,
-      echo_file_names: stored_attachments(m).map { |a| a.filename&.delete("\0") }
+      echo_file_names: @parts.files.map(&:name)
     )
     if pending_echo
       pending_echo.update_columns(message_id: message_id) if pending_echo.message_id != message_id
@@ -41,47 +49,47 @@ class EmailIngestor
       return pending_echo
     end
 
-    import_log = ""
-
-    from = build_from_aliases(m, sent_at, keep_names: !trusted_author)
-    to = create_users(m[:to], sent_at, keep_names: !trusted_author)
-    cc = create_users(m[:cc], sent_at, keep_names: !trusted_author)
-
-    subject = (m.subject || "No title").delete("\0")
-
-    reply_to_msg, import_log = resolve_threading(m, reply_to_message_id, import_log)
-    if fallback_threading && reply_to_msg.nil? && subject.present? && subject.match?(/\A\s*(re|aw|fwd):/i)
-      reply_to_msg = fallback_thread_lookup(subject, message_id: message_id, references: m.references, sent_at: sent_at, mailing_list: mailing_list)
-      import_log = [ import_log, "Resolved by subject fallback" ].reject(&:blank?).join(" | ") if reply_to_msg
-    end
-
-    topic = reply_to_msg ? reply_to_msg.topic : Topic.create!(
-      creator: from[0],
-      creator_person_id: from[0].person_id,
-      title: subject,
-      created_at: sent_at
-    )
-    import_log = nil if import_log == ""
-
     begin
-      # savepoint: callers may hold an outer transaction, which a failed
-      # insert would otherwise abort before the rescue can look up the winner
-      msg = Message.transaction(requires_new: true) do
+      # Roll back provisional aliases and topic if another copy wins the insert.
+      msg, recipients = Message.transaction(requires_new: true) do
+        import_log = ""
+
+        from = build_from_aliases(m, sent_at, keep_names: !trusted_author)
+        to = create_users(m[:to], sent_at, keep_names: !trusted_author)
+        cc = create_users(m[:cc], sent_at, keep_names: !trusted_author)
+
+        subject = MailParts.text(m.subject).presence || "No title"
+
+        reply_to_msg, import_log = resolve_threading(m, reply_to_message_id, import_log)
+        if fallback_threading && reply_to_msg.nil? && subject.present? && subject.match?(/\A\s*(re|aw|fwd):/i)
+          reply_to_msg = fallback_thread_lookup(subject, message_id: message_id, references: m.references, sent_at: sent_at, mailing_list: mailing_list)
+          import_log = [ import_log, "Resolved by subject fallback" ].reject(&:blank?).join(" | ") if reply_to_msg
+        end
+
+        topic = reply_to_msg ? reply_to_msg.topic : Topic.create!(
+          creator: from[0],
+          creator_person_id: from[0].person_id,
+          title: subject,
+          created_at: sent_at
+        )
+        import_log = nil if import_log == ""
+
         # the parent's thread may have been merged since it was read
         topic = topic.reload(lock: "FOR KEY SHARE").final_topic if reply_to_msg
-        Message.create!(
-        topic: topic,
-        sender: from[0],
-        sender_person_id: from[0].person_id,
-        reply_to: reply_to_msg,
-        reply_to_message_id: reply_to_message_id,
-        subject: subject,
-        body: body,
-        created_at: sent_at,
-        message_id: message_id,
-        import_log: import_log,
-        trusted_author: trusted_author
+        message = Message.create!(
+          topic: topic,
+          sender: from[0],
+          sender_person_id: from[0].person_id,
+          reply_to: reply_to_msg,
+          reply_to_message_id: reply_to_message_id,
+          subject: subject,
+          body: body, body_search_length: search_length(body),
+          created_at: sent_at,
+          message_id: message_id,
+          import_log: import_log,
+          trusted_author: trusted_author
         )
+        [ message, to + cc ]
       end
     rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid => e
       raise unless message_id && (e.is_a?(ActiveRecord::RecordNotUnique) || e.message.include?("Message has already been taken"))
@@ -97,11 +105,12 @@ class EmailIngestor
 
     update_default_alias_for_person(msg.sender) if trusted_author || unnamed_person?(msg.sender.person)
 
-    add_mentions(msg, (to + cc).uniq(&:id))
+    add_mentions(msg, recipients.uniq(&:id))
 
-    handle_attachments(m, msg)
-    # attachment callbacks already recompute; only needed for inline-only diffs
-    msg.recompute_patch_paths! if msg.attachments.none?
+    @parts.save_to(msg)
+    if @parts.fallback
+      msg.update_column(:import_log, [ msg.import_log, "Unknown transfer encoding" ].compact.join(" | "))
+    end
 
     MessageActivityBuilder.new(msg, trusted_author: trusted_author).process!
 
@@ -121,7 +130,12 @@ class EmailIngestor
     return if update_existing.empty? && message.state != Message::STATE_PENDING
 
     updates = {}
-    updates[:body] = body if update_existing.include?(:body) && message.body != body
+    if update_existing.include?(:body) && message.body != body
+      updates.merge!(body: body, body_search_length: search_length(body))
+      if @parts.fallback && !message.import_log.to_s.include?("Unknown transfer encoding")
+        updates[:import_log] = [ message.import_log, "Unknown transfer encoding" ].compact.join(" | ")
+      end
+    end
 
     date_changed = update_existing.include?(:date) && sent_at && message.created_at != sent_at
 
@@ -180,44 +194,42 @@ class EmailIngestor
     participant.update_columns(first_message_at: stats[0], last_message_at: stats[1])
   end
 
-  def build_from_aliases(m, sent_at, keep_names: false)
-    if m.from.nil? || m.from[0].nil?
-      name = m[:from].to_s.strip
-      name = "Unknown User" if name.empty?
-      email = "#{name.downcase.gsub(/[^a-z0-9]/, '_')}@unknown.user"
-      person = Person.find_or_create_by_email(email)
-      [ Alias.find_or_create_by(email: email, name: name) do |a|
-        a.created_at = sent_at
-        a.person_id = person.id
-      end ]
-    else
-      from = create_users(m[:from], sent_at, 1, keep_names: keep_names)
-      if from.empty?
-        [ Alias.find_or_create_by(email: "unknown@unknown.user", name: "Unknown User") { |a| a.created_at = sent_at } ]
-      else
-        from
+  def search_length(body)
+    return if body.bytesize < 64.kilobytes
+
+    length = body.length
+    loop do
+      begin
+        Message.transaction(requires_new: true) do
+          bind = ActiveRecord::Relation::QueryAttribute.new("body", body.first(length), ActiveRecord::Type::Text.new)
+          Message.connection.select_value("SELECT length(to_tsvector('english', $1))", "Body search", [ bind ])
+        end
+        return length == body.length ? nil : length
+      rescue ActiveRecord::StatementInvalid => e
+        raise unless e.cause.is_a?(PG::ProgramLimitExceeded) && length > 0
+        length /= 2
       end
     end
   end
 
-  def stored_attachments(m)
-    m.attachments.reject do |a|
-      a[:content_type].nil? ||
-        a[:content_type].decoded.match?(/^application\/pgp-signature;/) ||
-        a[:content_type].decoded.match?(/^application\/x-pkcs7-signature/) ||
-        a[:content_type].decoded.match?(/^text\/x-vcard/)
-    end
+  def display_name(value)
+    name = MailParts.text(value)
+    name.gsub!(@nul, "") if @nul
+    name.strip.byteslice(0, 1024).scrub("")
   end
 
-  def handle_attachments(m, msg)
-    stored_attachments(m).each do |a|
-      Attachment.create!(
-        message: msg,
-        file_name: a.filename&.delete("\0"),
-        content_type: a[:content_type].decoded,
-        body: Base64.encode64(a.decoded)
-      )
-    end
+  def build_from_aliases(m, sent_at, keep_names: false)
+    from = create_users(m[:from], sent_at, 1, keep_names: keep_names)
+    return from if from.any?
+
+    name = display_name(Mail::Encodings.value_decode(MailParts.text(m[:from]&.unparsed_value))).presence || "Unknown User"
+    email = "#{name.downcase.gsub(/[^a-z0-9]/, '_')}@unknown.user"
+    email = "unknown@unknown.user" if email.bytesize > 320
+    person = Person.find_or_create_by_email(email)
+    [ Alias.find_or_create_by!(email: email, name: name) do |a|
+      a.created_at = sent_at
+      a.person_id = person.id
+    end ]
   end
 
   def resolve_threading(m, reply_to_message_id, import_log)
@@ -246,15 +258,12 @@ class EmailIngestor
   def extract_body(m)
     body = nil
     if m.parts.size.positive?
-      body = lookup_main_part(m.parts).presence || html_part_text(m.parts)
+      body = body_text(m.parts) || body_text(m.parts, include_files: true)
     else
-      begin
-        body = m.decoded
-      rescue => e
-        body = "[Message body could not be decoded - encoding: #{m.body.encoding}, error: #{e.message}]"
-      end
+      body = @parts.decode(m)
     end
     normalized = body.to_s.dup
+    return MailParts.text(normalized) if normalized.encoding == Encoding::BINARY
     normalized.encode!("UTF-8", invalid: :replace, undef: :replace, replace: "?")
     normalized
   end
@@ -267,14 +276,28 @@ class EmailIngestor
     text
   end
 
-  def html_part_text(parts)
-    parts.each do |p|
-      if p.parts.size > 0
-        text = html_part_text(p.parts)
-        return text if text
-      elsif p.content_type&.match?(/text\/html/) && !p.attachment?
-        return Nokogiri::HTML(p.decoded).text.strip.presence
+  def body_text(parts, include_files: false)
+    %i[plain html broken].each do |kind|
+      text = part_text(parts, kind, include_files)
+      return text if text
+    end
+    nil
+  end
+
+  def part_text(parts, kind, include_files)
+    parts.each do |part|
+      next if !include_files && @parts.file?(part)
+
+      text = if part.parts.any?
+        part_text(part.parts, kind, include_files)
+      elsif kind == :plain && part.mime_type == "text/plain"
+        @parts.decode(part)
+      elsif kind == :html && part.mime_type == "text/html"
+        Nokogiri::HTML(@parts.decode(part)).text.strip
+      elsif kind == :broken && part.multipart?
+        @parts.decode(part)
       end
+      return text if text.present?
     end
     nil
   end
@@ -282,23 +305,19 @@ class EmailIngestor
   # keep_names: a new alias must not become the shown name of a person without a default one
   def create_users(fields, created_at, limit = nil, keep_names: false)
     return [] unless fields
-    addresses = nil
-    begin
-      addresses = fields.addresses
-    rescue NoMethodError
-      return []
-    end
+    pairs = address_pairs(fields)
+    addresses = pairs.map(&:first)
+    display_names = pairs.map(&:last)
     users = []
     count = 0
     addresses.each_index do |idx|
       break if limit && count >= limit
-      count += 1
-      display_names = fields.respond_to?(:display_names) ? (fields.display_names || []) : []
       name_or_alias = display_names[idx]
-      name_or_alias = name_or_alias.to_s.delete("\0").strip
+      name_or_alias = display_name(name_or_alias)
       name_or_alias = "Noname" if name_or_alias.blank?
       email = addresses[idx]
-      next if email.nil? || email.empty?
+      next unless usable_address?(email)
+      count += 1
       person = Person.find_or_create_by_email(email)
       Person.attach_alias_group!(email, person: person)
       u = Alias.find_by(email: email, name: name_or_alias)
@@ -314,24 +333,10 @@ class EmailIngestor
     users
   end
 
-  def lookup_main_part(parts, concat = false)
-    body = ""
-    parts.each do |p|
-      if p.parts.size > 0
-        body += lookup_main_part(p.parts)
-        return body if !body.empty? && !concat
-      end
-      next unless p.content_type
-      if p.content_type.match(/text\/plain/)
-        return p.decoded unless concat
-        body += p.decoded
-      end
-    end
-    body
-  end
-
   def clean_reference(ref)
-    MessageIdNormalizer.normalize(ref)
+    id = MessageIdNormalizer.normalize(ref)
+    raise ArgumentError, "oversized message id" if id.bytesize > 16.kilobytes
+    id
   end
 
   # Gmail rewrites Message-IDs on send, so the echo from the list has a different
@@ -380,13 +385,42 @@ class EmailIngestor
     text.to_s.gsub(/\s+/, " ").strip
   end
 
+  def usable_address?(address)
+    return false if @nul && address.to_s.include?(@nul)
+    address.present? && address.bytesize <= 320 && address.valid_encoding? && !address.b.include?("\uFFFD".b) &&
+      address.match?(/\A(?:"(?:[^"\\\x00]|\\.)+"|[^@\s\x00]+)@[^@\s\x00]+\z/)
+  end
+
+  def address_pairs(field)
+    return [] unless field
+    if field.respond_to?(:addresses)
+      names = field.respond_to?(:display_names) ? Array(field.display_names) : []
+      return field.addresses.each_with_index.map { |address, i| [ address, names[i] ] }
+    end
+
+    # Recover only explicit mailboxes when the display phrase cannot be parsed.
+    value = field.unparsed_value.to_s
+    pairs = []
+    offset = 0
+    value.to_enum(:scan, /<([^<>]+)>/).each do
+      match = Regexp.last_match
+      candidate = match[1].strip
+      begin
+        address = Mail::Address.new(candidate).address
+        if address == candidate && usable_address?(address)
+          name = value[offset...match.begin(0)].sub(/\A[\s,>]+/, "").sub(/[\s<]+\z/, "")
+          pairs << [ address, Mail::Encodings.value_decode(name) ]
+        end
+      rescue Mail::Field::ParseError
+        nil
+      end
+      offset = match.end(0)
+    end
+    pairs
+  end
+
   def extract_from_emails(mail)
-    addrs = mail.from
-    return [] unless addrs
-    addrs = [ addrs ] if addrs.is_a?(String)
-    addrs.compact.map { |a| a.to_s.downcase.strip }.reject(&:blank?)
-  rescue NoMethodError
-    []
+    address_pairs(mail[:from]).map(&:first).select { |a| usable_address?(a) }.first(1).map(&:downcase)
   end
 
   def unnamed_person?(person)

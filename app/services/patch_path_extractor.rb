@@ -45,15 +45,35 @@ class PatchPathExtractor
     io.puts("backfill: done #{done}/#{total}")
   end
 
-  def self.paths_from_text(text)
-    bin = text.dup.force_encoding(Encoding::BINARY)
-    raw = DIFF_PATH_PATTERNS.flat_map { |re| bin.scan(re) }.flatten
-    raw.filter_map { |p| normalize(p) }.uniq
+  MAX_BYTES = 64.megabytes
+  MAX_FILES = 128
+  MAX_PATHS = 4096
+
+  def self.paths_from_text(text, paths = {})
+    collect_lines(text, paths)
+    paths.keys
+  end
+
+  def self.collect_lines(text, paths)
+    text.each_line do |line|
+      break if paths.size >= MAX_PATHS
+      match = nil
+      DIFF_PATH_PATTERNS.each do |pattern|
+        match = pattern.match(line)
+        break if match
+      end
+      next unless match
+
+      path = normalize(match[1])
+      paths[path] = true if path
+    end
   end
 
   def self.normalize(path)
+    return if path.bytesize > 1024 || path.include?("\0")
     p = path.dup.force_encoding(Encoding::UTF_8)
     p = p.scrub("?")
+    return if p.bytesize > 1024
     p = p.sub(%r{\A[ab]/}, "").sub(%r{\A\./}, "")
     if (m = p.match(%r{(?:\A|/)((?:src|contrib|doc|config)/.*)\z}))
       p = m[1]
@@ -69,19 +89,32 @@ class PatchPathExtractor
   end
 
   def paths
-    texts = attachment_texts
-    body = @message.body.to_s.b
-    texts << body if body.match?(INLINE_DIFF_RE)
-    texts.flat_map { |t| self.class.paths_from_text(t) }.uniq
+    @remaining = MAX_BYTES
+    found = {}
+    @message.attachments.metadata.order(:id).limit(MAX_FILES).each do |att|
+      break if @remaining.zero? || found.size >= MAX_PATHS
+      next unless patchish?(att)
+
+      scan(att, found)
+    end
+    if @remaining.positive? && found.size < MAX_PATHS
+      body = take(@message.body.to_s)
+      self.class.paths_from_text(body, found) if body.match?(INLINE_DIFF_RE)
+    end
+    found.keys
   end
 
   private
 
-  def attachment_texts
-    @message.attachments.filter_map do |att|
-      next unless patchish?(att)
-      decode(att)
-    end
+  def take(input)
+    length = [ input.bytesize, @remaining ].min
+    @remaining -= length
+    text = input.byteslice(0, length).b
+    length < input.bytesize ? complete_lines(text) : text
+  end
+
+  def complete_lines(text)
+    text.byteslice(0, (text.rindex("\n") || -1) + 1)
   end
 
   def patchish?(att)
@@ -90,16 +123,66 @@ class PatchPathExtractor
       att.content_type.to_s.match?(PATCHISH_TYPE_RE)
   end
 
-  def decode(att)
-    raw = att.decoded_body
-    return nil if raw.nil?
-    if att.file_name.to_s.match?(GZIP_NAME_RE)
-      raw = Zlib::GzipReader.new(StringIO.new(raw)).read(PatchBranches::PatchsetExtractor::MAX_DECOMPRESSED + 1).to_s
-      return nil if raw.bytesize > PatchBranches::PatchsetExtractor::MAX_DECOMPRESSED
+  # Fetch Base64 in slices and keep incomplete groups between reads.
+  class AttachmentReader
+    def initialize(id, max_chunk)
+      @max_chunk = max_chunk
+      @row = Attachment.where(id: id)
+      @offset = 1
+      @encoded = +"".b
+      @decoded = +"".b
     end
-    raw.force_encoding(Encoding::BINARY)
-  rescue StandardError => e
-    Rails.logger.warn("PatchPathExtractor: attachment #{att.id} undecodable: #{e.class}")
+
+    def read(length)
+      needed = ((length - @decoded.size + 2) / 3) * 4
+      while !@done && @encoded.size < needed
+        size = @max_chunk
+        chunk = @row.pick(Arel.sql("substring(body from #{@offset} for #{size})")).to_s
+        @offset += chunk.size
+        @done = chunk.size < size
+        @encoded << chunk.delete(" \r\n\t")
+      end
+      @decoded << Base64.decode64(@encoded.slice!(0, needed)) if needed.positive?
+      @decoded.slice!(0, length) unless @decoded.empty?
+    end
+
+    def eof?
+      @done && @encoded.empty? && @decoded.empty?
+    end
+  end
+
+  def scan(att, found)
+    compressed = att.file_name.to_s.match?(GZIP_NAME_RE)
+    limit = compressed ? 1.megabyte : [ @remaining * 2, 1.megabyte ].min
+    input = AttachmentReader.new(att.id, limit)
+    paths = found.dup
+    if compressed
+      Zlib::GzipReader.wrap(input) { |gzip| scan_lines(input, gzip, paths) }
+    else
+      scan_lines(input, nil, paths)
+    end
+    found.replace(paths)
+  rescue Zlib::Error, EOFError
     nil
+  end
+
+  def scan_lines(input, gzip, paths)
+    # Enough for a diff marker and a 1024-byte path, even on an unterminated line.
+    line = +"".b
+    until @remaining.zero? || paths.size >= MAX_PATHS
+      size = [ @remaining, 16384 ].min
+      chunk = gzip ? gzip.readpartial(size) : input.read(size)
+      break unless chunk
+      @remaining -= chunk.bytesize
+      chunk.b.each_line do |fragment|
+        line << fragment.byteslice(0, 2048 - line.size)
+        next unless fragment.end_with?("\n")
+        self.class.collect_lines(line, paths)
+        line.clear
+        break if paths.size >= MAX_PATHS
+      end
+      break if gzip&.eof?
+    end
+    self.class.collect_lines(line, paths) if (gzip || input).eof?
   end
 end

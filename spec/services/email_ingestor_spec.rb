@@ -116,7 +116,6 @@ RSpec.describe EmailIngestor do
     before do
       allow_any_instance_of(described_class).to receive(:create_users).and_return([])
       allow_any_instance_of(described_class).to receive(:add_mentions)
-      allow_any_instance_of(described_class).to receive(:handle_attachments)
     end
 
     context "mention links" do

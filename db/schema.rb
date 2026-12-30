@@ -15,6 +15,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_30_150100) do
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
   enable_extension "pg_trgm"
+  enable_extension "pgcrypto"
 
   # Custom types defined in this database.
   # Note that some types may not work with other database engines. Be careful if changing database.
@@ -690,22 +691,24 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_30_150100) do
     t.datetime "updated_at", null: false
     t.bigint "sender_person_id", null: false
     t.string "reply_to_message_id"
-    t.virtual "body_tsv", type: :tsvector, as: "to_tsvector('english'::regconfig, COALESCE(body, ''::text))", stored: true
     t.string "state", default: "sent", null: false
     t.datetime "sent_at"
     t.bigint "sent_via_identity_id"
     t.string "sent_to_address"
     t.boolean "is_patch_submission", default: false, null: false
     t.boolean "trusted_author", default: true, null: false
+    t.integer "body_search_length"
+    t.virtual "body_tsv", type: :tsvector, as: "to_tsvector('english'::regconfig, COALESCE(SUBSTRING(body FROM 1 FOR body_search_length), body, ''::text))", stored: true
+    t.index "digest((message_id)::text, 'sha256'::text)", name: "unique_message_digest", unique: true
     t.index ["body"], name: "index_messages_on_body_trgm", opclass: :gin_trgm_ops, using: :gin
     t.index ["body_tsv"], name: "index_messages_on_body_tsv", using: :gin
     t.index ["created_at", "sender_id"], name: "index_messages_on_created_at_and_sender_id"
     t.index ["created_at", "topic_id"], name: "index_messages_on_created_at_and_topic_id"
     t.index ["created_at"], name: "index_messages_on_created_at"
     t.index ["is_patch_submission"], name: "index_messages_on_is_patch_submission", where: "(is_patch_submission = true)"
-    t.index ["message_id"], name: "index_messages_on_message_id", unique: true
+    t.index ["message_id"], name: "index_messages_on_message_id", using: :hash
     t.index ["reply_to_id"], name: "index_messages_on_reply_to_id"
-    t.index ["reply_to_message_id"], name: "index_messages_on_orphan_reply_to_message_id", where: "((reply_to_id IS NULL) AND (reply_to_message_id IS NOT NULL))"
+    t.index ["reply_to_message_id"], name: "index_messages_on_orphan_reply_to_message_id", where: "((reply_to_id IS NULL) AND (reply_to_message_id IS NOT NULL))", using: :hash
     t.index ["sender_id"], name: "index_messages_on_sender_id"
     t.index ["sender_person_id"], name: "index_messages_on_sender_person_id"
     t.index ["state"], name: "index_messages_on_state"

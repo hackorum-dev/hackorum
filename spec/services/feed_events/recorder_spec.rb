@@ -156,8 +156,9 @@ RSpec.describe FeedEvents::Recorder do
       expect(described_class.message_received(message)).to be_nil
       expect(described_class.ci_completed(create(:patch_ci_run, patch_branch: branch))).to be_nil
 
-      expect(Rails.logger).to have_received(:warn).with(/message\.received.*#{message.id}.*boom/)
-      expect(Rails.logger).to have_received(:warn).with(/ci\.completed.*boom/)
+      expect(Rails.logger).to have_received(:warn).with(/message\.received.*#{message.id}.*ActiveRecord::StatementInvalid/)
+      expect(Rails.logger).to have_received(:warn).with(/ci\.completed.*ActiveRecord::StatementInvalid/)
+      expect(Rails.logger).not_to have_received(:warn).with(/boom/)
     end
 
     it "swallows a nil subject" do
@@ -190,7 +191,8 @@ RSpec.describe FeedEvents::Recorder do
 
       expect(described_class.message_received(broken)).to be_nil
       expect(described_class.message_redated(broken)).to be_nil
-      expect(Rails.logger).to have_received(:warn).with(/boom/).twice
+      expect(Rails.logger).to have_received(:warn).with(/ActiveRecord::StatementInvalid/).twice
+      expect(Rails.logger).not_to have_received(:warn).with(/boom/)
     end
   end
 

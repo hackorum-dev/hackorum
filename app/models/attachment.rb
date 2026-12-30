@@ -43,7 +43,8 @@ class Attachment < ApplicationRecord
   before_save :store_byte_size, if: -> { has_attribute?(:body) && (new_record? || will_save_change_to_body?) }
   after_create :mark_topic_has_attachments
   after_destroy :update_topic_has_attachments
-  after_save :recompute_message_patch_submission
+  attr_accessor :defer_patch_index
+  after_save :recompute_message_patch_submission, unless: :defer_patch_index
   after_destroy :recompute_message_patch_submission
 
   # This list is in no way comprehensive. It can be extended as needed.

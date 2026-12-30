@@ -89,7 +89,7 @@ module FeedEvents
       def guarded(what, ids)
         yield
       rescue StandardError => e
-        Rails.logger.warn("feed event #{what} #{ids.inspect} not recorded: #{e.class}: #{e.message}")
+        Rails.logger.warn("feed event #{what} #{ids.inspect} not recorded: #{e.class}")
         nil
       end
     end

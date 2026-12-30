@@ -146,6 +146,8 @@ RSpec.describe "db/public_dump/dump.sh" do
     [ 1, 2 ].each { |id| add(:topics, id: id, title: "Topic #{id}", creator_id: 40, creator_person_id: 4) }
     add(:messages, id: 1, topic_id: 1, sender_id: 10, sender_person_id: 1, body: "tab\t back\\slash\nline \\. äö")
     add(:messages, id: 2, topic_id: 2, sender_id: 11, sender_person_id: 1)
+    # too many words for the search index, which has only the start of it
+    add(:messages, id: 3, topic_id: 2, sender_id: 11, sender_person_id: 1, body: (1..110_000).map { |i| "word#{i}" }.join(" "), body_search_length: 1000)
     add(:mentions, id: 1, message_id: 1, alias_id: 20, person_id: 2)
 
     [ [ 1, "done", false ], [ 2, "done", true ], [ 3, "failed", false ] ].each do |id, status, differs|

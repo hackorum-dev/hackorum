@@ -466,6 +466,7 @@ table messages
   sent_to_address private
   is_patch_submission
   trusted_author private
+  body_search_length
 
 table patch_branches
   rows: NOT lineage_only

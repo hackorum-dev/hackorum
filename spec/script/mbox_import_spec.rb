@@ -22,6 +22,11 @@ RSpec.describe "script/mbox_import.rb" do
     end
   end
 
+  it "continues after an invalid mail and exits with failure" do
+    expect { import(list_mail(id: nil), list_mail) }.to raise_error(SystemExit) { |e| expect(e.status).to eq(1) }
+    expect(Message.sole.message_id).to eq("a@example.com")
+  end
+
   def fetch_mail(raw)
     imap = FakeImap.new
     imap.deliver("INBOX", raw)
