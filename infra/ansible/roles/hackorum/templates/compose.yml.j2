@@ -48,6 +48,8 @@ services:
   imap_worker_local:
     <<: *app
     command: ["bundle", "exec", "ruby", "script/imap_idle.rb"]
+    # the list mark key is only for this container
+    env_file: [.env, imap.env]
     environment:
       IMAP_HOST: mailserver
       IMAP_PORT: "143"
@@ -151,13 +153,16 @@ services:
       - {{ hackorum_root }}/data/mail-logs:/var/log/mail
       - {{ hackorum_root }}/dms/config:/tmp/docker-mailserver
       - {{ hackorum_root }}/dms/rspamd-lua/from_owner.lua:/etc/rspamd/lua.local.d/from_owner.lua:ro
+      - {{ hackorum_root }}/dms/rspamd-lua/list_mark.lua:/etc/rspamd/lua.local.d/list_mark.lua:ro
+      - {{ hackorum_root }}/secrets/list_mark_key:/etc/rspamd/list-mark.key:ro
+      - {{ hackorum_root }}/dms/check_mail.sh:/usr/local/bin/check_mail.sh:ro
       - {{ platform_root }}/data/caddy:/caddy-certs:ro
     networks:
       default:
         aliases: [{{ mail_host }}]
     stop_grace_period: 1m
     healthcheck:
-      test: ["CMD-SHELL", "ss -lnt | grep -q ':25 ' || exit 1"]
+      test: ["CMD", "bash", "/usr/local/bin/check_mail.sh"]
       interval: 30s
       timeout: 5s
       retries: 3

@@ -19,6 +19,22 @@
     fail_msg: "receiver_password is reachable from the internet, use 20+ random characters"
   when: not render_only
 
+- name: List mark keys are 64 hex characters
+  ansible.builtin.assert:
+    that:
+      - list_mark_key is match('^[0-9a-f]{64}$')
+      - list_mark_key_previous is match('^([0-9a-f]{64})?$')
+      - list_mark_key != list_mark_key_previous
+    quiet: true
+    fail_msg: "list_mark_key and list_mark_key_previous have to be 64 hex characters (openssl rand -hex 32), the previous one may be empty"
+  when: not render_only
+
+- name: List mail check mode
+  ansible.builtin.assert:
+    that: list_mail_check in ['log', 'enforce']
+    quiet: true
+    fail_msg: "list_mail_check has to be log or enforce"
+
 - name: Roundcube des key is 24 characters
   ansible.builtin.assert:
     that: roundcube_des_key | length == 24

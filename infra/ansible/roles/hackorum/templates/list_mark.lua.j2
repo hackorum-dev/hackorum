@@ -1,0 +1,63 @@
+-- Marks mail that a mailing list delivered to the receiver account. The import worker
+-- (app/services/list_mail/mark.rb) checks the mark, both sides have to agree on the format.
+local hash = require 'rspamd_cryptobox_hash'
+
+local file = assert(io.open('/etc/rspamd/list-mark.key'))
+local key = file:read('*l')
+file:close()
+assert(key and #key >= 32, 'list mark key is too short')
+
+local receiver = '{{ receiver_user }}@{{ mail_domain }}'
+local domains = {
+{% for domain in list_mail_domains %}
+  ['{{ domain }}'] = true,
+{% endfor %}
+}
+
+rspamd_config:register_symbol({
+  name = 'LIST_MARK',
+  type = 'postfilter',
+  priority = 10,
+  callback = function(task)
+    local rcpt = task:get_recipients({ 'smtp', 'orig' })
+    if not rcpt or #rcpt ~= 1 or rcpt[1].addr:lower() ~= receiver then return end
+
+    local from = task:get_from({ 'smtp', 'orig' })
+    local sender = from and from[1] and from[1].addr and from[1].addr:lower()
+    if not sender or not sender:match('^[%w._-]+%-owner%+m%d+%-%d+@[%w.-]+$') then return end
+    if not domains[sender:match('@(.+)$')] then return end
+
+    if task:has_symbol('R_SPF_DNSFAIL') then
+      task:set_pre_result('soft reject', 'SPF lookup failed, try again later', 'list_mark')
+      return
+    end
+    if not task:has_symbol('R_SPF_ALLOW') then return end
+
+    -- get_message_id gives "undef" without a header
+    local id = task:get_header('Message-Id') and task:get_message_id()
+    if not id or id == '' or id == 'undef' then return end
+
+    local seen, signers = {}, {}
+    local dkim = task:get_symbol('R_DKIM_ALLOW')
+    for _, option in ipairs(dkim and dkim[1].options or {}) do
+      local domain = option:match('^([%w.-]+)')
+      domain = domain and domain:lower()
+      if domain and not seen[domain] then
+        seen[domain] = true
+        signers[#signers + 1] = domain
+      end
+    end
+    local signed_by = table.concat(signers, ',')
+
+    local mac = hash.create_specific_keyed(key, 'sha256')
+    mac:update(table.concat({ 'v1', sender, signed_by, id }, '\n'))
+    task:set_milter_reply({
+      add_headers = {
+        ['X-Hackorum-List-Mark'] = 'v1; from=' .. sender .. '; dkim=' .. signed_by .. '; mac=' .. mac:hex(),
+      },
+    })
+    -- a real delivery is never spam, whatever its score is
+    task:set_pre_result({ action = 'no action', module = 'list_mark', message = 'list delivery' })
+    return true, 1.0
+  end,
+})

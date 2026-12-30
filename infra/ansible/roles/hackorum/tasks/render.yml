@@ -10,6 +10,22 @@
     dest: "{{ hackorum_root }}/compose/.env"
     mode: "0600"
 
+- name: Imap worker env file
+  ansible.builtin.template:
+    src: imap.env.j2
+    dest: "{{ hackorum_root }}/compose/imap.env"
+    mode: "0600"
+  no_log: true
+
+# rspamd reads it before it drops root
+- name: List mark key
+  ansible.builtin.copy:
+    content: "{{ list_mark_key }}\n"
+    dest: "{{ hackorum_root }}/secrets/list_mark_key"
+    mode: "0600"
+  no_log: true
+  notify: Hackorum recreate mailserver
+
 - name: Postgresql.conf
   ansible.builtin.template:
     src: postgresql.conf.j2
@@ -96,6 +112,21 @@
     mode: "0644"
   notify: Hackorum recreate mailserver
 
+- name: Postfix service override
+  ansible.builtin.template:
+    src: postfix-master.cf.j2
+    dest: "{{ hackorum_root }}/dms/config/postfix-master.cf"
+    group: "{{ omit if render_only else 'hackorum-mail' }}"
+    mode: "0644"
+  notify: Hackorum recreate mailserver
+
+- name: Mailserver healthcheck
+  ansible.builtin.copy:
+    src: check_mail.sh
+    dest: "{{ hackorum_root }}/dms/check_mail.sh"
+    mode: "0755"
+  notify: Hackorum recreate mailserver
+
 - name: Sender login map of the app account
   ansible.builtin.template:
     src: sender-login-app.pcre.j2
@@ -126,6 +157,13 @@
   ansible.builtin.template:
     src: from_owner.lua.j2
     dest: "{{ hackorum_root }}/dms/rspamd-lua/from_owner.lua"
+    mode: "0644"
+  notify: Hackorum recreate mailserver
+
+- name: Rspamd list mark rule
+  ansible.builtin.template:
+    src: list_mark.lua.j2
+    dest: "{{ hackorum_root }}/dms/rspamd-lua/list_mark.lua"
     mode: "0644"
   notify: Hackorum recreate mailserver
 

@@ -11,6 +11,7 @@ hackorum_required_secrets:
   - receiver_password
   - app_smtp_password
   - roundcube_des_key
+  - list_mark_key
   - google_client_id
   - google_client_secret
 hackorum_orchestrator_secrets:

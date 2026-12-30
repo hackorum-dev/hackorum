@@ -17,6 +17,8 @@ image_tag: main   # overridden by -e image_tag=<sha> from the deploy workflow
 imap_mailbox_label: INBOX
 orchestrator_hold: false   # true: service defined, not started (compose run still works)
 receiver_user: receiver
+list_mail_check: log   # log: count only, enforce: refuse mail that no list delivered
+list_mail_domains: [lists.postgresql.org]   # envelope sender domains that can get a list mark
 app_smtp_user: app
 
 # image tags: verify with `docker manifest inspect <image>:<tag>` before first run
@@ -78,6 +80,8 @@ umami_hash_salt: "{{ vault_umami_hash_salt }}"
 receiver_password: "{{ vault_receiver_password }}"
 app_smtp_password: "{{ vault_app_smtp_password }}"
 roundcube_des_key: "{{ vault_roundcube_des_key | default('', true) }}"
+list_mark_key: "{{ vault_list_mark_key | default('', true) }}"
+list_mark_key_previous: "{{ vault_list_mark_key_previous | default('', true) }}"
 google_client_id: "{{ vault_google_client_id }}"
 google_client_secret: "{{ vault_google_client_secret }}"
 restic_repository: sftp:storagebox:hackorum-restic
