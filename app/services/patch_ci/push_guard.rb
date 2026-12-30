@@ -53,7 +53,7 @@ module PatchCi
     # the last commit only
     def forbidden?(path)
       return false if path == CiCommit::UPSTREAM_PATH
-      path == ".github" || path.start_with?(".github/")
+      path.split("/", 2).first.tr("A-Z", "a-z") == ".github"
     end
   end
 end

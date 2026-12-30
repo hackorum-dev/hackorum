@@ -97,6 +97,44 @@ RSpec.describe PatchCi::PushGuard do
     expect(guard.check(row)).to eq(described_class::GITHUB_REASON)
   end
 
+  [ ".GitHub/workflows/extra.yml", ".GITHUB/workflows/pg-ci.yml",
+    ".github/WORKFLOWS/pg-ci.yml", ".github/workflows/PG-CI.YML", ".GiThUb" ].each_with_index do |path, i|
+    it "rejects changes to #{path}" do
+      name = "t20_#{i}"
+      base = branch_with_commit(name, files: { path => "x\n" })
+
+      expect(guard.check(record(name, base))).to eq(described_class::GITHUB_REASON)
+    end
+  end
+
+  it "rejects mixed-case .github links and submodules" do
+    base = fixture.commit(subject: "base", files: { "configure.ac" => ac_init })
+    link(".GitHub", "/nonexistent", from: base)
+    fixture.create_branch("t21_1")
+    submodule(".GITHUB", from: base)
+    fixture.create_branch("t21_2")
+
+    expect(guard.check(record("t21_1", base))).to eq(described_class::GITHUB_REASON)
+    expect(guard.check(record("t21_2", base))).to eq(described_class::GITHUB_REASON)
+  end
+
+  it "rejects renames out of mixed-case .github" do
+    base = fixture.commit(subject: "base", files: { "configure.ac" => ac_init,
+                                                  ".GitHub/file" => "contents\n" })
+    fixture.rename(".GitHub/file", "file")
+    fixture.create_branch("t22_1")
+
+    expect(guard.check(record("t22_1", base))).to eq(described_class::GITHUB_REASON)
+  end
+
+  it "allows similarly named paths and nested .github directories" do
+    files = [ ".github-extra/file", ".GITHUB.txt", ".github2/workflows/file",
+              "github/workflows/file", "src/.GitHub/workflows/file" ].to_h { |path| [ path, "x\n" ] }
+    base = branch_with_commit("t23_1", files: files)
+
+    expect(guard.check(record("t23_1", base))).to be_nil
+  end
+
   it "allows adding, changing and deleting pg-ci.yml, also as a link" do
     path = ".github/workflows/pg-ci.yml"
     base = fixture.commit(subject: "base", files: { "configure.ac" => ac_init })
