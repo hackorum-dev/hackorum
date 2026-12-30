@@ -1,3 +1,4 @@
 # port 25 only: without rspamd nothing marks list mail, so let the other server try again later.
 # Port 25 is postscreen, which hands over to smtpd/pass. 465 and 587 keep accepting.
 smtpd/pass/milter_default_action=tempfail
+sender-cleanup/unix/header_checks=pcre:/tmp/docker-mailserver/login-received.pcre,pcre:/etc/postfix/maps/sender_header_filter.pcre

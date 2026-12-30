@@ -1,0 +1,3 @@
+# DMS drops the Received header of mail from a login. Local mail then starts with one that the sender wrote.
+# Keep ours without the address. The filter for outgoing mail still drops it.
+/^\s*Received:.*\sby (\S+) \(Postfix\) with (ESMTPSA id \S+).*;\s*([^;]*)$/ REPLACE Received: by $1 (Postfix) with $2; $3

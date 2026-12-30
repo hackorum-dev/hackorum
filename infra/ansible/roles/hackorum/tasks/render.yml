@@ -120,6 +120,14 @@
     mode: "0644"
   notify: Hackorum recreate mailserver
 
+- name: Received header of mail from a login
+  ansible.builtin.copy:
+    src: login-received.pcre
+    dest: "{{ hackorum_root }}/dms/config/login-received.pcre"
+    group: "{{ omit if render_only else 'hackorum-mail' }}"
+    mode: "0644"
+  notify: Hackorum recreate mailserver
+
 - name: Mailserver healthcheck
   ansible.builtin.copy:
     src: check_mail.sh
