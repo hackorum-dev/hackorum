@@ -61,8 +61,13 @@ module PatchCi
 
     def upsert(branch, run)
       record = PatchCiRun.find_or_initialize_by(github_run_id: run.id, run_attempt: run.attempt)
-      payload = payload_for(run)
-      accepted = payload&.valid? && payload.run_id == run.id
+      raw = @payloads[run.id]
+      if raw.is_a?(ResultRefs::TerminalError)
+        return upsert_terminal_error(branch, record, run, raw)
+      end
+
+      payload = raw ? ResultPayload.parse(raw) : nil
+      accepted = payload&.valid? && payload.run_id == run.id && payload.run_attempt == run.attempt
 
       # we already learned this run's verdict; a later failure to re-read its
       # payload says nothing about the run, so do not overwrite what we know.
@@ -101,6 +106,34 @@ module PatchCi
       record
     end
 
+    def upsert_terminal_error(branch, record, run, error)
+      return record if already_recorded?(record)
+
+      record.assign_attributes(
+        patch_branch_id: branch.id,
+        head_sha: run.head_sha,
+        conclusion: run.conclusion,
+        queued_at: run.queued_at,
+        started_at: run.started_at,
+        completed_at: run.completed_at
+      )
+
+      if !run.completed?
+        record.status = LIFECYCLE.fetch(run.status, "running")
+      elsif run.conclusion == "cancelled"
+        record.status = "cancelled"
+      else
+        record.status = "infra_error"
+        record.payload = {
+          "ingest_error" => error.message,
+          "terminal_ingest_error" => true
+        }
+      end
+
+      save_and_record(record)
+      record
+    end
+
     def save_and_record(record)
       before = record.status_was
       was_terminal = PatchCiRun::TERMINAL_STATUSES.include?(before)
@@ -121,7 +154,8 @@ module PatchCi
 
     def payload_error(payload, run)
       return payload.error unless payload.valid?
-      "run_id mismatch: payload says #{payload.run_id}, run is #{run.id}"
+      return "run_id mismatch: payload says #{payload.run_id}, run is #{run.id}" if payload.run_id != run.id
+      "run_attempt mismatch: payload says #{payload.run_attempt}, run is #{run.attempt}"
     end
 
     def status_for(run, accepted, payload)

@@ -30,7 +30,8 @@ class PatchCiRun < ApplicationRecord
   def self.settled_keys(run_ids)
     terminal.where.not(payload: nil)
             # qualified: the self-join below carries the column twice
-            .where("NOT (patch_ci_runs.payload ? 'ingest_error')")
+            .where("NOT (patch_ci_runs.payload ? 'ingest_error')" \
+                   " OR patch_ci_runs.payload ->> 'terminal_ingest_error' = 'true'")
             # a stored verdict the branch never took is the self-healing path
             # for a push interrupted between git push and the row update: the
             # re-push is deterministic, so the same sha produces no new github

@@ -273,4 +273,74 @@ RSpec.describe PatchCi::Ingestor do
       expect(Rails.logger).to have_received(:warn).with(/ci\.completed/)
     end
   end
+
+  describe "terminal ingest errors and settled_keys" do
+    let(:term_error) { PatchCi::ResultRefs::TerminalError.new(message: "result.json is 500000 bytes") }
+
+    it "records terminal_ingest_error and settles completed non-cancelled runs" do
+      branch
+      described_class.new(payloads: { 7 => term_error })
+        .ingest([ run(status: "completed", conclusion: "success") ])
+
+      record = PatchCiRun.find_by(github_run_id: 7)
+      expect(record.status).to eq("infra_error")
+      expect(record.payload).to eq("ingest_error" => "result.json is 500000 bytes",
+                                   "terminal_ingest_error" => true)
+      expect(branch.reload.latest_ci_run_id).to eq(record.id)
+      expect(branch.ci_status).to eq("infra_error")
+      expect(PatchCiRun.settled_keys([ 7 ])).to include([ 7, 1 ])
+      # a later re-run attempt 2 is NOT settled
+      expect(PatchCiRun.settled_keys([ 7 ])).not_to include([ 7, 2 ])
+    end
+
+    it "keeps in-flight and cancelled runs untouched by a terminal error" do
+      branch
+      described_class.new(payloads: { 7 => term_error })
+        .ingest([ run(status: "in_progress") ])
+
+      r1 = PatchCiRun.find_by(github_run_id: 7)
+      expect(r1.status).to eq("running")
+      expect(r1.payload).to be_nil
+
+      described_class.new(payloads: { 8 => term_error })
+        .ingest([ run(status: "completed", conclusion: "cancelled", id: 8) ])
+
+      r2 = PatchCiRun.find_by(github_run_id: 8)
+      expect(r2.status).to eq("cancelled")
+      expect(r2.payload).to be_nil
+    end
+
+    it "never overwrites an already-accepted verdict with a terminal error" do
+      branch
+      described_class.new(payloads: { 7 => payload(status: "success") })
+        .ingest([ run(status: "completed", conclusion: "success") ])
+      described_class.new(payloads: { 7 => term_error })
+        .ingest([ run(status: "completed", conclusion: "success") ])
+
+      record = PatchCiRun.find_by(github_run_id: 7)
+      expect(record.status).to eq("success")
+      expect(record.payload).not_to have_key("terminal_ingest_error")
+    end
+
+    it "keeps non-terminal ingest_error rows unsettled" do
+      branch
+      bad = { schema: 1, branch: "t1_1", run_id: 7, run_attempt: 1, status: "bad" }.to_json
+      described_class.new(payloads: { 7 => bad })
+        .ingest([ run(status: "completed", conclusion: "success") ])
+
+      expect(PatchCiRun.settled_keys([ 7 ])).to be_empty
+    end
+
+    it "rejects a payload whose run_attempt does not match the run" do
+      branch
+      r = run(status: "completed", conclusion: "failure")
+      r.attempt = 2
+      described_class.new(payloads: { 7 => payload(status: "success", run_id: 7) }).ingest([ r ])
+
+      record = PatchCiRun.find_by(github_run_id: 7, run_attempt: 2)
+      expect(record.status).to eq("infra_error")
+      expect(record.payload["ingest_error"]).to include("run_attempt mismatch")
+      expect(PatchCiRun.settled_keys([ 7 ])).not_to include([ 7, 2 ])
+    end
+  end
 end

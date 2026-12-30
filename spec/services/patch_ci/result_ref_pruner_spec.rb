@@ -91,4 +91,93 @@ RSpec.describe PatchCi::ResultRefPruner do
 
     expect(pruner.prune!).to eq(0)
   end
+
+  it "excludes run ids observed as unsettled or deferred in the current cycle" do
+    ci_ref(60)
+    clone_and_fetch
+    ingested_run(60)
+
+    expect(pruner.prune!(exclude_run_ids: [ 60 ])).to eq(0)
+    expect(ref_present?(remote, 60)).to be(true)
+  end
+
+  it "applies settled status and retention to the newest run_attempt, allowing cancelled newest attempts" do
+    [ 61, 62, 63 ].each { |id| ci_ref(id) }
+    clone_and_fetch
+
+    # 61: attempt 1 settled old, attempt 2 cancelled recent -> NOT pruned yet
+    ingested_run(61, run_attempt: 1, completed_at: 30.days.ago)
+    create(:patch_ci_run, github_run_id: 61, run_attempt: 2, status: "cancelled",
+                          payload: nil, completed_at: 1.day.ago)
+
+    # 62: attempt 1 settled old, attempt 2 cancelled old -> PRUNED
+    ingested_run(62, run_attempt: 1, completed_at: 30.days.ago)
+    create(:patch_ci_run, github_run_id: 62, run_attempt: 2, status: "cancelled",
+                          payload: nil, completed_at: 20.days.ago)
+
+    # 63: attempt 1 settled old, attempt 2 unsettled ingest_error old -> NOT pruned
+    ingested_run(63, run_attempt: 1, completed_at: 30.days.ago)
+    create(:patch_ci_run, github_run_id: 63, run_attempt: 2, status: "infra_error",
+                          payload: { "ingest_error" => "malformed json" }, completed_at: 20.days.ago)
+
+    expect(pruner.prune!).to eq(1)
+    expect(ref_present?(remote, 62)).to be(false)
+    expect(ref_present?(remote, 61)).to be(true)
+    expect(ref_present?(remote, 63)).to be(true)
+  end
+
+  it "prunes remote-only terminal-ingest-error refs once and sets ref_pruned marker" do
+    ci_ref(70)
+    fixture.mirror_to(@origin_dir)
+    # clone WITHOUT fetching refs/hackorum-ci/70 so it is remote-only (like after a fetch timeout)
+    out, err, status = Open3.capture3("git", "clone", "--quiet", @origin_dir, @local_dir)
+    raise "clone failed: #{err}#{out}" unless status.success?
+
+    run = create(:patch_ci_run, github_run_id: 70, status: "infra_error",
+                                payload: { "ingest_error" => "fetch timed out 5 times",
+                                           "terminal_ingest_error" => true },
+                                completed_at: 20.days.ago)
+
+    expect(ref_present?(remote, 70)).to be(true)
+    expect(ref_present?(repo, 70)).to be(false)
+
+    expect(pruner.prune!).to eq(1)
+    expect(ref_present?(remote, 70)).to be(false)
+    expect(run.reload.payload["ref_pruned"]).to be(true)
+
+    # second run must NOT pick it up again or starve DEFAULT_LIMIT
+    expect(pruner.prune!).to eq(0)
+  end
+
+  it "keeps refs for runs still waiting for branch promotion outside the polling window" do
+    [ 71, 72, 73 ].each { |id| ci_ref(id) }
+    clone_and_fetch
+    # 72 is remote-only (like after a fetch timeout)
+    repo.run!("update-ref", "-d", "refs/hackorum-ci/72")
+
+    sha = "a" * 40
+    b1 = create(:patch_branch, pushed_head_sha: sha, latest_ci_run_id: nil)
+    b2 = create(:patch_branch, pushed_head_sha: sha, latest_ci_run_id: nil)
+    b3 = create(:patch_branch, pushed_head_sha: sha, latest_ci_run_id: nil)
+
+    r1 = ingested_run(71, patch_branch: b1, head_sha: sha, run_attempt: 1,
+                          status: "infra_error",
+                          payload: { "ingest_error" => "too large", "terminal_ingest_error" => true })
+    ingested_run(72, patch_branch: b2, head_sha: sha, run_attempt: 1,
+                     status: "infra_error",
+                     payload: { "ingest_error" => "fetch timed out", "terminal_ingest_error" => true })
+    ingested_run(73, patch_branch: b3, head_sha: sha, run_attempt: 1,
+                     status: "success", payload: { "status" => "success" })
+
+    expect(PatchCiRun.settled_keys([ 71, 72, 73 ])).to be_empty
+    expect(pruner.prune!).to eq(0)
+    [ 71, 72, 73 ].each { |id| expect(ref_present?(remote, id)).to be(true) }
+
+    # Once promoted (b1) or pushed past sha (b2, b3), all three become prunable
+    b1.update!(latest_ci_run_id: r1.id)
+    b2.update!(pushed_head_sha: "b" * 40)
+    b3.update!(pushed_head_sha: "c" * 40)
+    expect(pruner.prune!).to eq(3)
+    [ 71, 72, 73 ].each { |id| expect(ref_present?(remote, id)).to be(false) }
+  end
 end
