@@ -7,6 +7,9 @@ module PatchCi
     def self.no_era_image_reason(major) = "no era image for pg#{major}"
 
     GITHUB_REASON = "patchset changes .github outside of pg-ci.yml".freeze
+    # from a stricter guard, and from retries that found our own commit on the
+    # branch. Never written any more, the planner gives those rows one more check
+    OLD_GITHUB_REASON = "patchset touches .github/".freeze
 
     def initialize(repo, upstream_remote: "postgres")
       @repo = repo

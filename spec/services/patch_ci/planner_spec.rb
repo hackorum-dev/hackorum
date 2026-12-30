@@ -134,6 +134,57 @@ RSpec.describe PatchCi::Planner do
       expect(items_of(:backfill)).to be_empty
     end
 
+    describe "rows skipped by the old .github rule" do
+      let(:topic) { create(:topic) }
+      let(:sent) { Time.utc(2026, 11, 1, 12) }
+
+      def skipped(sent_at: sent, **attrs)
+        create(:patch_branch, topic: topic, message: create(:message, topic: topic, created_at: sent_at),
+                              ci_status: "ci_none", ci_skip_reason: PatchCi::PushGuard::OLD_GITHUB_REASON, **attrs)
+      end
+
+      def backfilled = items_of(:backfill).map(&:patch_branch)
+
+      it "emits them, the new reason not" do
+        skipped(sent_at: sent + 1.hour, ci_skip_reason: PatchCi::PushGuard::GITHUB_REASON)
+        row = skipped
+
+        expect(backfilled).to eq([ row ])
+      end
+
+      it "leaves out superseded, lineage only and merged ones" do
+        skipped(superseded_by: create(:patch_branch, pushed_at: 1.day.ago))
+        skipped(lineage_only: true)
+        expect(backfilled).to be_empty
+
+        skipped
+        topic.update!(merged_into_topic: create(:topic))
+        expect(backfilled).to be_empty
+      end
+
+      it "leaves them out once something was committed at their time or later" do
+        row = skipped
+        topic.update!(last_commit_at: sent)
+        expect(backfilled).to be_empty
+
+        topic.update!(last_commit_at: sent - 1.second)
+        expect(backfilled).to eq([ row ])
+      end
+
+      it "waits for a newer row that rests after a failed push, not for an older one" do
+        row = skipped
+        resting = { topic: topic, ci_status: "push_failed", updated_at: 1.minute.ago }
+        create(:patch_branch, message: create(:message, topic: topic, created_at: sent - 1.day), **resting)
+        expect(backfilled).to eq([ row ])
+
+        newer = create(:patch_branch, message: create(:message, topic: topic, created_at: sent + 1.day), **resting)
+        expect(backfilled).to be_empty
+
+        newer.update_columns(updated_at: (PatchCi::Config::PUSH_RETRY_MINUTES + 1).minutes.ago)
+        expect(backfilled).to eq([ newer ])
+      end
+    end
+
     it "does not emit superseded rows" do
       newer = create(:patch_branch)
       create(:patch_branch, status: "applied", pushed_at: nil, superseded_by_id: newer.id)

@@ -174,6 +174,74 @@ RSpec.describe PatchCi::Orchestrator do
     expect(orchestrator.cycle).to include(error: "boom", era_skips_cleared: 3, mirror_error: "Write access denied")
   end
 
+  describe "rows skipped by the old .github rule" do
+    let(:topic) { create(:topic) }
+    let(:old_skip) { { ci_status: "ci_none", ci_skip_reason: PatchCi::PushGuard::OLD_GITHUB_REASON } }
+
+    def skipped(age, **attrs)
+      message = create(:message, topic: topic, created_at: age.ago, is_patch_submission: true)
+      create(:patch_branch, topic: topic, message: message, **old_skip, **attrs)
+    end
+
+    def cycle(**opts) = orchestrator(planner_factory: ->(state) { PatchCi::Planner.new(repo_state: state) }, **opts).cycle
+
+    before do
+      allow(pusher).to receive(:push) do |row|
+        row.update!(pushed_at: Time.current, ci_status: "pushed_awaiting_ci", ci_skip_reason: nil)
+      end
+      allow(pusher).to receive(:skip) { |row, reason| row.update!(ci_status: "ci_none", ci_skip_reason: reason) }
+    end
+
+    it "pushes the newest one, the older ones retire with their reason" do
+      newest = skipped(1.day)
+      older = skipped(2.days)
+      superseded = skipped(3.days, superseded_by: newest)
+
+      expect([ cycle[:pushed], cycle[:pushed] ]).to eq([ 1, 0 ])
+
+      expect(newest.reload.ci_status).to eq("pushed_awaiting_ci")
+      expect(older.reload).to have_attributes(superseded_by_id: newest.id, pushed_at: nil, **old_skip)
+      expect(superseded.reload).to have_attributes(pushed_at: nil, **old_skip)
+    end
+
+    it "checks each row once, newest first" do
+      older = skipped(2.days)
+      newest = skipped(1.day)
+      checked = []
+      allow(guard).to receive(:check) { |row| checked << row.id; PatchCi::PushGuard::GITHUB_REASON }
+
+      3.times { cycle }
+
+      expect(checked).to eq([ newest.id, older.id ])
+      expect([ newest, older ].map { |row| row.reload.ci_skip_reason }.uniq).to eq([ PatchCi::PushGuard::GITHUB_REASON ])
+    end
+
+    it "keeps the reason when a newer submission without a row wins the topic" do
+      old = skipped(2.days)
+      message = create(:message, topic: topic, is_patch_submission: true, created_at: 1.day.ago)
+      allow(apply_one).to receive(:call).with(message.id, master_sha: master_sha) do
+        [ :applied_on_master, create(:patch_branch, topic: topic, message: message) ]
+      end
+
+      expect(cycle[:pushed]).to eq(1)
+
+      expect(old.reload).to have_attributes(**old_skip)
+      expect(old.superseded_by_id).to be_present
+    end
+
+    it "keeps the reason while there is no slot, github is down or it is a dry run" do
+      row = skipped(1.day)
+      create(:patch_ci_repo_state)
+
+      cycle(budget: 0)
+      expect { cycle(dry_run: true) }.to output(/backfill #{row.branch_name}/).to_stdout
+      allow(client).to receive(:runs).and_raise(PatchCi::GithubClient::Error, "boom")
+      cycle
+
+      expect(row.reload).to have_attributes(**old_skip)
+    end
+  end
+
   describe "new_version items" do
     let(:topic) { create(:topic) }
     let(:message) { create(:message, topic: topic, is_patch_submission: true) }

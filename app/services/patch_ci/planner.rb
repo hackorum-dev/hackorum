@@ -9,6 +9,19 @@ module PatchCi
       def topic = (message || patch_branch).topic
     end
 
+    # The row keeps its reason until the guard or the push writes a new one, which
+    # is also what makes this a one-time check: it may still be superseded or
+    # committed before its turn. A newer row resting after a failed push is not in
+    # the queue, so it has to be looked up or an older one would overtake it.
+    OLD_GITHUB_SKIP = <<~SQL.squish.freeze
+      patch_branches.ci_status = 'ci_none' AND patch_branches.ci_skip_reason = :old_reason
+      AND NOT EXISTS (
+        SELECT 1 FROM patch_branches newer JOIN messages newer_message ON newer_message.id = newer.message_id
+        WHERE newer.topic_id = patch_branches.topic_id AND newer.ci_status = 'push_failed'
+          AND newer.status = 'applied' AND newer.superseded_by_id IS NULL AND NOT newer.lineage_only
+          AND (newer_message.created_at, newer_message.id) > (messages.created_at, messages.id))
+    SQL
+
     def initialize(repo_state: PatchCiRepoState.current)
       @repo_state = repo_state
     end
@@ -103,7 +116,8 @@ module PatchCi
         # sits at the head of this queue; give it a rest before retrying
         # qualified: this scope joins messages, which carries both columns
         .where("patch_branches.ci_status IS NULL OR (patch_branches.ci_status = 'push_failed'" \
-               " AND patch_branches.updated_at < ?)", Config::PUSH_RETRY_MINUTES.minutes.ago)
+               " AND patch_branches.updated_at < :retry_before) OR (#{OLD_GITHUB_SKIP})",
+               retry_before: Config::PUSH_RETRY_MINUTES.minutes.ago, old_reason: PushGuard::OLD_GITHUB_REASON)
         .order("messages.created_at DESC, messages.id DESC")
     end
 
