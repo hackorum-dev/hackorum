@@ -2,6 +2,8 @@
 
 module Settings
   class TeamMembersController < Settings::BaseController
+    include TeamAccess
+
     before_action :set_team
 
     def create
@@ -65,7 +67,7 @@ module Settings
     private
 
     def set_team
-      @team = Team.find(params[:team_id])
+      load_accessible_team(id: params[:team_id])
     end
 
     def authorize_invite!

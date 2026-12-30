@@ -2,10 +2,11 @@
 
 module Settings
   class TeamsController < Settings::BaseController
-    before_action :set_team, only: [ :show, :update, :destroy ]
-    before_action :require_team_accessible!, only: [ :show ]
-    before_action :require_team_admin!, only: [ :update, :destroy ]
+    include TeamAccess
+
     skip_before_action :require_authentication, only: [ :index, :show ]
+    before_action :set_team, only: [ :show, :update, :destroy ]
+    before_action :require_team_admin!, only: [ :update, :destroy ]
 
     def index
       @your_teams = user_signed_in? ? current_user.teams.includes(team_members: :user) : []
@@ -49,7 +50,7 @@ module Settings
     end
 
     def set_team
-      @team = Team.find(params[:id])
+      load_accessible_team(id: params[:id])
     end
 
     def team_params
@@ -63,16 +64,6 @@ module Settings
     def require_team_admin!
       unless user_signed_in? && @team.admin?(current_user)
         redirect_to settings_team_path(@team), alert: "Admins only" and return
-      end
-    end
-
-    def require_team_accessible!
-      return if @team.accessible_to?(current_user)
-
-      if user_signed_in?
-        render_404
-      else
-        redirect_to new_session_path, alert: "Please sign in"
       end
     end
   end

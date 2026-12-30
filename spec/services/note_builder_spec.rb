@@ -52,12 +52,20 @@ RSpec.describe NoteBuilder do
 
   describe "mention restrictions" do
     describe "team visibility" do
-      it "blocks mentioning private teams when author is not a member" do
-        private_team = create(:team, name: "private-team", visibility: :private)
+      it "treats a private team of others like an unknown name" do
+        create(:team, name: "private-team", visibility: :private)
+        create(:team, name: "visible-team", visibility: :visible)
 
-        expect {
-          described_class.new(author: author).create!(topic:, body: "Hi @private-team")
-        }.to raise_error(NoteBuilder::Error, /only team members can mention this team/)
+        [ "Hi @%s", "@%s @other-unknown", "@other-unknown @%s", "@visible-team @%s", "@%s @visible-team" ].each do |body|
+          messages = %w[private-team nosuch-team].map do |name|
+            described_class.new(author: author).create!(topic:, body: format(body, name))
+          rescue NoteBuilder::Error => e
+            e.message.sub(name, "NAME")
+          end
+
+          expect(messages.first).to start_with("Unknown mention")
+          expect(messages.uniq.size).to eq(1), messages.inspect
+        end
       end
 
       it "blocks mentioning visible teams when author is not a member" do

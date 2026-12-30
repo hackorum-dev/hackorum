@@ -105,8 +105,6 @@ class NoteBuilder
     return [] if names.empty?
 
     reservations = NameReservation.where(name: names, owner_type: %w[User Team]).index_by(&:name)
-    missing = names - reservations.keys
-    raise Error, "Unknown mention: @#{missing.first}" if missing.any?
 
     user_ids = []
     team_ids = []
@@ -121,7 +119,11 @@ class NoteBuilder
     end
 
     users = User.where(id: user_ids).index_by(&:id)
-    teams = Team.where(id: team_ids).index_by(&:id)
+    # a private team of others counts as an unknown name
+    teams = Team.where(id: team_ids).select { |team| team.accessible_to?(owner) }.index_by(&:id)
+    known = reservations.select { |_name, reservation| reservation.owner_type == "User" || teams.key?(reservation.owner_id) }
+    missing = names - known.keys
+    raise Error, "Unknown mention: @#{missing.first}" if missing.any?
 
     mentionables = names.map do |name|
       reservation = reservations[name]

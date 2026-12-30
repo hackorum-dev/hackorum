@@ -234,7 +234,7 @@ Rails.application.routes.draw do
 
     resources :teams, only: [ :index, :show, :create, :update, :destroy ] do
       resources :team_members, only: [ :create, :update, :destroy ]
-      resources :saved_searches, module: :teams
+      resources :saved_searches, except: :show, module: :teams
     end
 
     resource :username, only: [ :update ]
