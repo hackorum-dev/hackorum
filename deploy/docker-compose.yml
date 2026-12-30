@@ -132,6 +132,7 @@ services:
       autoheal: "true"
 
   imap_worker:
+    init: true
     build: ..
     logging: *logging-default
     command: ["bundle", "exec", "ruby", "script/imap_idle.rb"]
@@ -159,6 +160,7 @@ services:
       autoheal: "true"
 
   imap_worker_local:
+    init: true
     build: ..
     logging: *logging-default
     command: ["bundle", "exec", "ruby", "script/imap_idle.rb"]

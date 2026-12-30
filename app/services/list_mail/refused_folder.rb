@@ -59,18 +59,19 @@ module ListMail
     rescue Error
       raise
     rescue => e
-      raise Error, "not imported: #{e.class}: #{e.message}"
+      raise Error, "not imported: #{e.class}"
     end
 
     def move(uid)
-      @client.move(uid, ACCEPTED)
+      raise Error, "imported, move unconfirmed" unless @client.move(uid, ACCEPTED)
     rescue Net::IMAP::Error, IOError, SystemCallError => e
-      raise Error, "imported, but still in #{REFUSED}, run it again: #{e.class}: #{e.message}"
+      raise Error, "imported, but still in #{REFUSED}, run it again: #{e.class}"
     end
 
     def entry(uid)
       data = @client.uid_peek(uid, "HEADER") or return
       mail = IncomingMail.new(data[:raw])
+      MailParts.clean_field(mail.mail, :subject)
       Entry.new(uid: uid, received_at: data[:received_at], envelope_sender: printable(mail.envelope_sender),
                 server: printable(mail.sending_server), from: printable(mail.headers("From").join(", ")),
                 subject: printable(mail.mail.subject))

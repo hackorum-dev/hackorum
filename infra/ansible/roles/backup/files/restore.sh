@@ -141,7 +141,7 @@ $COMPOSE run --rm --no-deps -l autoheal=false web bin/rails db:prepare
 
 # an IMAP position only fits the maildir it was counted in
 if [ "$RESTORE_MAIL" = 0 ]; then
-  $PSQL -d hackorum -v label="$IMAP_MAILBOX_LABEL" <<< "DELETE FROM imap_sync_states WHERE mailbox_label = :'label'"
+  $PSQL -d hackorum <<< "DELETE FROM imap_sync_states"
 fi
 
 if [ "$ENV_NAME" = staging ]; then

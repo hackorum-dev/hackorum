@@ -19,9 +19,12 @@ class FakeImap
   end
 
   def mails(folder) = @folders.fetch(folder, {})
+  def receiver = "test"
+  def uidvalidity = 1
   def connect! = @selected = @mailbox
   def disconnect! = @selected = nil
   def select_mailbox(name) = @selected = name
+  def interrupt_idle! = nil
   def idle_once(timeout:) = :timeout
   def folder?(name) = @folders.key?(name)
   def uids_after(uid) = mails(@selected).keys.select { |u| u > uid }
@@ -42,5 +45,6 @@ class FakeImap
     raw = mails(@selected).delete(uid)
     deliver(folder, raw) if raw
     after_move&.call
+    !raw.nil?
   end
 end

@@ -64,7 +64,7 @@ RSpec.describe ListMail::RefusedFolder do
 
     imap.deliver("Refused", list_mail)
     allow_any_instance_of(EmailIngestor).to receive(:ingest_raw).and_raise("broken")
-    expect { folder.accept(uid + 2, list) }.to raise_error(described_class::Error, /not imported: RuntimeError: broken/)
+    expect { folder.accept(uid + 2, list) }.to raise_error(described_class::Error, /not imported: RuntimeError\z/)
     expect(imap.mails("Refused").size).to eq(3)
   end
 end

@@ -8,7 +8,12 @@ class Admin::ImapSyncStatesController < Admin::BaseController
   def index
     @states = ImapSyncState.order(:mailbox_label)
     respond_to do |format|
-      format.html
+      format.html do
+        @page = params[:page].to_i.clamp(1, 1_000_000)
+        @misses = ImapAttempt.unresolved.where(reason: "missed").count
+        @failures = ImapAttempt.failures.count
+        @records = ImapAttempt.unresolved.order(failed_at: :desc, id: :desc).limit(50).offset((@page - 1) * 50)
+      end
       format.json do
         render json: @states.as_json(only: [
           :mailbox_label, :last_uid, :last_checked_at, :last_cycle_started_at,

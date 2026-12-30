@@ -47,6 +47,14 @@ RSpec.describe "GET /metrics with METRICS_ENABLED=1" do
     expect(response.body).to match(/^hackorum_imap_last_ingest_timestamp_seconds 1700000000(\.0)?$/)
   end
 
+  it "counts outstanding import failures" do
+    skip unless Hackorum::Metrics.enabled?
+    ImapAttempt.create!(imap_sync_state: ImapSyncState.for_label, receiver: "test", folder: "INBOX",
+      uidvalidity: 1, uid: 3, attempts: 1, stage: "fetch", reason: "missing", failed_at: Time.current)
+    get "/metrics"
+    expect(response.body).to include("hackorum_imap_failures 1")
+  end
+
   it "exposes the list mail check, no refused number until the worker looked" do
     skip "run with METRICS_ENABLED=1 to exercise the exporter" unless Hackorum::Metrics.enabled?
     label = "INBOX-#{SecureRandom.hex(4)}" # the store keeps the values of earlier runs

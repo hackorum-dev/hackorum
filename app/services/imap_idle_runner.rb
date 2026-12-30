@@ -6,6 +6,8 @@ class ImapIdleRunner
   DEFAULT_IDLE_TIMEOUT = 1500 # 25 minutes (Gmail drops ~29m, we re-IDLE earlier)
   TRANSIENT_ERRORS = [
     Net::IMAP::Error, IOError, SystemCallError, OpenSSL::SSL::SSLError, Timeout::Error,
+    ActiveRecord::RecordNotUnique, ActiveRecord::InvalidForeignKey,
+    ActiveRecord::TransactionRollbackError, ActiveRecord::LockWaitTimeout,
     ActiveRecord::ConnectionNotEstablished, ActiveRecord::ConnectionFailed
   ].freeze
 
@@ -16,7 +18,7 @@ class ImapIdleRunner
                  logger: (defined?(Rails) ? Rails.logger : Logger.new($stdout)))
     @label = label
     @client = client || Imap::Client.new(mailbox: label)
-    @ingestor = ingestor
+    @delivery = Imap::Delivery.new(@client, check, ingestor, logger)
     @check = check
     @logger = logger
     @backoff = 1
@@ -31,13 +33,13 @@ class ImapIdleRunner
   #   max_cycles: Integer or nil — number of idle cycles to run after initial catch-up (nil = infinite)
   #   idle_timeout: Integer seconds per idle cycle
   def run(max_cycles: nil, idle_timeout: DEFAULT_IDLE_TIMEOUT)
-    lock_key = "imap_idle:#{@label}"
+    lock_key = "imap_idle:#{@client.receiver}"
     AdvisoryLock.with_lock(lock_key) do
       begin
         main_loop(max_cycles: max_cycles, idle_timeout: idle_timeout)
       rescue => e
-        @logger.error("IMAP runner fatal error: #{e.class}: #{e.message}\n#{e.backtrace&.first(10)&.join("\n")}")
-        update_state(last_error: short_error(e))
+        @logger.error("IMAP runner fatal error: #{e.class}")
+        update_state(last_error: e.class.name)
         raise
       end
     end
@@ -48,8 +50,13 @@ class ImapIdleRunner
   def main_loop(max_cycles:, idle_timeout:)
     cycles = 0
     record_mode!
-    connect!
-    catch_up!
+    begin
+      connect!
+      catch_up!
+    rescue *TRANSIENT_ERRORS
+      raise if max_cycles == 0
+      reconnect_with_backoff
+    end
     loop do
       break if @stop
       break if max_cycles && cycles >= max_cycles
@@ -82,8 +89,8 @@ class ImapIdleRunner
         instrument("imap.incremental_sync", label: @label, **metrics.merge(duration_ms: duration_ms)) { nil }
         @backoff = 1
       rescue => e
-        log_warn(event: "error", where: "idle_or_sync", error_class: e.class.to_s, message: e.message, backoff: @backoff)
-        update_state(last_error: short_error(e), last_error_class: e.class.to_s, consecutive_error_count: state.consecutive_error_count.to_i + 1, backoff_seconds: @backoff)
+        log_warn(event: "error", where: "idle_or_sync", error_class: e.class.to_s, backoff: @backoff)
+        update_state(last_error: e.class.name, last_error_class: e.class.to_s, consecutive_error_count: state.consecutive_error_count.to_i + 1, backoff_seconds: @backoff)
         break if @stop
         reconnect_with_backoff
       ensure
@@ -91,11 +98,16 @@ class ImapIdleRunner
       end
     end
   ensure
+    close_watchdog
     disconnect!
   end
 
   def connect!
     @client.connect!
+    bind_source(@label)
+  rescue Imap::Client::MissingMailbox
+    retire(@label)
+    raise
   end
 
   def disconnect!
@@ -109,10 +121,12 @@ class ImapIdleRunner
       @backoff = [ @backoff * 2, 60 ].min
       begin
         disconnect!
+        state.reload
         connect!
+        catch_up!
         return
       rescue => e
-        log_warn(event: "reconnect_failed", error_class: e.class.to_s, message: e.message, backoff: @backoff)
+        log_warn(event: "reconnect_failed", error_class: e.class.to_s, backoff: @backoff)
         return if @stop
       end
     end
@@ -143,7 +157,10 @@ class ImapIdleRunner
     # a new mode looks at all of Junk again
     attrs = { list_mail_mode: @check.mode, list_mail_log_since: nil, junk_last_uid: 0 }
     attrs.merge!(list_mail_log_since: Time.current, list_mail_counts: {}) unless @check.enforce?
-    update_state(attrs)
+    ImapAttempt.transaction do
+      attempts.unfinished.where(folder: ListMail::JUNK).update_all(reason: "mode_change", failed_at: Time.current)
+      update_state(attrs)
+    end
   end
 
   def sync_refused!
@@ -154,167 +171,206 @@ class ImapIdleRunner
   end
 
   def sync_junk!
-    return unless @client.folder?(ListMail::JUNK)
-
-    @client.select_mailbox(ListMail::JUNK)
-    while (uids = @client.uids_after(state.junk_last_uid)).present?
-      uids.each { |uid| process_junk_uid(uid) }
+    if @client.folder?(ListMail::JUNK)
+      # A retry can move the mail and clear its record after we discover the UID.
+      # Binding also retires unfinished attempts from other inbox labels.
+      skipped = ImapAttempt.where(receiver: @client.receiver, folder: ListMail::JUNK)
+        .where.not(failed_at: nil, imap_sync_state_id: state.id).pluck(:uidvalidity, :uid).to_set
+      @client.select_mailbox(ListMail::JUNK)
+      bind_folder(ListMail::JUNK)
+      validity = @client.uidvalidity
+      while (uids = @client.uids_after(state.junk_last_uid)).present?
+        uids.sort.each do |uid|
+          if skipped.include?([ validity, uid ])
+            checkpoint(uid)
+          else
+            process_uid(uid)
+          end
+        end
+      end
+      begin
+        @client.select_mailbox(@label)
+      rescue Imap::Client::MissingMailbox
+        retire(@label)
+        raise
+      end
+    else
+      retire(ListMail::JUNK)
     end
-    @client.select_mailbox(@label)
+    bind_folder(@label)
   end
 
-  def process_junk_uid(uid)
-    raw = @client.uid_peek(uid, "HEADER")&.fetch(:raw)
-    verdict = @check.junk(ListMail::IncomingMail.new(raw)) if raw
-    counter = nil
-    if verdict && @check.enforce?
-      log_verdict("junk", uid, verdict) unless verdict.action == :skip
-      @client.move(uid, @label) if verdict.action == :move
-      @client.move(uid, ListMail::REFUSED) if verdict.action == :refuse
-    elsif verdict && verdict.lists.any?
-      log_verdict("junk", uid, verdict)
-      counter = verdict.action == :move ? "junk_marked" : "junk_unmarked"
+  def attempts
+    ImapAttempt.where(imap_sync_state_id: state.id)
+  end
+
+  def retire(folder)
+    cursor = folder == ListMail::JUNK ? :junk_last_uid : :last_uid
+    ImapAttempt.transaction do
+      retire_other_junk if folder == ListMail::JUNK
+      attempts.unfinished.where(folder: folder).update_all(reason: "changed", failed_at: Time.current)
+      update_state(cursor => 0, sources: state.sources.except(folder))
     end
-    # not update!, updated_at stands for the inbox
-    update_state(junk_last_uid: uid, **count(counter))
-  rescue *TRANSIENT_ERRORS
-    raise
-  rescue => e
-    log_error(event: "junk_error", uid: uid, error_class: e.class.to_s, message: e.message)
-    update_state(junk_last_uid: uid, last_error: short_error(e))
   end
 
-  def count(counter)
-    return {} unless counter
-
-    { list_mail_counts: state.list_mail_counts.merge(counter => state.list_mail_counts[counter].to_i + 1) }
+  def retire_other_junk
+    ImapAttempt.unfinished.where(receiver: @client.receiver, folder: ListMail::JUNK)
+      .where.not(imap_sync_state_id: state.id).update_all(reason: "changed", failed_at: Time.current)
   end
 
-  def log_verdict(event, uid, verdict, incoming = nil)
-    log_warn({ event: event, mode: @check.mode, uid: uid, action: verdict.action, reason: verdict.reason,
-               lists: verdict.lists.map(&:identifier), message_id: incoming&.message_id,
-               envelope_sender: incoming&.envelope_sender }.compact)
+  def bind_source(folder)
+    source = [ @client.receiver, @client.uidvalidity ]
+    previous = state.sources[folder]
+    if previous != source
+      ImapAttempt.transaction do
+        retire(folder) if previous
+        update_state(sources: state.sources.merge(folder => source))
+      end
+    end
+    source
+  end
+
+  def bind_folder(folder)
+    @cursor = folder == ListMail::JUNK ? :junk_last_uid : :last_uid
+    source = bind_source(folder)
+    retire_other_junk if folder == ListMail::JUNK
+    @source = ImapAttempt.where(folder: folder, receiver: source.first, uidvalidity: source.last)
+    @source.unfinished.order(:uid).pluck(:uid).each { |uid| process_uid(uid) }
   end
 
   def incremental_sync!
-    uids = instrument("imap.search", label: @label, last_uid: state.last_uid.to_i) do
-      @client.uids_after(state.last_uid.to_i)
-    end
-    fetched = uids&.size || 0
-    return { fetched_count: 0, ingested_count: 0, duplicate_count: 0, attachments_count: 0, backlog_count: 0 } if fetched == 0
-
-    ingested = 0
-    duplicates = 0
-    attachments = 0
-
-    uids.sort.each do |uid|
+    uids = @client.uids_after(state.last_uid).sort
+    ingested = attachments = 0
+    uids.each do |uid|
       result = process_uid(uid)
-      if result[:ingested]
-        ingested += 1
-        attachments += result[:attachments]
-      else
-        duplicates += 1
-      end
+      next unless result&.message
+      ingested += 1
+      attachments += result.message.attachments.count
     end
+    { fetched_count: uids.size, ingested_count: ingested, duplicate_count: uids.size - ingested,
+      attachments_count: attachments, backlog_count: uids.size }
+  end
 
-    { fetched_count: fetched, ingested_count: ingested, duplicate_count: duplicates, attachments_count: attachments, backlog_count: fetched }
+  def checkpoint(uid, counter = nil)
+    attrs = { @cursor => uid }
+    if counter
+      attrs[:list_mail_counts] = state.list_mail_counts.merge(counter => state.list_mail_counts[counter].to_i + 1)
+    end
+    if @cursor == :last_uid
+      state.update!(**attrs, last_checked_at: Time.current, last_error: nil)
+    else
+      update_state(attrs)
+    end
   end
 
   def process_uid(uid)
-    raw = instrument("imap.fetch", label: @label, uid: uid) do
-      @client.uid_fetch_rfc822(uid)
-    end
-    unless raw
-      state.update!(last_uid: uid, last_checked_at: Time.now)
-      return { ingested: false, attachments: 0 }
-    end
-
-    incoming = ListMail::IncomingMail.new(raw)
-    @check.enforce? ? enforce(uid, incoming) : log_only(uid, incoming)
-  rescue *TRANSIENT_ERRORS
-    # connection trouble: retry this uid after reconnect instead of skipping it
-    raise
-  rescue => e
-    log_error(event: "ingest_error", uid: uid, error_class: e.class.to_s, message: e.message)
-    state.update!(last_uid: uid, last_checked_at: Time.now, last_error: short_error(e))
-    { ingested: false, attachments: 0 }
+    @source.new(uid: uid).synchronize { process_locked(uid) }
   end
 
-  def enforce(uid, incoming)
-    verdict = @check.inbox(incoming)
-    case verdict.action
-    when :import
-      import(uid, incoming, verdict.lists, trusted_author: verdict.trusted_author)
-    when :refuse
-      log_verdict("refused", uid, verdict, incoming)
-      @client.move(uid, ListMail::REFUSED)
-      skip(uid)
-    else
-      log_verdict("not_imported", uid, verdict, incoming)
-      skip(uid)
+  def process_locked(uid)
+    record = @source.find_or_initialize_by(uid: uid)
+    if record.failed_at
+      checkpoint(uid)
+      return
     end
-  end
+    return fail_uid(record, "interrupted") if record.attempts >= 3
 
-  # imports by To and Cc without a check, only counts what enforce would do
-  def log_only(uid, incoming)
-    lists = incoming.addressed_lists
-    verdict, counter = trial(uid, incoming, lists)
-    log_verdict("list_mail_trial", uid, verdict, incoming) if counter
-    if lists.empty?
-      log_warn(event: "no_list_match", uid: uid, message_id: incoming.message_id,
-               to: Array(incoming.mail.to).join(", "), cc: Array(incoming.mail.cc).join(", "),
-               subject: incoming.mail.subject, message: "Could not resolve mailing list from To/CC headers")
-      return skip(uid, counter: counter)
-    end
-
-    import(uid, incoming, lists, trusted_author: true, counter: counter)
-  end
-
-  def trial(uid, incoming, lists)
-    verdict = @check.inbox(incoming)
-    counter =
-      if verdict.action == :refuse then "refused"
-      elsif verdict.reason == "archived_delivery" then "archived_unmarked"
-      elsif verdict.action == :import && lists.empty? then "marked_not_imported"
-      elsif verdict.action == :import && !verdict.trusted_author then "untrusted_author"
-      end
-    [ verdict, counter ]
+    record.update!(imap_sync_state: state, attempts: record.attempts + 1, stage: "fetch")
+    deliver(record, automatic: true)
   rescue *TRANSIENT_ERRORS
     raise
-  rescue => e
-    log_error(event: "list_mail_trial_error", uid: uid, error_class: e.class.to_s, message: e.message)
-    [ nil, nil ]
-  end
-
-  def skip(uid, counter: nil)
-    state.update!(last_uid: uid, last_checked_at: Time.now, **count(counter))
-    { ingested: false, attachments: 0 }
-  end
-
-  def import(uid, incoming, mailing_lists, trusted_author:, counter: nil)
-    msg = nil
-    ActiveRecord::Base.transaction do
-      msg = instrument("ingestor.ingest", uid: uid) do
-        @ingestor.ingest_raw(incoming.raw, mailing_list: mailing_lists.first, trust_date: true, trusted_author: trusted_author)
-      end
-      mailing_lists.drop(1).each do |ml|
-        MessageMailingList.find_or_create_by!(message: msg, mailing_list: ml) if msg
-      end
+  rescue Imap::Delivery::Missing
+    fail_uid(record, "missing")
+  rescue StandardError => e
+    if e.is_a?(ActiveRecord::RecordInvalid) && e.record.is_a?(Alias) && e.record.errors.of_kind?(:name, :taken)
+      raise ActiveRecord::RecordNotUnique
     end
+    raise unless record&.persisted?
+    fail_uid(record, e.class.name)
+  end
 
+  def fail_uid(record, reason)
+    ImapAttempt.transaction do
+      record.reload.fail!(reason)
+      checkpoint(record.uid)
+    end
+    nil
+  end
+
+  def deliver(record, automatic:)
+    watch do
+      result = @delivery.process(record) do |outcome|
+        checkpoint(record.uid, outcome.counter) if automatic
+        if outcome.action == :check_failed
+          record.fail!("check_failed")
+        elsif outcome.action == :missed
+          record.expected_list_id = outcome.expected.id
+          record.fail!("missed")
+        else
+          record.destroy!
+        end
+        outcome
+      end
+      mark_seen(record.uid) if result.message
+      result
+    end
+  end
+
+  def mark_seen(uid)
     @client.mark_seen(uid)
-    state.update!(last_uid: uid, last_checked_at: Time.now, last_error: nil, **count(counter))
-    log_info(event: "ingest", uid: uid, message_id: msg&.message_id, duplicate: msg.nil?, trusted_author: trusted_author,
-             attachments: (msg ? msg.attachments.count : 0))
-    { ingested: !msg.nil?, attachments: (msg ? msg.attachments.count : 0) }
+  rescue StandardError
+    log_warn(event: "mark_seen_failed", uid: uid)
   end
 
-  def short_error(e)
-    msg = e.message.to_s
-    msg.length > 500 ? msg[0, 500] + "…" : msg
+  def close_watchdog
+    @watchdog&.close
+    @watchdog = nil
+  end
+
+  def watch
+    @watchdog ||= IO.popen([ { "RUBYOPT" => nil }, RbConfig.ruby, "--disable-gems",
+                            Rails.root.join("script/imap_watchdog.rb").to_s, Process.pid.to_s ], "w")
+    @watchdog.sync = true
+    @watchdog.write("+")
+    begin
+      yield
+    ensure
+      @watchdog.write("-")
+    end
+  rescue Errno::EPIPE
+    close_watchdog
+    raise
   end
 
   public
+
+  def retry_mail(id)
+    attempt = ImapAttempt.unresolved.find_by(id: id)
+    return :done unless attempt
+
+    attempt.synchronize do
+      record = ImapAttempt.unresolved.find_by(id: id)
+      next :done unless record
+      next :changed unless record.receiver == @client.receiver && (record.folder == ListMail::JUNK || record.folder == @label)
+
+      begin
+        @client.connect!
+        @client.select_mailbox(record.folder) unless record.folder == @label
+        next :changed unless record.uidvalidity == @client.uidvalidity
+
+        record.update!(imap_sync_state: state, attempts: record.attempts + 1, stage: "fetch", reason: "interrupted", failed_at: Time.current)
+        result = deliver(record, automatic: false)
+        result.action == :check_failed ? :failed : result.action
+      rescue StandardError => e
+        next :done if record.destroyed?
+        record.reload.fail!(e.class.name)
+        :failed
+      end
+    end
+  ensure
+    close_watchdog
+    disconnect!
+  end
 
   def stop!
     @stop = true
@@ -327,18 +383,12 @@ class ImapIdleRunner
   def respond_to_logger_warn?
     @logger && @logger.respond_to?(:warn)
   end
-  def respond_to_logger_error?
-    @logger && @logger.respond_to?(:error)
-  end
 
   def log_info(payload)
     @logger.info(payload) if respond_to_logger_info?
   end
   def log_warn(payload)
     @logger.warn(payload) if respond_to_logger_warn?
-  end
-  def log_error(payload)
-    @logger.error(payload) if respond_to_logger_error?
   end
 
   def instrument(name, **payload)

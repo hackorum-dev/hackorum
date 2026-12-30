@@ -37,3 +37,27 @@ namespace :mail do
     abort e.message
   end
 end
+
+namespace :mail do
+  desc "List unresolved mail without touching IMAP"
+  task failed: :environment do
+    puts "id | receiver | folder | validity | uid | time | stage | attempts | reason"
+    ImapAttempt.unresolved.find_each { |attempt| puts attempt.summary.join(" | ") }
+  end
+
+  desc "Retry a failed mail once with the current checks, ID=<id>"
+  task retry: :environment do
+    id = ENV["ID"].to_s[/\A[1-9]\d*\z/] or abort "Supply ID from mail:failed"
+    result = ImapIdleRunner.new.retry_mail(id)
+    puts result
+    exit 1 if %i[failed changed missed].include?(result)
+  rescue StandardError => e
+    abort e.class.name
+  end
+
+  desc "Acknowledge an inspected mail without importing it, ID=<id>"
+  task ack: :environment do
+    id = ENV["ID"].to_s[/\A[1-9]\d*\z/] or abort "Supply ID from mail:failed"
+    ImapAttempt.unresolved.find_by(id: id)&.acknowledge!
+  end
+end

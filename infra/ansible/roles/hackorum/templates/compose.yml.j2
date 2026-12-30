@@ -46,6 +46,7 @@ services:
       retries: 3
 
   imap_worker_local:
+    init: true
     <<: *app
     command: ["bundle", "exec", "ruby", "script/imap_idle.rb"]
     # the list mark key is only for this container

@@ -3,7 +3,7 @@
 require 'rails_helper'
 
 RSpec.describe ImapIdleRunner, type: :service do
-  let(:imap_client) { instance_double(Imap::Client, folder?: false, folder_status: nil) }
+  let(:imap_client) { instance_double(Imap::Client, receiver: "test", uidvalidity: 1, folder?: false, folder_status: nil) }
   let(:check) { list_mail_check("log") }
 
   before do
@@ -206,7 +206,7 @@ RSpec.describe ImapIdleRunner, type: :service do
         imap.deliver("INBOX", list_mail)
         imap.deliver("INBOX", list_mail(id: "b@example.com", mark: true))
         imap.before_move = -> { raise IOError, "closed" }
-        expect { run }.to raise_error(IOError)
+        expect { run(cycles: 0) }.to raise_error(IOError)
         expect(state.last_uid).to eq(0)
         expect(imap.mails("INBOX").size).to eq(2)
 
@@ -219,7 +219,7 @@ RSpec.describe ImapIdleRunner, type: :service do
       it "goes on after a move whose answer got lost, and still counts it" do
         imap.deliver("INBOX", list_mail)
         imap.after_move = -> { raise IOError, "closed" }
-        expect { run }.to raise_error(IOError)
+        expect { run(cycles: 0) }.to raise_error(IOError)
         imap.after_move = nil
         run
         expect(imap.mails("Refused").size).to eq(1)

@@ -124,8 +124,7 @@ assert_prom() { grep -qE -- "$1" "$W/platform/textfile/restore.prom" || fail "re
 
 run_case sync_row_deleted_without_mail ENV_NAME=prod RESTORE_MAIL=0 -- --snapshot abc12345
 assert_rc 0
-assert_log '^docker .*\[psql\].*\[-d\] \[hackorum\].*\[label=INBOX\]'
-assert_log "^stdin: DELETE FROM imap_sync_states WHERE mailbox_label = :'label'"
+assert_log "^stdin: DELETE FROM imap_sync_states$"
 assert_order '\[db:prepare\]' '^stdin: DELETE FROM imap_sync_states'
 assert_order '^stdin: DELETE FROM imap_sync_states' '\[up\] \[-d\] \[--remove-orphans\]'
 refute_log '\[stop\] \[mailserver\]|^rsync '
@@ -137,8 +136,8 @@ assert_log '^rsync .*\[--delete\]'
 
 run_case label_is_data_not_sql ENV_NAME=prod RESTORE_MAIL=0 "IMAP_MAILBOX_LABEL=it's \"x\"; DROP" -- --snapshot abc12345
 assert_rc 0
-assert_log "\[label=it's \"x\"; DROP\]"
-assert_log "^stdin: DELETE FROM imap_sync_states WHERE mailbox_label = :'label'\$"
+refute_log "\[label=it's \"x\"; DROP\]"
+assert_log "^stdin: DELETE FROM imap_sync_states$"
 
 run_case missing_maildir_fails_before_stop ENV_NAME=prod STUB_HAS_MAIL=0 -- --snapshot abc12345
 assert_rc 1

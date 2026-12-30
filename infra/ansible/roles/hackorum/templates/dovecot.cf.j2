@@ -7,4 +7,13 @@ namespace inbox {
     autoexpunge = 30d
   }
 }
+{% else %}
+namespace inbox {
+  mailbox INBOX {
+    autoexpunge = 0
+  }
+  mailbox Junk {
+    autoexpunge = 0
+  }
+}
 {% endif %}

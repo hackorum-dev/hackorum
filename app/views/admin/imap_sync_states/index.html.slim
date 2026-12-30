@@ -7,6 +7,23 @@
         h1.mb-0 IMAP Sync Status
         = link_to 'JSON', admin_imap_sync_states_path(format: :json), class: 'btn btn-sm btn-outline-secondary'
 
+      h2 Failed mail (#{@failures})
+      p Missed in log mode (#{@misses})
+      - if @records.any?
+        .table-responsive
+          table.table
+            thead
+              tr
+                - %w[ID Receiver Folder UIDVALIDITY UID UTC Stage Attempts Reason].each do |label|
+                  th = label
+            tbody
+              - @records.each do |record|
+                tr
+                  - record.summary.each do |value|
+                    td = value
+      = link_to "Previous", admin_imap_sync_states_path(page: @page - 1) if @page > 1
+      = link_to "Next", admin_imap_sync_states_path(page: @page + 1) if @page * 50 < @failures + @misses
+
       - if @states.empty?
         .alert.alert-info No IMAP sync state records found.
       - else

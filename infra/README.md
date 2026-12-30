@@ -302,6 +302,64 @@ Remove the previous one in a later run, when the worker has read all mail from b
 `mail:refused` shows the address from the Received header of our Postfix. Mail from a login has none there
 (`login-received.pcre`), then the envelope sender is the login or `app@`.
 
+### Failed imports
+
+Give AllowLargeMail its own deploy. Push and deploy the preceding list mail check, CI changes,
+public dump list, team consent, address verification and orchestrator limits
+before merging this release. A push takes all of main.
+
+Plan downtime on staging first. The migration needs pgcrypto and at least 15 GB free on the
+database volume for the table rewrite, indexes and WAL. Reads and writes of messages wait until
+commit. A development copy with 1.17 million messages took about 12 minutes, including the index
+build. Allow that time for local development migration too. Stopping the orchestrator can take up to
+6 minutes before the migration starts. Include shutdown in the 30 minute production window.
+Measure on staging and extend the window if needed. Avoid the 02:00 backup and 05:00
+public dump (pg_dump holds a conflicting lock), and the 04:00 staging restore Monday to Saturday.
+
+Before pushing to main, disable `STAGING_AUTO_DEPLOY` and let any running staging deploy finish.
+Use a manual `scope=site` run on staging, then on production with the tested image tag. This installs
+the Compose init process for the watchdog and the Dovecot retention settings. Apply the platform alert
+rules too. Restore the previous staging auto-deploy setting after the staging upgrade.
+
+On each host **before dispatching the workflow**, stop the app services. The deploy runs `db:prepare`
+and then `up -d` without stopping them. If left running, the old worker can block on the table lock and
+resume with the old failure handling, advancing the cursor without recording failed mail.
+
+    C="sudo docker compose -f /srv/hackorum/compose/compose.yml"
+    services="web jobs imap_worker_local"
+    # Production only
+    services="$services orchestrator"
+    $C stop $services
+    $C ps -a $services
+
+Keep the mail server running. New mail waits in INBOX until the worker catches up. Confirm on
+staging that Caddy serves the error page immediately while web is stopped and that all services
+return after deploy. Expect SiteProbeFailing after three minutes.
+
+The first successful selection keeps the existing INBOX and Junk positions and binds them to the
+receiver and UIDVALIDITY of each folder. The old row only knows the inbox label. If either mailbox
+changed or continuity is uncertain, reset its position while stopped, before the deploy. The following
+command resets both on the previous list-check release. Omit the unaffected column for a single reset.
+
+    $C run --rm --no-deps -l autoheal=false imap_worker_local bin/rails runner 'ImapSyncState.where(mailbox_label: ENV.fetch("IMAP_MAILBOX_LABEL")).update_all(last_uid: 0, junk_last_uid: 0)'
+
+This replays mail through the current checks. A mode change alone rechecks Junk. Use mbox to recover old
+misses without replaying the inbox. The deploy restarts the services at `up -d`. If the migration fails,
+its transaction rolls back but the services stay down. Verify rollback and that the old containers
+are still in place, then use `$C start $services` to restart them. Avoid `up` for recovery since
+the deploy has already written the new image tag. Afterward check `$C ps $services`, /admin/imap_sync_states and production retention for INBOX and Junk.
+
+ImapNewFailure and ImapFailures point to /admin/imap_sync_states. Use the record ID shown by mail:failed.
+
+    $C exec imap_worker_local bin/rails mail:failed
+    $C exec imap_worker_local bin/rails mail:retry ID=123
+    $C exec imap_worker_local bin/rails mail:ack ID=123
+
+After three interrupted attempts or a permanent error the worker leaves the original in place and continues.
+Check the destination too if a move may have completed. Retry once after a fix. It uses the current checks,
+so it can also refuse or skip the mail. For a missed list in log mode retry under enforce while the key is
+still accepted. Acknowledge only after inspection. This stops retries and alerts without moving the mail.
+
 While rspamd is down or hangs, port 25 answers 4xx and the other server tries again later. The healthcheck of the
 mailserver (`check_mail.sh`) asks rspamd the way Postfix does, so autoheal restarts it.
 
@@ -543,7 +601,7 @@ runs `mail:render` (the restored DB has other mailboxes than the files on disk),
 writes `/srv/platform/textfile/restore.prom` and pings `vault_healthchecks_restore_url`.
 While it runs, an Alertmanager silence (3h, expired at the end, best effort) mutes `SiteProbeFailing`, `TargetDown`,
 `SmtpBannerDown`, `MailTlsPortDown`, `WebmailDown` and `ImapWorkerIdle`. `RestoreDrill*` alerts are never silenced.
-Without the maildir (`RESTORE_MAIL=0`) the `INBOX` row of `imap_sync_states` is deleted, so the worker walks the maildir from UID 1 (Message-ID dedup).
+Without the maildir (`RESTORE_MAIL=0`) all IMAP positions and failure records are cleared, so the worker walks the maildir from UID 1 (Message-ID dedup).
 With `RESTORE_MAIL=1` a snapshot without maildir or `dms` fails before anything is stopped.
 
 ## Staging drills

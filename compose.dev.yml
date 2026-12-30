@@ -55,6 +55,7 @@ services:
     command: ["./bin/dev"]
 
   imap_worker:
+    init: true
     profiles: ["imap"]
     build:
       context: .

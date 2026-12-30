@@ -80,6 +80,7 @@ private draft_attachments
 private feature_group_dismissed_pairs
 private global_tags
 private identities
+private imap_attempts
 private imap_sync_states
 private lineage_rechecks
 private mailbox_addresses

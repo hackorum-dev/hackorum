@@ -6,6 +6,8 @@ module Imap
   # Thin wrapper around Net::IMAP (Gmail or any IMAP server).
   # Provides connect/login/select, UID search/fetch, IDLE, and mark-seen helpers.
   class Client
+    class MissingMailbox < IOError; end
+
     DEFAULT_HOST = "imap.gmail.com"
     DEFAULT_PORT = 993
 
@@ -54,6 +56,12 @@ module Imap
       @selected = nil
     end
 
+    def receiver = [ host, port, username ].to_json
+
+    def uidvalidity
+      @imap.responses("UIDVALIDITY").last || raise(IOError, "missing UIDVALIDITY")
+    end
+
     def connected?
       !@imap.nil?
     end
@@ -63,6 +71,9 @@ module Imap
       @imap.select(box)
       @selected = box
       box
+    rescue Net::IMAP::NoResponseError
+      raise MissingMailbox if box == mailbox && !folder?(box)
+      raise
     end
 
     def selected_mailbox
@@ -71,18 +82,16 @@ module Imap
 
     def uid_fetch_rfc822(uid)
       ensure_imap!
-      data = @imap.uid_fetch(uid, "RFC822")
-      return nil if data.nil? || data.empty?
-      data.first.attr["RFC822"]
+      data = @imap.uid_fetch(uid, "BODY.PEEK[]")
+      Array(data).find { |item| item.attr["UID"] == uid && item.attr["BODY[]"] }&.attr&.fetch("BODY[]")
     end
 
   # does not set \Seen
   def uid_peek(uid, section = "")
     ensure_imap!
     data = @imap.uid_fetch(uid, [ "BODY.PEEK[#{section}]", "INTERNALDATE" ])
-    return nil if data.nil? || data.empty?
-    attrs = data.first.attr
-    return nil unless attrs["BODY[#{section}]"]
+    attrs = Array(data).find { |item| item.attr["UID"] == uid && item.attr["BODY[#{section}]"] }&.attr
+    return nil unless attrs
     { raw: attrs["BODY[#{section}]"], received_at: Net::IMAP.decode_datetime(attrs["INTERNALDATE"]) }
   end
 
@@ -102,8 +111,12 @@ module Imap
   def move(uid, folder)
     ensure_imap!
     @imap.create(folder) unless folder?(folder)
-    @imap.uid_move(uid, folder)
-    true
+    @imap.clear_responses("COPYUID")
+    response = @imap.uid_move(uid, folder)
+    copies = @imap.clear_responses("COPYUID")
+    code = response.data.code
+    return true if code&.name == "COPYUID" && code.data.source_uids.include?(uid)
+    copies.any? { |copy| copy.source_uids.include?(uid) }
   end
 
   def mark_seen(uid)
@@ -124,7 +137,7 @@ module Imap
     loop do
       finish = [ last, start + batch_size - 1 ].min
       data = @imap.uid_fetch("#{start}:#{finish}", [ "UID" ])
-      uids = (data || []).map { |d| d.attr["UID"] }.compact.sort
+      uids = Array(data).filter_map { |d| d.attr["UID"] }.select { |id| id.between?(start, finish) }.uniq.sort
       return uids if uids.any? || finish >= last
       start = finish + 1
     end
@@ -135,7 +148,7 @@ module Imap
     ensure_imap!
     data = @imap.uid_fetch("*", [ "UID" ])
     return 0 if data.nil? || data.empty?
-    data.first.attr["UID"]
+    data.filter_map { |item| item.attr["UID"] }.max || 0
   end
 
     # Performs a single IDLE cycle up to timeout seconds.

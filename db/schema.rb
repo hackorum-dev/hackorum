@@ -556,6 +556,25 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_30_150100) do
     t.index ["user_id"], name: "index_identities_on_user_id"
   end
 
+  create_table "imap_attempts", force: :cascade do |t|
+    t.bigint "imap_sync_state_id", null: false
+    t.string "receiver", null: false
+    t.string "folder", null: false
+    t.string "stage", null: false
+    t.bigint "uidvalidity", null: false
+    t.bigint "uid", null: false
+    t.integer "attempts", default: 0, null: false
+    t.string "reason"
+    t.bigint "expected_list_id"
+    t.datetime "failed_at"
+    t.datetime "acknowledged_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["failed_at"], name: "index_imap_attempts_on_failed_at"
+    t.index ["imap_sync_state_id"], name: "index_imap_attempts_on_imap_sync_state_id"
+    t.index ["receiver", "folder", "uidvalidity", "uid"], name: "idx_on_receiver_folder_uidvalidity_uid_a51769a512", unique: true
+  end
+
   create_table "imap_sync_states", force: :cascade do |t|
     t.string "mailbox_label", default: "INBOX", null: false
     t.bigint "last_uid", default: 0, null: false
@@ -580,6 +599,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_30_150100) do
     t.integer "refused_count"
     t.bigint "refused_total"
     t.datetime "refused_last_at"
+    t.jsonb "sources", default: {}, null: false
     t.index ["mailbox_label"], name: "index_imap_sync_states_on_mailbox_label", unique: true
   end
 
@@ -1707,6 +1727,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_30_150100) do
   add_foreign_key "feed_events", "patch_ci_runs", on_delete: :cascade
   add_foreign_key "global_tags", "users", column: "created_by_id"
   add_foreign_key "identities", "users"
+  add_foreign_key "imap_attempts", "imap_sync_states", on_delete: :cascade
   add_foreign_key "lineage_rechecks", "commits"
   add_foreign_key "lineage_rechecks", "patchset_runs", column: "requested_by_run_id", on_delete: :nullify
   add_foreign_key "lineage_rechecks", "topics"

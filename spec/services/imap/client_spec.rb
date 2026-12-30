@@ -49,6 +49,15 @@ RSpec.describe Imap::Client, type: :service do
     expect(yielded.size).to eq(1)
   end
 
+  it "ignores unsolicited flags and UIDs outside the requested window" do
+    client = described_class.new(mailbox: "INBOX").connect!
+    flags = Net::IMAP::FetchData.new(1, { "FLAGS" => [ :Seen ] })
+    older = Net::IMAP::FetchData.new(2, { "UID" => 5 })
+    current = Net::IMAP::FetchData.new(3, { "UID" => 101 })
+    allow(imap_double).to receive(:uid_fetch).and_return([ flags, older, current, current ])
+    expect(client.uids_after(100)).to eq([ 101 ])
+  end
+
   describe 'folders' do
     let(:client) { described_class.new(username: 'u', password: 'p', mailbox: 'INBOX').connect! }
 
@@ -62,8 +71,13 @@ RSpec.describe Imap::Client, type: :service do
     it 'creates a missing folder before it moves a mail' do
       allow(imap_double).to receive(:list).with('', 'Refused').and_return([], [ double ])
       expect(imap_double).to receive(:create).with('Refused').once.ordered
-      expect(imap_double).to receive(:uid_move).with(7, 'Refused').twice
-      2.times { client.move(7, 'Refused') }
+      parser = Net::IMAP::ResponseParser.new
+      tagged = parser.parse("A1 OK [COPYUID 8 7 11] moved\r\n")
+      ok = parser.parse("A2 OK done\r\n")
+      allow(imap_double).to receive(:clear_responses).with("COPYUID").and_return([].freeze, [].freeze, [], [ tagged.data.code.data ], [], [])
+      expect(imap_double).to receive(:uid_move).with(7, 'Refused').exactly(3).times.and_return(tagged, ok, ok)
+      2.times { expect(client.move(7, 'Refused')).to be(true) }
+      expect(client.move(7, 'Refused')).to be(false)
     end
   end
 end

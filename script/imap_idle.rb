@@ -63,9 +63,9 @@ begin
   runner.run
 rescue SystemExit, Interrupt
   # normal exit
-rescue => e
-  logger.error("[imap_idle] Fatal error: #{e.class}: #{e.message}") if logger
-  raise
+rescue StandardError, SystemStackError => e
+  logger.error("[imap_idle] Fatal error: #{e.class}") if logger
+  exit 1
 ensure
   stop_w.close rescue nil
   logger.info('[imap_idle] Exiting') if logger

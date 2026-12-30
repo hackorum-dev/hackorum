@@ -40,6 +40,18 @@ RSpec.describe "Admin::ImapSyncStates", type: :request do
     expect(JSON.parse(response.body).first).to include('list_mail_mode' => 'log', 'refused_total' => 45)
   end
 
+  it "shows failed mail separately from log misses" do
+    state = ImapSyncState.for_label
+    %w[missing missed].each_with_index do |reason, i|
+      ImapAttempt.create!(imap_sync_state: state, receiver: "test", folder: "Junk", uidvalidity: 2,
+        uid: i + 1, stage: "fetch", attempts: 1, reason: reason, failed_at: Time.current)
+    end
+    get "/admin/imap_sync_states"
+    expect(response.body).to include("Failed mail (1)", "Missed in log mode (1)", "missing")
+    state.destroy!
+    expect(ImapAttempt.count).to eq(0)
+  end
+
   it 'renders HTML table' do
     ImapSyncState.create!(mailbox_label: 'INBOX')
     get "/admin/imap_sync_states"

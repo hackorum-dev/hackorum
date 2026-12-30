@@ -31,6 +31,14 @@ groups:
         for: 15m
         labels: { severity: warning }
         annotations: { summary: "{{ $labels.host }} more than 50 deferred mails" }
+      - alert: ImapFailures
+        expr: hackorum_imap_failures > 0
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} has unresolved mail, see rails mail:failed" }
+      - alert: ImapNewFailure
+        expr: hackorum_imap_failure_timestamp_seconds > time() - 3600
+        labels: { severity: warning, failed_at: "{{ $value }}" }
+        annotations: { summary: "{{ $labels.host }} failed to process new mail, see rails mail:failed" }
       - alert: ImapWorkerIdle
         expr: (time() - max by (host) (hackorum_imap_last_ingest_timestamp_seconds) > 6*3600) and on() (day_of_week() > 0 and day_of_week() < 6)
         for: 15m
