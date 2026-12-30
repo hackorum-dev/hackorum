@@ -93,7 +93,7 @@ group :development do
 end
 
 # Per-request SQL timings and flamegraphs (enabled for dev + admin users in prod)
-gem "rack-mini-profiler"
+gem "rack-mini-profiler", "~> 5.0", ">= 5.0.2"
 
 # Mountable Postgres insights (uses pg_stat_statements)
 gem "pghero"
