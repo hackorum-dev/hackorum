@@ -571,6 +571,7 @@ Run in this order with `bin/rails` (on the box: `$DCH exec web bin/rails ...`). 
 5. `classify:states`. Prints how many states it made and every run it skipped as invalid. Report the skipped ones.
 6. `triage:publish`, then `bugs:backfill`, then `triage:rescore` (bug states and triage bot notes, then the
    committed impact rating files).
+   Keep entries for topics with active triage holds out of the committed rating files.
 7. `feature_groups:apply`. Applies all files in `db/data/feature_groups` in order: tree, groups, triaged bugs, area
    pass (each once, repeatable).
 8. `classify:sync_notes`. Writes or rewrites one bot note per state (about 28k on dev). Slow, safe to repeat.

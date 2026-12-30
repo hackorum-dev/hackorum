@@ -13,9 +13,11 @@ module Triage
 
     # entry: topic_id, before {effect, reach, level, hardening}, effect, reach, level, hardening {is, reason}, rationale
     def apply_one!(entry, label:)
-      check!(entry)
       run = TriageRun.transaction do
         run = TriageRun.current(entry["topic_id"])&.lock!
+        return :held if TriageHold.active.exists?(topic_id: entry["topic_id"])
+
+        check!(entry)
         return :no_run unless run&.verdict == "confirmed_bug" && run.result["impact"].is_a?(Hash)
         return :stale unless snapshot(run.result) == entry["before"]
         return :unchanged if snapshot(rescored(run.result, entry)) == entry["before"]
