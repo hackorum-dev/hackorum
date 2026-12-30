@@ -1,0 +1,4 @@
+ignore:
+  # Windows-only path traversal in the ri documentation server.
+  # rdoc is in the bundle via railties -> irb; Linux deploys are unaffected.
+  - GHSA-r7hm-9qmr-qfh4

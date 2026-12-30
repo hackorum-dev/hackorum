@@ -21,6 +21,20 @@ jobs:
       - name: Run RuboCop
         run: bundle exec rubocop --parallel
 
+  bundler-audit:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4'
+          bundler-cache: true
+
+      - name: Run bundler-audit
+        run: bundle exec bundle-audit check --update
+
   test:
     runs-on: ubuntu-latest
 
