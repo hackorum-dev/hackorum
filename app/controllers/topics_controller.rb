@@ -88,9 +88,8 @@ class TopicsController < ApplicationController
   end
 
   def show
-    message_columns = (Message.column_names - %w[body body_tsv]).map { |c| "messages.#{c}" }
     messages_scope = @topic.messages
-      .select(message_columns)
+      .metadata
       .preload(
         :sender,
         :sender_person,
@@ -100,10 +99,10 @@ class TopicsController < ApplicationController
     @messages = messages_scope.order(created_at: :asc)
     @message_numbers = @messages.each_with_index.to_h { |msg, idx| [ msg.id, idx + 1 ] }
     @person_messages_json = @messages.group_by(&:sender_person_id).transform_values { |ms| ms.map { |m| [ m.id, @message_numbers[m.id] ] } }.to_json
-    wire_reply_to_from_loaded_messages!
     preload_read_state!
     auto_mark_aware!
     load_inline_message_bodies!
+    wire_reply_to_from_loaded_messages!
 
     build_participants_sidebar_data(messages_scope)
     build_thread_outline(@messages)
@@ -146,6 +145,10 @@ class TopicsController < ApplicationController
                                        .where.not(status: OutgoingDraft::STATUS_SENT)
                                        .where(topic_id: @topic.id)
                                        .index_by(&:reply_to_message_id)
+      parents = @messages.index_by(&:id)
+      @drafts_by_parent.each do |id, draft|
+        draft.association(:reply_to_message).target = parents[id]
+      end
       @sidebar_drafts = @drafts_by_parent.values
                                           .sort_by { |d| @message_numbers[d.reply_to_message_id] || Float::INFINITY }
     else
@@ -153,22 +156,19 @@ class TopicsController < ApplicationController
       @sidebar_drafts = []
     end
 
-    @has_patches = @topic.messages.where(is_patch_submission: true).exists?
-    if @has_patches
-      latest_message = latest_patchset_message
-      @latest_patch = latest_message
-      @patchset_count = @messages.count(&:is_patch_submission)
-      @attachment_message_count = Attachment.joins(:message).where(messages: { topic_id: @topic.id }).distinct.count(:message_id)
-      if latest_message
-        patch_attachments = latest_message.attachments.select(&:patch_submission_candidate?)
-        totals = patch_attachments.reduce({ added: 0, removed: 0 }) do |acc, attachment|
-          stats = attachment.diff_line_stats
-          acc[:added] += stats[:added]
-          acc[:removed] += stats[:removed]
-          acc
-        end
-        @latest_patchset_stats = totals
-      end
+    submissions = @messages.select(&:is_patch_submission)
+    @latest_patch = submissions.max_by { |message| [ message.created_at, message.id ] }
+    return unless @latest_patch
+
+    @patchset_count = submissions.size
+    @attachment_message_count = Attachment.joins(:message).where(messages: { topic_id: @topic.id }).distinct.count(:message_id)
+    patches = @latest_patch.inline_attachments.select(&:patch_submission_candidate?)
+    return if patches.any?(&:preview_excluded?)
+
+    @latest_patchset_stats = patches.each_with_object({ added: 0, removed: 0 }) do |attachment, totals|
+      stats = attachment.diff_line_stats
+      totals[:added] += stats[:added]
+      totals[:removed] += stats[:removed]
     end
   end
 
@@ -178,8 +178,8 @@ class TopicsController < ApplicationController
 
     @messages = @topic.messages
       .where(id: ids)
-      .eager_load(:sender, :sender_person, { sender_person: :default_alias })
-      .preload(:attachments)
+      .for_display
+      .preload(:sender, :sender_person, { sender_person: :default_alias })
       .order(:created_at)
 
     expires_in 1.year, public: true
@@ -266,12 +266,11 @@ class TopicsController < ApplicationController
   end
 
   def patchsets_details
-    message_columns = (Message.column_names - %w[body body_tsv]).map { |c| "messages.#{c}" }
-    messages = @topic.messages.select(message_columns).preload(:attachments, :sender, :sender_person, { sender_person: :default_alias }).order(created_at: :asc).to_a
+    messages = @topic.messages.metadata.preload(:attachment_metadata, :sender, :sender_person, { sender_person: :default_alias }).order(created_at: :asc).to_a
 
     @message_numbers = messages.each_with_index.to_h { |msg, idx| [ msg.id, idx + 1 ] }
     @patchset_messages = messages.select(&:is_patch_submission).reverse
-    @attachment_messages = messages.select { |msg| msg.attachments.any? }
+    @attachment_messages = messages.select { |msg| msg.attachment_metadata.any? }
 
     branches = PatchBranch.where(topic_id: @topic.id, lineage_only: false).pluck(:message_id, :branch_name, :pushed_at)
     @has_patch_branches = branches.any?
@@ -570,14 +569,13 @@ class TopicsController < ApplicationController
   def latest_patchset_message
     @latest_patchset_message ||= @topic.messages
       .where(is_patch_submission: true)
-      .order(created_at: :desc)
+      .order(created_at: :desc, id: :desc)
       .preload(:attachments, :sender, sender_person: :default_alias)
       .first
   end
 
   def load_thread_index
-    message_columns = (Message.column_names - %w[body body_tsv]).map { |c| "messages.#{c}" }
-    @messages = @topic.messages.select(message_columns)
+    @messages = @topic.messages.metadata
                       .preload(:sender, :sender_person, { sender_person: :default_alias })
                       .order(created_at: :asc).to_a
     @message_numbers = @messages.each_with_index.to_h { |msg, idx| [ msg.id, idx + 1 ] }
@@ -665,9 +663,8 @@ class TopicsController < ApplicationController
 
     full_messages = Message
       .where(id: inline_ids)
-      .eager_load(:sender, :sender_person, { sender_person: :default_alias },
-                  { reply_to: [ :sender, :sender_person, { sender_person: :default_alias } ] })
-      .preload(:attachments)
+      .for_display
+      .preload(:sender, :sender_person, { sender_person: :default_alias })
       .index_by(&:id)
 
     @messages = @messages.map { |msg| full_messages[msg.id] || msg }

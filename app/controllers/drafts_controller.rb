@@ -29,7 +29,7 @@ class DraftsController < ApplicationController
   end
 
   def create
-    parent = Message.find(params[:reply_to_message_id])
+    parent = Message.metadata.find(params[:reply_to_message_id])
     draft = Drafts::Creator.call(user: current_user, reply_to_message: parent, quote: params[:selected_text]).draft
     @draft = draft
     @sidebar_drafts, @message_numbers = load_sidebar_drafts(parent.topic)

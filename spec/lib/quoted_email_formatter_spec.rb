@@ -141,3 +141,37 @@ RSpec.describe QuotedEmailFormatter do
     end
   end
 end
+
+RSpec.describe QuotedEmailFormatter, "render limits" do
+  it "abandons repeated tooltips, repeated definitions and quote expansion" do
+    definition = "[1] https://example.com/" + "a" * 5000
+    bodies = [
+      "hello " + "[1]" * 1600 + "\n" + definition,
+      "[1]\n" * 1600 + definition,
+      (">" * 64 + "x\ny\n") * 20,
+      "[1] \n" * 200_000
+    ]
+    bodies.each do |body|
+      html = described_class.new(body).to_html
+      expect(html).to eq("<pre class=\"message-plain\">\n#{ERB::Util.h(body)}</pre>")
+      expect(html.bytesize).to be <= [ 16 * body.bytesize + 1024, 8.megabytes ].min
+    end
+  end
+
+  it "keeps invalid escapes external at either decode step" do
+    %w[https://postgr.es/m/%ff%fe https://postgr.es/m/%25ff https://example.com/%ff].each do |url|
+      html = described_class.new("see #{url}?a&b").to_html
+      expect(html).to include(%(href="#{url}?a&amp;b"))
+    end
+  end
+
+  it "consumes all quote markers but only opens 64 levels" do
+    html = described_class.new(">" * 100_000 + "x\ny").to_html
+    expect(html.scan("<blockquote>").size).to eq(64)
+    expect(html).to include("<p>x</p>", "<p>y</p>")
+  end
+
+  it "formats up to the exact input limit" do
+    expect(described_class.new("a" * 1.megabyte).to_html).to start_with("<p>")
+  end
+end

@@ -67,11 +67,10 @@ module PatchCi
     # can tell whether the image they are about to pull is the patch under
     # discussion. A second query, not a reuse of image_run's join - that join
     # filters by branch without selecting any branch column, so there is
-    # nothing there to eager_load onto. Message preloaded - the banner reads
-    # its number and date.
+    # nothing there to eager_load onto.
     def image_branch
       return @image_branch if defined?(@image_branch)
-      @image_branch = image_run && PatchBranch.preload(:message).find_by(id: image_run.patch_branch_id)
+      @image_branch = image_run && PatchBranch.find_by(id: image_run.patch_branch_id)
     end
 
     # row.present? is not mere nil-safety: it is the case of an image run with

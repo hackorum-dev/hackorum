@@ -2,35 +2,78 @@
 
 class QuotedEmailFormatter
   HEADER_REGEX = /\AOn .+\b(wrote|said|writes):?\z/i
-  attr_reader :reference_map
+  INPUT_LIMIT = 1.megabyte
+  OUTPUT_LIMIT = 8.megabytes
+  Line = Data.define(:depth, :text, :blank)
+
+  class Output
+    attr_reader :result
+
+    def initialize(limit)
+      @limit = limit
+      @result = +""
+    end
+
+    def remaining
+      @limit - result.bytesize
+    end
+
+    def <<(part)
+      throw :too_large if part.bytesize > remaining
+      result << part
+      self
+    end
+  end
+
   MESSAGE_ID_PATTERNS = [
     %r{\Ahttps?://(?:www\.)?postgresql\.org/message-id/(?:flat/)?([^?#\s]+)}i,
     %r{\Ahttps?://postgr\.es/m/([^?#\s]+)}i
   ].freeze
 
-  def initialize(body)
-    normalized = body.to_s.gsub("\r\n", "\n").gsub("\r", "\n")
-    @lines = normalized.split("\n")
-    @reference_map = extract_reference_links(@lines)
+  def initialize(body, truncated: false)
+    body = body.to_s
+    @truncated = truncated || body.bytesize > INPUT_LIMIT
+    @body = String.new(body.byteslice(0, INPUT_LIMIT), encoding: Encoding::UTF_8).scrub!("")
+  end
+
+  def reference_map
+    @reference_map ||= extract_reference_links(lines)
   end
 
   def to_html
-    parsed = parse_lines
-    trailing_start = find_trailing_quote_start(parsed)
-    build_html(parsed, trailing_start)
+    return plain_text if @truncated
+
+    catch(:too_large) do
+      @rendered_refs = {}
+      parsed = parse_lines
+      return build_html(parsed, find_trailing_quote_start(parsed))
+    end
+    plain_text
+  rescue StandardError => error
+    Rails.logger.warn("Message formatting failed (#{error.class})")
+    plain_text
   end
 
   private
 
+  def plain_text
+    notice = @truncated ? "<p>Message truncated.</p>" : ""
+    "<pre class=\"message-plain\">\n#{ERB::Util.h(@body)}</pre>#{notice}"
+  end
+
+  def lines
+    @lines ||= @body.gsub("\r\n", "\n").tr("\r", "\n").gsub(/\n{3,}/, "\n\n").split("\n")
+  end
+
   def parse_lines
-    @lines.map do |line|
-      if line =~ /^\s*((?:>\s*)+)(.*)$/
+    lines.map do |line|
+      if line =~ /\A\s*(>[>\s]*)(.*)\z/
         markers = Regexp.last_match(1)
         depth = markers.count(">")
-        content = Regexp.last_match(2).sub(/\A\s/, "")
-        { depth: depth, text: content, blank: content.strip.empty? }
+        content = Regexp.last_match(2)
+        Line.new([ depth, 64 ].min, content, content.strip.empty?)
       else
-        { depth: 0, text: line, blank: line.strip.empty? }
+        Line.new(0, line, line.strip.empty?)
       end
     end
   end
@@ -39,8 +82,8 @@ class QuotedEmailFormatter
     last_nonquote_idx = nil
 
     lines.each_with_index do |line, idx|
-      next if line[:blank]
-      if line[:depth].zero? && !quote_header?(line[:text])
+      next if line.blank
+      if line.depth.zero? && !quote_header?(line.text)
         last_nonquote_idx = idx
       end
     end
@@ -48,7 +91,7 @@ class QuotedEmailFormatter
     quote_idx = nil
     lines.each_with_index do |line, idx|
       next unless idx > (last_nonquote_idx || -1)
-      if line[:depth].positive?
+      if line.depth.positive?
         quote_idx = idx
         break
       end
@@ -57,13 +100,13 @@ class QuotedEmailFormatter
     return nil unless quote_idx
 
     has_nonquote_after = lines.each_with_index.any? do |line, idx|
-      idx > quote_idx && line[:depth].zero? && !line[:blank]
+      idx > quote_idx && line.depth.zero? && !line.blank
     end
 
     return nil if has_nonquote_after
 
     header_idx = quote_idx - 1
-    if header_idx >= 0 && lines[header_idx][:depth].zero? && quote_header?(lines[header_idx][:text])
+    if header_idx >= 0 && lines[header_idx].depth.zero? && quote_header?(lines[header_idx].text)
       header_idx
     else
       quote_idx
@@ -75,7 +118,7 @@ class QuotedEmailFormatter
   end
 
   def build_html(lines, trailing_start_idx)
-    html = +""
+    html = Output.new([ 16 * @body.bytesize + 1024, OUTPUT_LIMIT ].min)
     buffer = []
     current_depth = 0
     collapse_started = false
@@ -88,7 +131,7 @@ class QuotedEmailFormatter
         collapse_started = true
       end
 
-      new_depth = line[:depth]
+      new_depth = line.depth
 
       if new_depth != current_depth
         flush_buffer(buffer, html, quoted: current_depth.positive?)
@@ -102,10 +145,10 @@ class QuotedEmailFormatter
         end
       end
 
-      if line[:blank]
+      if line.blank
         buffer << :blank
       else
-        buffer << line[:text]
+        buffer << line.text
       end
     end
 
@@ -117,7 +160,7 @@ class QuotedEmailFormatter
     end
 
     html << "</details>" if collapse_started
-    html
+    html.result
   end
 
   def flush_buffer(buffer, html, quoted: false)
@@ -143,74 +186,78 @@ class QuotedEmailFormatter
       if diff_block?(para)
         html << %(<pre class="message-diff"><code>#{ERB::Util.h(para.join("\n"))}</code></pre>\n)
       else
-        html << "<p>#{para.map { |l| linkify_line(l, quoted: quoted) }.join('<br>')}</p>\n"
+        html << "<p>"
+        para.each_with_index do |line, index|
+          html << "<br>" if index.positive?
+          linkify_line(html, line, quoted:)
+        end
+        html << "</p>\n"
       end
     end
 
     buffer.clear
   end
 
-  def linkify_line(line, quoted: false)
-    if quoted
-      return auto_link_html(line)
-    end
-
-    if (m = line.strip.match(/^\[(\d+)\]\s*[:\-]?\s*(.*)$/))
+  def linkify_line(html, line, quoted:)
+    if !quoted && (m = line.strip.match(/^\[(\d+)\]\s*[:\-]?\s*(.*)$/))
       num = m[1]
-      rest = @reference_map[num] || m[2]
-      label = ERB::Util.h("[#{num}]:")
-      body = auto_link_html(rest.strip)
-      return %(#{label} <span class="reference-definition" id="ref-#{num}">#{body}</span>)
-    end
-
-    # [N] only outside links, inside one it would land in the href
-    auto_link_html(line) do |segment|
-      segment.gsub(/\[(\d+)\]/) do
-        ref_num = Regexp.last_match(1)
-        if (ref_text = @reference_map[ref_num])
-          inline_reference_html(ref_num, ref_text)
-        else
-          "[#{ref_num}]"
-        end
-      end
+      html << %([#{num}]: <span class="reference-definition" id="ref-#{num}">)
+      render_reference(html, num, reference_map[num] || m[2].strip)
+      html << "</span>"
+    else
+      auto_link_html(html, line, references: !quoted)
     end
   end
 
-  def inline_reference_html(num, ref_text)
-    tooltip = auto_link_html(ref_text)
-    %(<span class="inline-reference" data-controller="hover-popover" ) +
-      %(data-action="mouseenter->hover-popover#show mouseleave->hover-popover#scheduleHide">[#{num}]) +
-      %(<span class="reference-hover" data-hover-popover-target="popover">#{tooltip}</span></span>)
+  def render_reference(html, num, text)
+    @rendered_refs[num] ||= begin
+      output = Output.new(html.remaining)
+      auto_link_html(output, text)
+      output.result
+    end
+    html << @rendered_refs[num]
   end
 
   URL_RE = %r{https?://[^\s<>"]+}
-  URL_TRAILING_RE = /[.,;:!?']+\z/
+  URL_TRAILING_RE = /(?<![.,;:!?'])[.,;:!?']+\z/
 
-  # Takes raw text, escapes it exactly once. The block gets each escaped
-  # non-link segment.
-  def auto_link_html(text, &segment_filter)
-    out = +""
+  def auto_link_html(html, text, references: false)
     pos = 0
-    text.to_s.scan(URL_RE) do
+    text.scan(URL_RE) do
       match = Regexp.last_match
-      url = match[0]
-      url = url.sub(URL_TRAILING_RE, "")
+      url = match[0].sub(URL_TRAILING_RE, "")
       url = url.delete_suffix(")") if url.end_with?(")") && url.count("(") < url.count(")")
       url = url.delete_suffix("]") if url.end_with?("]") && url.count("[") < url.count("]")
       url = url.sub(URL_TRAILING_RE, "")
-      out << escaped_segment(text[pos...match.begin(0)], segment_filter)
-      out << link_html(url)
-      pos = match.begin(0) + url.length
+      start = match.bytebegin(0)
+      escaped_segment(html, text.byteslice(pos...start), references)
+      append_link(html, url)
+      pos = start + url.bytesize
     end
-    out << escaped_segment(text.to_s[pos..], segment_filter)
+    escaped_segment(html, text.byteslice(pos..), references)
   end
 
-  def escaped_segment(raw, filter)
-    escaped = ERB::Util.h(raw.to_s)
-    filter ? filter.call(escaped) : escaped
+  def escaped_segment(html, raw, references)
+    return html << ERB::Util.h(raw) unless references
+
+    pos = 0
+    raw.scan(/\[(\d+)\]/) do
+      match = Regexp.last_match
+      num = match[1]
+      next unless (text = reference_map[num])
+
+      html << ERB::Util.h(raw.byteslice(pos...match.bytebegin(0)))
+      html << %(<span class="inline-reference" data-controller="hover-popover" )
+      html << %(data-action="mouseenter->hover-popover#show mouseleave->hover-popover#scheduleHide">[#{num}])
+      html << %(<span class="reference-hover" data-hover-popover-target="popover">)
+      render_reference(html, num, text)
+      html << "</span></span>"
+      pos = match.byteend(0)
+    end
+    html << ERB::Util.h(raw.byteslice(pos..))
   end
 
-  def link_html(url)
+  def append_link(html, url)
     href = if (mid = extract_message_id_from_url(url))
       Rails.application.routes.url_helpers.message_by_id_path(message_id: mid)
     else
@@ -218,20 +265,18 @@ class QuotedEmailFormatter
     end
 
     escaped_href = ERB::Util.h(href)
-    %(<a href="#{escaped_href}" target="_blank" rel="noopener">#{escaped_href}</a>)
-  end
-
-  def leading_depth(line)
-    return 0 unless line =~ /^\s*((?:>\s*)+)/
-    Regexp.last_match(1).count(">")
+    html << %(<a href=") << escaped_href << %(" target="_blank" rel="noopener">) << escaped_href << "</a>"
   end
 
   def extract_message_id_from_url(url)
     safe_url = url.gsub("+", "%2B")
     decoded = CGI.unescape(safe_url)
+    return unless decoded.valid_encoding?
+
     MESSAGE_ID_PATTERNS.each do |pattern|
       if (m = decoded.match(pattern))
-        return CGI.unescape(m[1].gsub("+", "%2B"))
+        mid = CGI.unescape(m[1].gsub("+", "%2B"))
+        return mid if mid.valid_encoding?
       end
     end
     nil
@@ -242,8 +287,7 @@ class QuotedEmailFormatter
     idx = 0
     while idx < lines.length
       line = lines[idx]
-      depth = leading_depth(line)
-      if depth.positive?
+      if line.match?(/\A\s*>/)
         idx += 1
         next
       end
@@ -257,8 +301,7 @@ class QuotedEmailFormatter
         idx += 1
         while idx < lines.length
           nxt = lines[idx]
-          nxt_depth = leading_depth(nxt)
-          break if nxt_depth.positive?
+          break if nxt.match?(/\A\s*>/)
           if nxt.strip.empty?
             idx += 1
             next if collected.empty?

@@ -1,4 +1,7 @@
 = turbo_frame_tag "attachment-content-#{@attachment.id}" do
-  pre.attachment-content
-    code data-controller=("diff-highlight" if @attachment.patch?)
-      = @attachment.decoded_body_utf8
+  - if @attachment.preview_excluded?
+    p Attachment too large to preview.
+  - else
+    pre.attachment-content
+      code data-controller=("diff-highlight" if @attachment.patch?)
+        = @attachment.decoded_body_utf8

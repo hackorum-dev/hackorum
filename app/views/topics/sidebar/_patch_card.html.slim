@@ -9,7 +9,7 @@ section.sidebar-patch-card
   .sidebar-patch-meta
     = link_to "##{message_numbers[latest_patch.id]}", "#message-#{latest_patch.id}"
     = " · #{latest_patch.created_at.strftime('%-d %b %Y')} · #{latest_patch.sender_display_alias.name}"
-  - if (file = latest_patch.attachments.find(&:patch_submission_candidate?))
+  - if (file = latest_patch.inline_attachments.find(&:patch_submission_candidate?))
     .sidebar-patch-file title=file.file_name = file.file_name
   - if patch_stats
     .patchset-stats aria-label="Patchset line changes" title="Lines added and removed by this patchset"

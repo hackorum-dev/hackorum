@@ -62,9 +62,14 @@ RSpec.describe DraftsController, type: :request do
     end
 
     it 'turbo_stream response replaces topic-drafts-sidebar' do
-      post drafts_path,
-           params: { reply_to_message_id: parent.id },
-           headers: { 'Accept' => 'text/vnd.turbo-stream.html' }
+      queries = []
+      capture = ->(event) { queries << event.payload[:sql] }
+      ActiveSupport::Notifications.subscribed(capture, "sql.active_record") do
+        post drafts_path,
+             params: { reply_to_message_id: parent.id },
+             headers: { 'Accept' => 'text/vnd.turbo-stream.html' }
+      end
+      expect(queries.grep(/"messages"\.(\*|"body"|"body_tsv")/)).to be_empty
       expect(response).to have_http_status(:ok)
       expect(response.media_type).to eq(Mime[:turbo_stream].to_s)
       expect(response.body).to include(%(turbo-stream action="replace" target="topic-drafts-sidebar"))

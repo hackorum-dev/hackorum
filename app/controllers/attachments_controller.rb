@@ -11,7 +11,7 @@ class AttachmentsController < ApplicationController
   end
 
   def content
-    @attachment = Attachment.find(params[:id])
+    @attachment = Attachment.for_preview(individual: true).find(params[:id])
     render layout: false
   end
 end

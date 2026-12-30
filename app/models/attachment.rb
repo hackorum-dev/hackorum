@@ -22,6 +22,24 @@ class Attachment < ApplicationRecord
   # everything but the body
   scope :metadata, -> { select(*METADATA_COLUMNS.map { |name| arel_table[name] }) }
 
+  PREVIEW_LIMIT = 2.megabytes
+  MESSAGE_LIMIT = 8.megabytes
+
+  scope :for_preview, ->(individual: false) {
+    size = "COALESCE(octet_length(attachments.body), 0)"
+    allowed = "#{size} <= #{PREVIEW_LIMIT}"
+    unless individual
+      total = "SUM(#{size}) FILTER (WHERE #{allowed}) OVER (PARTITION BY attachments.message_id)"
+      allowed = "#{allowed} AND #{total} <= #{MESSAGE_LIMIT}"
+    end
+    metadata.select("NOT (#{allowed}) AS preview_excluded", "CASE WHEN #{allowed} THEN attachments.body END AS body")
+            .order(:id).readonly
+  }
+
+  def preview_excluded?
+    self[:preview_excluded]
+  end
+
   before_save :store_byte_size, if: -> { has_attribute?(:body) && (new_record? || will_save_change_to_body?) }
   after_create :mark_topic_has_attachments
   after_destroy :update_topic_has_attachments
@@ -107,12 +125,9 @@ class Attachment < ApplicationRecord
   end
 
   def patch_content?
-    decoded_body&.starts_with?("diff ") ||
-    decoded_body&.starts_with?("--- ") ||
-    decoded_body&.starts_with?("*** ") ||
-    decoded_body&.starts_with?("Index:") ||
-    decoded_body&.include?("@@") ||
-    decoded_body&.include?("***************")
+    raw = decoded_body
+    raw && (raw.start_with?("diff ", "--- ", "*** ", "Index:") ||
+      raw.include?("@@") || raw.include?("***************"))
   end
 
   def mark_topic_has_attachments

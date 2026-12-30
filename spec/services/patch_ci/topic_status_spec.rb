@@ -65,6 +65,7 @@ RSpec.describe PatchCi::TopicStatus do
 
     expect(status.image_current?).to be(false)
     expect(status.image_branch.id).to eq(old.id)
-    expect(status.image_branch.association(:message)).to be_loaded
+    expect(status.image_branch.message_id).to eq(old.message_id)
+    expect(status.image_branch.association(:message)).not_to be_loaded
   end
 end

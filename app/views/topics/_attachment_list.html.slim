@@ -7,7 +7,7 @@
           span.attachment-target = "##{number}"
           span.attachment-date = smart_time_display(msg.created_at)
         .attachment-files
-          - names = msg.attachments.map(&:file_name)
+          - names = msg.attachment_metadata.map(&:file_name)
           - names.first(2).each do |name|
             .attachment-name title=name = name
           - if names.size > 2

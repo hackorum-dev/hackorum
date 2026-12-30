@@ -6,6 +6,9 @@ class Message < ApplicationRecord
 
   has_many :replies, class_name: "Message", foreign_key: "reply_to_id", inverse_of: :reply_to
   has_many :attachments
+  has_many :inline_attachments, -> { for_preview }, class_name: "Attachment"
+  has_many :attachment_metadata, -> { metadata.order(:id) }, class_name: "Attachment"
+
   has_many :patch_submission_files, dependent: :delete_all
   has_one :patch_branch, dependent: :destroy
 
@@ -17,6 +20,15 @@ class Message < ApplicationRecord
 
   STATE_PENDING = "pending"
   STATE_SENT    = "sent"
+
+  scope :metadata, -> { select(*(column_names - %w[body body_tsv]).map { |name| arel_table[name] }) }
+  scope :for_display, -> {
+    limit_bytes = QuotedEmailFormatter::INPUT_LIMIT
+    metadata.select(
+      "octet_length(messages.body) AS body_size",
+      "substring(convert_to(left(messages.body, #{limit_bytes}), 'UTF8') from 1 for #{limit_bytes}) AS body_prefix"
+    ).preload(:inline_attachments)
+  }
 
   scope :pending, -> { where(state: STATE_PENDING) }
   scope :sent,    -> { where(state: STATE_SENT) }

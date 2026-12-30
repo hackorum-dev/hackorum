@@ -33,12 +33,7 @@ class MessagesController < ApplicationController
   end
 
   def content
-    @message = Message.eager_load(
-      :sender,
-      :sender_person,
-      { sender_person: :default_alias },
-      :attachments
-    ).find(params[:id])
+    @message = Message.for_display.preload(:sender, :sender_person, sender_person: :default_alias).find(params[:id])
     @topic = @message.topic
 
     if user_signed_in?

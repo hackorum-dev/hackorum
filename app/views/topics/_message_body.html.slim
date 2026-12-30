@@ -11,16 +11,16 @@
     .message-subject = message.subject
 
   .message-body
-    = render_message_body(message.body)
+    = render_message_body(message.body_prefix, truncated: message.body_size > QuotedEmailFormatter::INPUT_LIMIT)
 
-  - if message.attachments.any?
+  - if message.inline_attachments.any?
     .message-attachments id="message-#{message.id}-attachments"
       .message-attachments-head
         h4 Attachments:
         - if (branch = ci_message_branch_name(message))
           = ci_branch_link(branch)
-      - message.attachments.each do |attachment|
-        - if attachment.patch? || attachment.text?
+      - message.inline_attachments.each do |attachment|
+        - if !attachment.preview_excluded? && (attachment.patch? || attachment.text?)
           details.attachment
             summary.attachment-info
               span.attachment-summary-row

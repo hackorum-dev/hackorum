@@ -9,9 +9,13 @@ module DraftSidebarLoader
     drafts = current_user.outgoing_drafts
                          .where.not(status: OutgoingDraft::STATUS_SENT)
                          .where(topic_id: topic.id)
-                         .includes(reply_to_message: { sender_person: :default_alias })
                          .to_a
                          .sort_by { |d| numbers[d.reply_to_message_id] || Float::INFINITY }
+    parents = topic.messages.metadata.where(id: drafts.map(&:reply_to_message_id))
+                   .preload(:sender, sender_person: :default_alias).index_by(&:id)
+    drafts.each do |draft|
+      draft.association(:reply_to_message).target = parents[draft.reply_to_message_id]
+    end
     [ drafts, numbers ]
   end
 end

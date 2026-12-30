@@ -58,8 +58,8 @@ module ApplicationHelper
     time.strftime("%B %d, %Y at %I:%M %p")
   end
 
-  def render_message_body(body)
-    QuotedEmailFormatter.new(body.to_s).to_html.html_safe
+  def render_message_body(body, truncated: false)
+    QuotedEmailFormatter.new(body.to_s, truncated:).to_html.html_safe
   end
 
   def message_dom_id(message)
