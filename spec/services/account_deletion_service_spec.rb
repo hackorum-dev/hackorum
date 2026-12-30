@@ -94,4 +94,16 @@ RSpec.describe AccountDeletionService do
     expect(MailPasswordHash.matches?(mailbox.password_hash, "a long mail password")).to be(false)
     expect(mailbox.password_hash).to start_with(MailPasswordHash::PREFIX)
   end
+
+  it "removes invitations to the user, and keeps sent ones without the sender" do
+    received = create(:team_invitation, user: user)
+    sent = create(:team_invitation, inviter: user)
+    user.update_columns(team_invites_since: Time.current, team_invites_count: 3)
+
+    call
+
+    expect(TeamInvitation.exists?(received.id)).to be false
+    expect(sent.reload.inviter_id).to be_nil
+    expect(user.reload).to have_attributes(team_invites_since: nil, team_invites_count: 0)
+  end
 end

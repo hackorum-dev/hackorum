@@ -8,6 +8,7 @@ class User < ApplicationRecord
   has_many :identities
   has_many :team_members
   has_many :teams, through: :team_members
+  has_many :team_invitations
   has_many :notes, foreign_key: :author_id
   has_many :note_edits, foreign_key: :editor_id
   has_many :activities

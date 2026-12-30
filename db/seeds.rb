@@ -22,6 +22,7 @@ ApplicationRecord.transaction do
   ThreadAwareness.delete_all
   Message.delete_all
   Topic.delete_all
+  TeamInvitation.delete_all
   TeamMember.delete_all
   Team.delete_all
   Alias.delete_all

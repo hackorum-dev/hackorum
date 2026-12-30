@@ -18,33 +18,10 @@ RSpec.describe "TeamMembers", type: :request do
   let!(:team) { create(:team) }
   let!(:admin) { create(:user, password: "secret", password_confirmation: "secret") }
   let!(:member) { create(:user, password: "secret", password_confirmation: "secret") }
-  let!(:invitee) { create(:user, username: "invitee") }
 
   before do
     create(:team_member, team: team, user: admin, role: "admin")
     create(:team_member, team: team, user: member, role: "member")
-  end
-
-  describe "POST /teams/:team_id/team_members" do
-    it "blocks non-admins from adding members" do
-      attach_verified_alias(member, email: "member@example.com")
-      sign_in(email: "member@example.com")
-
-      expect {
-        post settings_team_team_members_path(team), params: { username: "invitee" }
-      }.not_to change(TeamMember, :count)
-      expect(response).to redirect_to(settings_team_path(team))
-    end
-
-    it "allows admins to add members" do
-      attach_verified_alias(admin, email: "admin@example.com")
-      sign_in(email: "admin@example.com")
-
-      expect {
-        post settings_team_team_members_path(team), params: { username: "invitee" }
-      }.to change(TeamMember, :count).by(1)
-      expect(response).to redirect_to(settings_team_path(team))
-    end
   end
 
   describe "PATCH /teams/:team_id/team_members/:id" do
@@ -119,6 +96,37 @@ RSpec.describe "TeamMembers", type: :request do
       expect(response).to redirect_to(settings_team_path(team))
       expect(flash[:alert]).to eq("Admins only")
       expect(other_admin_record.reload.role).to eq("admin")
+    end
+  end
+
+  describe "DELETE /teams/:team_id/team_members/:id" do
+    def remove(user, by:)
+      sign_in_as(User.find(by.id))
+      delete settings_team_team_member_path(team, team.team_members.find_by(user: user))
+    end
+
+    it "lets a member leave" do
+      remove(member, by: member)
+
+      expect(response).to redirect_to(settings_teams_path)
+      expect(team.member?(member)).to be(false)
+    end
+
+    it "lets an admin remove a member, but not the other way round" do
+      remove(admin, by: member)
+      expect(flash[:alert]).to eq("Admins only")
+      expect(team.admin?(admin)).to be(true)
+
+      remove(member, by: admin)
+      expect(flash[:notice]).to eq("Member removed")
+      expect(team.member?(member)).to be(false)
+    end
+
+    it "does not let the last admin leave" do
+      remove(admin, by: admin)
+
+      expect(flash[:alert]).to eq("You cannot leave as the last admin")
+      expect(team.admin?(admin)).to be(true)
     end
   end
 end

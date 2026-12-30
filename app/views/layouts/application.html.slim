@@ -64,8 +64,10 @@ html data-theme="light"
           - unless Rails.env.production?
             span.nav-dev-badge title="Non-production environment" DEVELOPMENT MODE
           details.mobile-nav-dropdown
-            summary.mobile-nav-toggle aria-label="Open menu"
+            summary.mobile-nav-toggle aria-label=menu_label("Open menu")
               span.mobile-nav-label Menu
+              - if team_invitation_count.positive?
+                span.nav-badge = team_invitation_count
               i.fa-solid.fa-caret-down
             .mobile-nav-menu data-action="click->sidebar#closeMenuOnNavigate"
               = render "shared/theme_control", extra_class: "mobile-nav-theme-control", show_label: true
@@ -87,7 +89,10 @@ html data-theme="light"
               - if user_signed_in?
                 - if current_user&.person&.default_alias
                   = link_to current_user.person.default_alias.name, person_path(current_user.person.default_alias.email), class: "nav-link nav-user"
-                = link_to "Settings", settings_root_path, class: "nav-link"
+                = link_to settings_root_path, class: "nav-link" do
+                  span Settings
+                  - if team_invitation_count.positive?
+                    span.nav-badge title="Open team invitations" = team_invitation_count
                 - if current_admin?
                   = link_to "Admin", admin_root_path, class: "nav-link"
                 = button_to "Sign out", session_path, method: :delete, class: "nav-link", form: { style: 'display:inline' }, data: { turbo: false }
@@ -131,13 +136,18 @@ html data-theme="light"
                 = link_to "Register", new_registration_path, class: "nav-link"
                 = render "shared/theme_control", extra_class: "nav-theme-control", show_label: false
           details.nav-overflow-dropdown data-controller="nav-dropdown"
-            summary.nav-link.nav-overflow-toggle aria-label="Menu" data-action="click->sidebar#closeMenuOnNavigate"
+            summary.nav-link.nav-overflow-toggle aria-label=menu_label("Menu") data-action="click->sidebar#closeMenuOnNavigate"
               i.fa-solid.fa-bars
+              - if team_invitation_count.positive?
+                span.nav-badge = team_invitation_count
             .nav-overflow-menu
               = link_to "Statistics", stats_root_path, class: "nav-link"
               = link_to "Help", help_index_path, class: "nav-link"
               - if user_signed_in?
-                = link_to "Settings", settings_root_path, class: "nav-link"
+                = link_to settings_root_path, class: "nav-link" do
+                  span Settings
+                  - if team_invitation_count.positive?
+                    span.nav-badge title="Open team invitations" = team_invitation_count
                 - if current_admin?
                   = link_to "Admin", admin_root_path, class: "nav-link"
                 = button_to "Sign out", session_path, method: :delete, class: "nav-link", form: { style: 'display:inline' }, data: { turbo: false }

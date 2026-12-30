@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_30_150000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_30_150100) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -1304,6 +1304,16 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_30_150000) do
     t.index ["team_id"], name: "index_team_features_on_team_id"
   end
 
+  create_table "team_invitations", force: :cascade do |t|
+    t.bigint "team_id", null: false
+    t.bigint "user_id", null: false
+    t.bigint "inviter_id"
+    t.datetime "created_at", null: false
+    t.index ["inviter_id"], name: "index_team_invitations_on_inviter_id"
+    t.index ["team_id", "user_id"], name: "index_team_invitations_on_team_id_and_user_id", unique: true
+    t.index ["user_id"], name: "index_team_invitations_on_user_id"
+  end
+
   create_table "team_members", force: :cascade do |t|
     t.bigint "team_id", null: false
     t.bigint "user_id", null: false
@@ -1611,6 +1621,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_30_150000) do
     t.datetime "last_login_at"
     t.boolean "collapse_read_messages", default: true, null: false
     t.datetime "verified_at"
+    t.datetime "team_invites_since"
+    t.integer "team_invites_count", default: 0, null: false
     t.index ["created_at"], name: "index_users_unverified_on_created_at", where: "(verified_at IS NULL)"
     t.index ["deleted_at"], name: "index_users_on_deleted_at"
     t.index ["person_id"], name: "index_users_on_person_id"
@@ -1748,6 +1760,9 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_30_150000) do
   add_foreign_key "saved_searches", "teams"
   add_foreign_key "saved_searches", "users"
   add_foreign_key "team_features", "teams", on_delete: :cascade
+  add_foreign_key "team_invitations", "teams"
+  add_foreign_key "team_invitations", "users"
+  add_foreign_key "team_invitations", "users", column: "inviter_id"
   add_foreign_key "team_members", "teams"
   add_foreign_key "team_members", "users"
   add_foreign_key "thread_awarenesses", "topics"

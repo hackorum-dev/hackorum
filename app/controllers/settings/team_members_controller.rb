@@ -7,13 +7,6 @@ module Settings
     before_action :set_team
     rescue_from TeamRoster::Error, with: :refuse_team_change
 
-    def create
-      team_roster.add_member!(params[:username])
-      redirect_to settings_team_path(@team), notice: "User added to team"
-    rescue ActiveRecord::RecordInvalid => e
-      redirect_to settings_team_path(@team), alert: e.record.errors.full_messages.to_sentence
-    end
-
     def update
       team_roster.change_role!(params[:id], params[:role].to_s)
       redirect_to settings_team_path(@team), notice: "Member role updated"

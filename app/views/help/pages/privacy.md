@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: 6 November 2026
+Last updated: 30 December 2026
 
 This policy explains how Hackorum ("we", "us") processes personal data, and what rights you have under the EU General Data Protection Regulation (GDPR).
 
@@ -37,7 +37,7 @@ If you register, we process:
 - **Identification data:** username, email addresses you add or verify, the display names you choose for them, and a hash of your password if you set one.
 - **Google sign-in data**, if you use it: your Google account ID, email address, and basic profile information provided by Google.
 - **Email sending authorization**, only if you enable sending replies through Hackorum: OAuth tokens for your Google account, limited to the permission to send email.
-- **Content you create:** notes, tags, saved searches, teams, and email drafts.
+- **Content you create:** notes, tags, saved searches, teams, invitations to teams, and email drafts.
 - **Usage data:** which messages you have read, starred and ignored threads, notifications, preferences, and the time of your last login.
 - **Administrative records:** a log of actions administrators take on accounts (for example attaching an email address to an account, or merging two people).
 
@@ -86,7 +86,11 @@ Transfers to the United States rely on the EU-US Data Privacy Framework or the E
 
 Public community data, including data derived from it, is also published as monthly database dumps. Account data is never included in them.
 
-Inside Hackorum, your account data is visible as follows: read state, stars, saved searches and drafts are only visible to you. Notes are visible to the people and teams you mention, or to everybody if you make them global. Members of a team can see each other's reading activity in that team. Administrators can access account data when needed to operate the site.
+Inside Hackorum, your account data is visible as follows: drafts and your own saved searches are only visible to you. Read state, stars and ignored threads are only visible to you and to the members of your teams. Notes are visible to the people and teams you mention, or to everybody if you make them global.
+
+**Teams.** You join a team only by creating it or by accepting an invitation. Memberships from before invitations were introduced stay as they were. Members of a team, also those who join later, can see which threads the others read, starred and ignored, the saved searches of the team, and the notes that mention it. The members of a private team are only visible to each other, those of a visible or open team to everybody, and the admins of a team can change this. An open invitation shares nothing, the admins of the team only see your username in the list of invitations. You can leave a team at any time, unless you are its last admin, and this ends the sharing.
+
+Administrators can access account data when needed to operate the site.
 
 ## Retention
 
@@ -99,12 +103,12 @@ Inside Hackorum, your account data is visible as follows: read state, stars, sav
 
 ## Deleting your account
 
-You can delete your account at any time in **Settings > Delete Account**. This deletes:
+You can delete your account at any time in **Settings > Delete Account**. If you are the only admin of a team, make somebody else admin or delete the team first. This deletes:
 
 - your login methods (password and Google sign-in), and revokes any email sending authorization,
 - email addresses you added that never appeared in the public archive,
 - your notes (except global notes, see below), saved searches, stars, read state, drafts, notifications, and preferences,
-- your team memberships.
+- your team memberships, and the invitations to teams that you got. Invitations you sent stay open, without your name.
 
 What remains:
 

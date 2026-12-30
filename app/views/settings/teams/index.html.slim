@@ -2,6 +2,32 @@
   h1 Teams
 
   - if user_signed_in?
+    - if @invitations.any?
+      .teams-section
+        h2 Invitations
+        p.settings-hint If you accept an invitation, you and the team share the following:
+        ul.settings-hint
+          li Members see which topics you read, starred and ignored, in searches and in the topic list. You see the same of them.
+          li Members can mention you, also if only teammates are allowed to.
+          li You can read the notes that mention the team, and get the features of the team.
+          li This applies to everybody who joins later, too.
+          li If the team is visible or open, everybody can see that you are a member. Admins can make a private team visible later.
+        p.settings-hint You can leave at any time, except as the last admin. Until you accept, nothing is shared.
+        ul.member-list
+          - @invitations.each do |invitation|
+            li.member-item
+              .member-info
+                span
+                  strong = invitation.team.name
+                  - if invitation.inviter
+                    = ", invited by "
+                    = invitation.inviter.username.presence || "a user without a username"
+                  - else
+                    = ", the sender is not known any more"
+              .member-actions
+                = button_to "Accept", accept_settings_invitation_path(invitation), class: "button-primary"
+                = button_to "Decline", decline_settings_invitation_path(invitation), class: "button-secondary"
+
     .teams-section
       h2 Your teams
       - if @your_teams.any?

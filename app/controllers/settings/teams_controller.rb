@@ -10,13 +10,14 @@ module Settings
 
     def index
       @your_teams = user_signed_in? ? current_user.teams.includes(team_members: :user) : []
+      @invitations = user_signed_in? ? current_user.team_invitations.includes(:team, :inviter).order(:id) : []
     end
 
     def show
       @team_members = @team.team_members.includes(:user)
       @is_member = user_signed_in? && @team.member?(current_user)
       @can_manage = user_signed_in? && @team.admin?(current_user)
-      @can_invite = @can_manage
+      @invitations = @can_manage ? @team.team_invitations.includes(:user).order(:id) : []
     end
 
     def create

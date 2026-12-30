@@ -5,7 +5,7 @@ class ApplicationController < ActionController::Base
   around_action :track_page_load_time
   rescue_from ActiveRecord::RecordNotFound, with: :render_404
   helper_method :current_user, :user_signed_in?, :current_admin?, :pending_add_alias_verification?
-  helper_method :activity_unread_count
+  helper_method :activity_unread_count, :team_invitation_count
   before_action :authorize_mini_profiler
 
   PENDING_VERIFICATION_TOKEN_KEY = :pending_verification_token
@@ -92,6 +92,11 @@ class ApplicationController < ActionController::Base
   def activity_unread_count
     return 0 unless current_user
     @activity_unread_count ||= Activity.where(user: current_user, hidden: false, read_at: nil).count
+  end
+
+  def team_invitation_count
+    return 0 unless current_user
+    @team_invitation_count ||= current_user.team_invitations.count
   end
 
   def track_page_load_time

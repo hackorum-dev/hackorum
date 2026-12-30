@@ -99,6 +99,7 @@ private person_merges
 private saved_search_preferences
 private saved_searches
 private team_features
+private team_invitations
 private team_members
 private teams
 private thread_awarenesses

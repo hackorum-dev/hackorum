@@ -29,7 +29,7 @@ class AccountDeletionService
       handle_aliases(person)
       user.update_columns(
         username: nil, password_digest: nil, person_id: nil, last_login_at: nil,
-        aware_before: nil, deleted_at: Time.current, updated_at: Time.current
+        aware_before: nil, team_invites_since: nil, team_invites_count: 0, deleted_at: Time.current, updated_at: Time.current
       )
       delete_person(person) if person
     end
@@ -47,6 +47,8 @@ class AccountDeletionService
     teams = Team.where(id: user.team_members.pluck(:team_id)).order(:id).lock.to_a
     managed = teams.select { |team| team.admin?(user) && team.team_members.role_admin.one? }
     raise LastAdmin.new(managed) if managed.any?
+
+    TeamInvitation.where(user_id: user.id).or(TeamInvitation.where(inviter_id: user.id)).order(:id).lock.load
   end
 
   def disable_mailbox
@@ -59,6 +61,8 @@ class AccountDeletionService
     OutgoingDraft.where(user_id: user.id).delete_all
     Identity.where(user_id: user.id).delete_all
     TeamMember.where(user_id: user.id).delete_all
+    TeamInvitation.where(user_id: user.id).delete_all
+    TeamInvitation.where(inviter_id: user.id).update_all(inviter_id: nil)
     UserToken.where(user_id: user.id).delete_all
     ApiToken.where(user_id: user.id).delete_all
     UserFeature.where(user_id: user.id).delete_all

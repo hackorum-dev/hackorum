@@ -29,6 +29,7 @@ RSpec.describe "Private team names", type: :request do
   it "covers the pages, settings and nested routes" do
     expect(team_routes.map(&:last)).to include("/team/:name", "/team/:name/commits", "/settings/teams/:id",
                                                "/settings/teams/:team_id/team_members/:id",
+                                               "/settings/teams/:team_id/invitations",
                                                "/settings/teams/:team_id/saved_searches/:id/edit")
   end
 

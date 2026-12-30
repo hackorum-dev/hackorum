@@ -233,8 +233,15 @@ Rails.application.routes.draw do
     end
 
     resources :teams, only: [ :index, :show, :create, :update, :destroy ] do
-      resources :team_members, only: [ :create, :update, :destroy ]
+      resources :team_members, only: [ :update, :destroy ]
+      resources :invitations, only: [ :create, :destroy ], module: :teams
       resources :saved_searches, except: :show, module: :teams
+    end
+    resources :invitations, only: [] do
+      member do
+        post :accept
+        post :decline
+      end
     end
 
     resource :username, only: [ :update ]

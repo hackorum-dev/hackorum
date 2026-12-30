@@ -104,6 +104,11 @@ module ApplicationHelper
     user.primary_alias&.name || user.username || "User ##{user.id}"
   end
 
+  def menu_label(label)
+    return label unless team_invitation_count.positive?
+    "#{label}, #{pluralize(team_invitation_count, 'open team invitation')}"
+  end
+
   def note_mention_label(mention)
     mentionable = mention.mentionable
     case mentionable

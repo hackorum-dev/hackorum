@@ -18,6 +18,7 @@ RSpec.describe TeamRoster, "with two sessions" do
   def clean_up
     users = known.fetch(:users, [])
     teams = TeamMember.where(user_id: users.map(&:id)).pluck(:team_id) + known.fetch(:teams, []).map(&:id)
+    TeamInvitation.where(team_id: teams).delete_all
     TeamMember.where(team_id: teams).delete_all
     Team.where(id: teams).delete_all
     NameReservation.where(owner_type: "Team", owner_id: teams).or(NameReservation.where(owner_type: "User", owner_id: users.map(&:id))).delete_all
@@ -168,6 +169,205 @@ RSpec.describe TeamRoster, "with two sessions" do
 
       expect(second).to be_a(AccountDeletionService::LastAdmin)
       expect(admins_of(first)).to eq([ anna ])
+    end
+  end
+
+  def inviting(team, admin, user)
+    roster(team, admin).call { |r| r.invite!(user.username) }
+  end
+
+  def withdrawing(invitation, admin)
+    roster(invitation.team, admin).call { |r| r.withdraw!(invitation.id) }
+  end
+
+  def accepting(invitation)
+    user = User.find(invitation.user_id)
+    -> { described_class.accept!(invitation.id, user: user) }
+  end
+
+  def declining(invitation)
+    user = User.find(invitation.user_id)
+    -> { described_class.decline!(invitation.id, user: user) }
+  end
+
+  describe "inviting" do
+    let(:anna) { new_user("race-anna") }
+    let(:bert) { new_user("race-bert") }
+    let(:carl) { new_user("race-carl") }
+    let!(:team) { new_team("race-team", admins: [ anna, bert ]) }
+
+    def refused_with(message) = be_a(TeamRoster::Error).and(have_attributes(message: message))
+
+    it "stores one invitation if two admins invite the same user" do
+      first, second = race(inviting(team, anna, carl), inviting(team, bert, carl))
+
+      expect(second).to refused_with("race-carl is already invited")
+      expect(TeamInvitation.all).to eq([ first ])
+      expect(bert.reload.team_invites_count).to eq(0)
+    end
+
+    it "sends the last one below the limit once" do
+      other = new_team("race-other", admins: [ anna ])
+      anna.update_columns(team_invites_since: 1.hour.ago, team_invites_count: 19)
+
+      _first, second = race(inviting(team, anna, carl), inviting(other, anna, carl))
+
+      expect(second).to refused_with(/20 invitations/)
+      expect(TeamInvitation.count).to eq(1)
+      expect(anna.reload.team_invites_count).to eq(20)
+    end
+
+    it "reaches nobody if the invited user deletes the account first" do
+      _first, second = race(deleting_account(carl), inviting(team, anna, carl))
+
+      expect(second).to refused_with("There is no active user with this name")
+      expect(TeamInvitation.count).to eq(0)
+    end
+
+    it "is removed if the invited user deletes the account second" do
+      _first, second = race(inviting(team, anna, carl), deleting_account(carl))
+
+      expect(second).not_to be_a(Exception)
+      expect(TeamInvitation.count).to eq(0)
+    end
+
+    it "stores nothing if the sender deletes the account first" do
+      team.update!(visibility: :visible)
+      _first, second = race(deleting_account(anna), inviting(team, anna, carl))
+
+      expect(second).to refused_with("Admins only")
+      expect(TeamInvitation.count).to eq(0)
+      expect(anna.reload).to have_attributes(team_invites_since: nil, team_invites_count: 0)
+    end
+
+    it "loses the sender if the sender deletes the account second" do
+      _first, second = race(inviting(team, anna, carl), deleting_account(anna))
+
+      expect(second).not_to be_a(Exception)
+      expect(TeamInvitation.sole).to have_attributes(user: carl, inviter: nil)
+      expect(anna.reload).to have_attributes(team_invites_since: nil, team_invites_count: 0)
+    end
+
+    it "does not reach the user under a name given up at the same time" do
+      renamed = User.find(carl.id)
+      _first, second = race(-> { renamed.update!(username: "race-new-name") }, inviting(team, anna, carl))
+
+      expect(second).to refused_with("There is no active user with this name")
+      expect(TeamInvitation.count).to eq(0)
+    end
+
+    it "is refused, like withdrawing, for an admin who is demoted at the same time" do
+      invitation = create(:team_invitation, team: team, user: carl, inviter: anna)
+      dora = new_user("race-dora")
+
+      [ inviting(team, bert, dora), withdrawing(invitation, bert) ].each do |change|
+        _first, second = race(demoting(team, anna, bert), change)
+
+        expect(second).to refused_with("Admins only")
+        membership(team, bert).update!(role: "admin")
+      end
+      expect(TeamInvitation.all).to eq([ invitation ])
+    end
+
+    it "locks two users who invite each other in the same order" do
+      other = new_team("race-other", admins: [ bert ])
+
+      results = queue_up_behind(anna, inviting(new_team("race-third", admins: [ anna ]), anna, bert), inviting(other, bert, anna)) do
+        expect(locked_elsewhere?(bert)).to be(false)
+      end
+
+      expect(results).to all(be_a(TeamInvitation))
+    end
+  end
+
+  describe "accepting" do
+    let(:anna) { new_user("race-anna") }
+    let(:carl) { new_user("race-carl") }
+    let(:team) { new_team("race-team", admins: [ anna ]) }
+    let!(:invitation) { create(:team_invitation, team: team, user: carl, inviter: anna) }
+
+    it "finds nothing after the invitation was withdrawn or declined" do
+      [ withdrawing(invitation, anna), declining(invitation) ].each do |first|
+        _first, second = race(first, accepting(invitation))
+
+        expect(second).to be_a(ActiveRecord::RecordNotFound)
+        expect(team.member?(carl)).to be(false)
+        TeamInvitation.insert!(invitation.attributes)
+      end
+    end
+
+    it "leaves nothing to withdraw, decline or accept again" do
+      [ withdrawing(invitation, anna), declining(invitation), accepting(invitation) ].each do |late|
+        _first, second = race(accepting(invitation), late)
+
+        expect(second).to be_a(TeamRoster::Error).or be_a(ActiveRecord::RecordNotFound)
+        expect(membership(team, carl)).to be_role_member
+        membership(team, carl).destroy!
+        TeamInvitation.insert!(invitation.attributes)
+      end
+    end
+
+    it "waits for the user before it locks the team" do
+      results = queue_up_behind(carl, accepting(invitation)) do
+        expect(locked_elsewhere?(team)).to be(false)
+      end
+
+      expect(results).to eq([ team ])
+    end
+
+    it "makes no member of a deleted account" do
+      _first, second = race(deleting_account(carl), accepting(invitation))
+
+      expect(second).to be_a(ActiveRecord::RecordNotFound)
+      expect(team.member?(carl)).to be(false)
+    end
+
+    it "ends with the account if that is deleted second" do
+      _first, second = race(accepting(invitation), deleting_account(carl))
+
+      expect(second).not_to be_a(Exception)
+      expect(TeamMember.where(user: carl)).to be_empty
+    end
+
+    it "finds nothing if the team is deleted first" do
+      _first, second = race(roster(team, anna).call { |r| r.delete_team! }, accepting(invitation))
+
+      expect(second).to be_a(ActiveRecord::RecordNotFound)
+      expect(TeamInvitation.count).to eq(0)
+    end
+  end
+
+  describe "several invitations at once" do
+    let(:anna) { new_user("race-anna") }
+    let(:bert) { new_user("race-bert") }
+    let(:team) { new_team("race-team", admins: [ new_user("race-boss") ]) }
+    let(:other) { new_team("race-other", admins: [ new_user("race-other-boss") ]) }
+
+    it "are locked in the same order by two former senders who delete their accounts" do
+      first = create(:team_invitation, team: team, user: bert, inviter: anna)
+      second = create(:team_invitation, team: other, user: anna, inviter: bert)
+
+      results = queue_up_behind(first, deleting_account(anna), deleting_account(bert)) do
+        expect(locked_elsewhere?(second)).to be(false)
+      end
+
+      expect(results.grep(Exception)).to be_empty
+      expect(TeamInvitation.count).to eq(0)
+    end
+
+    it "are locked in the same order by deleting a team and an account" do
+      carl = new_user("race-carl")
+      first = create(:team_invitation, team: team, user: anna, inviter: bert)
+      second = create(:team_invitation, team: team, user: carl, inviter: anna)
+      boss = team.team_members.sole.user
+
+      results = queue_up_behind(first, roster(team, boss).call { |r| r.delete_team! }, deleting_account(anna)) do
+        expect(locked_elsewhere?(second)).to be(false)
+      end
+
+      expect(results.grep(Exception)).to be_empty
+      expect(TeamInvitation.count).to eq(0)
+      expect(anna.reload.deleted_at).to be_present
     end
   end
 end

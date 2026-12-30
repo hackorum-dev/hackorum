@@ -275,6 +275,7 @@ body.has-sidebar .nav-burger {
 }
 
 .mobile-nav-toggle {
+  position: relative;
   list-style: none;
   display: inline-flex;
   align-items: center;
@@ -288,6 +289,13 @@ body.has-sidebar .nav-burger {
   font-weight: var(--font-weight-medium);
   box-shadow: var(--shadow-sm);
   transition: background-color var(--transition-fast), transform var(--transition-fast);
+}
+
+/* no room for it inside on a phone */
+.mobile-nav-toggle .nav-badge {
+  position: absolute;
+  top: calc(-1 * var(--spacing-2));
+  left: calc(-1 * var(--spacing-2));
 }
 
 .mobile-nav-label {

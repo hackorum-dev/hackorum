@@ -68,14 +68,25 @@
     - else
       p No members yet.
 
-  - if @is_member
+  - if @can_manage
     .invite-section
-      h2 Add member
-      - unless @can_invite
-        p.settings-hint Only team admins can add members.
-      = form_with url: settings_team_team_members_path(@team), method: :post, local: true do |f|
-        fieldset disabled=(!@can_invite)
-          .form-group
-            = label_tag :username, "Username"
-            = text_field_tag :username, nil, required: true, placeholder: "existing_username"
-          = f.submit "Add", class: "button-primary"
+      h2 Invite a user
+      p.settings-hint
+        | Users join only after they accept. Until then you share nothing with each other.
+      = form_with url: settings_team_invitations_path(@team), method: :post, local: true do |f|
+        .form-group
+          = label_tag :username, "Username"
+          = text_field_tag :username, nil, required: true, placeholder: "existing_username"
+        = f.submit "Invite", class: "button-primary"
+
+      - if @invitations.any?
+        h3 Open invitations
+        ul.member-list
+          - @invitations.each do |invitation|
+            li.member-item
+              .member-info = invitation.user.username.presence || "User without a username"
+              .member-actions
+                = button_to "Withdraw", settings_team_invitation_path(@team, invitation), method: :delete, class: "button-secondary"
+  - elsif @is_member
+    .invite-section
+      p.settings-hint Only team admins can invite users.
