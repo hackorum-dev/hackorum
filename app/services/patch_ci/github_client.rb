@@ -6,8 +6,8 @@ module PatchCi
     Error = Class.new(StandardError)
 
     PER_PAGE = 100
-    # unfiltered runs() is a newest-N window, not full history - see method doc
     MAX_PAGES = 5
+    FILTERED_LIMIT = 1000
     IN_FLIGHT = %w[queued in_progress requested waiting pending].freeze
 
     Run = Struct.new(:id, :attempt, :branch, :status, :conclusion, :head_sha,
@@ -27,30 +27,46 @@ module PatchCi
       @token = token
     end
 
-    # Returns the newest runs, page by page, stopping at MAX_PAGES. Runs come
-    # back newest-first and the history grows without bound, so this is a
-    # deliberate newest-N window, NOT the full run history. Fine for ingestion,
-    # which polls often enough that the newest page covers what changed.
-    # Do NOT use this for counting in-flight jobs - use in_flight_count.
+    # Newest eligible runs, not full history. Excluded runs do not use slots.
+    # Budget checks also reserve slots for rows missing from a short response.
     def runs(status: nil, pages: MAX_PAGES)
-      all = []
-      (1..pages).each do |page|
-        batch, raw_size = fetch_page(page, status: status)
-        all.concat(batch)
-        break if raw_size < PER_PAGE
-      end
-      all
+      return [] unless pages.positive?
+      read_runs(status: status, limit: pages * PER_PAGE).first
     end
 
-    # Queries github directly for each in-flight status instead of paging
-    # through history and filtering client-side. These result sets are
-    # bounded by how many jobs can run at once, so they never truncate.
     def in_flight_count(now: Time.current)
       cutoff = now - Config::GHOST_RUN_HOURS.hours
-      IN_FLIGHT.sum { |state| runs(status: state).count { |run| !ghost?(run, cutoff) } }
+      IN_FLIGHT.sum do |state|
+        observed, missing = read_runs(status: state)
+        observed.count { |run| !ghost?(run, cutoff) } + missing
+      end
     end
 
     private
+
+    def read_runs(status:, limit: nil)
+      all = []
+      raw_count = 0
+      page = 1
+      loop do
+        batch, raw_size, total = fetch_page(page, status: status)
+        unless limit || (total.is_a?(Integer) && total >= 0)
+          raise Error, "workflow run query has no usable total_count"
+        end
+        raw_count += raw_size
+        all.concat(batch)
+        return [ all.first(limit), 0 ] if limit && all.size >= limit
+        if raw_size < PER_PAGE
+          missing = limit ? 0 : [ total - raw_count, 0 ].max
+          return [ all, missing ]
+        end
+        if status && raw_count >= FILTERED_LIMIT
+          return [ all, 0 ] if raw_count == total
+          raise Error, "workflow run query truncated at #{FILTERED_LIMIT} results"
+        end
+        page += 1
+      end
+    end
 
     def ghost?(run, cutoff)
       run.queued_at.present? && Time.zone.parse(run.queued_at) < cutoff
@@ -58,6 +74,8 @@ module PatchCi
 
     def fetch_page(page, status: nil)
       uri = URI("https://api.github.com/repos/#{@repo}/actions/runs")
+      # An event filter caps GitHub searches at 1000 raw runs. Keep ingestion
+      # unfiltered so excluded runs cannot hide the eligible window.
       params = { per_page: PER_PAGE, page: page }
       params[:status] = status if status
       uri.query = URI.encode_www_form(params)
@@ -68,16 +86,22 @@ module PatchCi
       end
 
       body = JSON.parse(response.body)
-      runs = body["workflow_runs"]
-      # a 200 with an unusable body is not evidence of zero runs; the caller
-      # sizes its push budget on this and must not read it as "nothing running"
-      raise Error, "GET #{uri} -> 200 but no workflow_runs array" unless runs.is_a?(Array)
+      runs = body["workflow_runs"] if body.is_a?(Hash)
+      unless runs.is_a?(Array) && runs.size <= PER_PAGE && runs.all? { |raw| raw.is_a?(Hash) }
+        raise Error, "GET #{uri} -> 200 but no usable workflow_runs array"
+      end
 
-      # slug sync branch is not a patch branch: no budget slot, no ingest
-      kept = runs.reject { |raw| raw["head_branch"] == Config::SLUG_SYNC_BRANCH }
-      [ kept.map { |raw| to_run(raw) }, runs.size ]
+      kept = runs.select { |raw| eligible?(raw) }
+      [ kept.map { |raw| to_run(raw) }, runs.size, body["total_count"] ]
     rescue JSON::ParserError => e
       raise Error, "unparseable response: #{e.message}"
+    end
+
+    def eligible?(raw)
+      origin = raw["head_repository"]
+      name = origin["full_name"] if origin.is_a?(Hash)
+      raw["event"] == "push" && name.is_a?(String) && name.casecmp?(@repo) &&
+        raw["head_branch"] != Config::SLUG_SYNC_BRANCH
     end
 
     def get(uri)
@@ -88,6 +112,8 @@ module PatchCi
       Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 10, read_timeout: 30) do |http|
         http.request(request)
       end
+    rescue Timeout::Error, SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError => e
+      raise Error, "GET #{uri} failed: #{e.message}"
     end
 
     def to_run(raw)

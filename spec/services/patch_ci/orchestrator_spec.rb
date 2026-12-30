@@ -437,4 +437,50 @@ RSpec.describe PatchCi::Orchestrator do
       expect(result[:slugs_synced]).to be(false)
     end
   end
+
+  context "with GitHub responses", :webmock do
+    let(:client) { PatchCi::GithubClient.new(repo: "hackorum-dev/postgres", token: "tok") }
+    let(:url) { "https://api.github.com/repos/hackorum-dev/postgres/actions/runs" }
+
+    def api_run(id, **attrs)
+      { id: id, event: "push", head_repository: { full_name: "hackorum-dev/postgres" },
+        head_branch: "t1_1", status: "queued", head_sha: "a" * 40,
+        created_at: Time.current.iso8601 }.merge(attrs)
+    end
+
+    before do
+      stub_request(:get, url).with(query: hash_including({}))
+        .to_return(status: 200, body: { total_count: 0, workflow_runs: [] }.to_json)
+    end
+
+    it "uses only eligible runs for ingestion and the push budget" do
+      branch = create(:patch_branch, branch_name: "t1_1", pushed_head_sha: "a" * 40)
+      rows = [ api_run(1), api_run(2, head_repository: { full_name: "fork/postgres" }),
+               api_run(3, event: "pull_request"), api_run(4, head_repository: nil),
+               api_run(5, head_branch: "hackorum-slugs") ]
+      [ nil, "queued" ].each do |status|
+        query = { "page" => "1", "per_page" => "100" }
+        query["status"] = status if status
+        stub_request(:get, url).with(query: query)
+          .to_return(status: 200, body: { total_count: rows.size, workflow_runs: rows }.to_json)
+      end
+      expect(refs).to receive(:payloads).with(only: [ 1 ]).and_return({})
+
+      result = orchestrator(budget: 5).cycle
+
+      expect(result).to include(in_flight: 1, free_slots: 4, error: nil, ingested: { "queued" => 1 })
+      expect(branch.ci_runs.pluck(:github_run_id)).to eq([ 1 ])
+    end
+
+    it "reserves missing rows while planning the remaining capacity" do
+      stub_request(:get, url).with(query: hash_including("status" => "queued"))
+        .to_return(status: 200, body: { total_count: 2, workflow_runs: [ api_run(1) ] }.to_json)
+      expect(planner).to receive(:plan).with(limit: 3 * PatchCi::Config::PLAN_HEADROOM).and_return([])
+      expect(pusher).not_to receive(:push)
+
+      result = orchestrator(budget: 5).cycle
+
+      expect(result).to include(in_flight: 2, free_slots: 3, pushed: 0, error: nil)
+    end
+  end
 end
