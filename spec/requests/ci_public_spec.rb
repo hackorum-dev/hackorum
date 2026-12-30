@@ -121,6 +121,21 @@ RSpec.describe "Public CI", type: :request do
       expect(sidebar).to include("All green")
       expect(sidebar).not_to include("ci-thread-row")
     end
+
+    it "displays a truncated extract failure reason below the outcome label" do
+      repo_state
+      long_reason = "raw patchset size exceeds limit of 33554432 bytes " + ("z" * 400)
+      topic = thread_with_run(status: "failed", failure_stage: "extract",
+                              failure_reason: long_reason, pushed_at: nil)
+
+      get topic_path(topic)
+
+      notes = Nokogiri::HTML(response.body).css(".ci-thread-section .ci-thread-note").map(&:text)
+      expect(notes).to include("patch extract failed")
+      reason_note = notes.find { |n| n.include?("raw patchset size exceeds limit") }
+      expect(reason_note).to be_present
+      expect(reason_note.length).to be <= 300
+    end
   end
 
   describe "thread banner" do

@@ -2,7 +2,7 @@
 / the fold, so the row stays one line and says what became of it inline. A
 / skipped row is not quiet - the skip reason is the only place it is recorded.
 - runs = history.runs_for(row)
-- quiet = runs.empty? && row.pushed_at.nil? && row.ci_skip_reason.blank?
+- quiet = runs.empty? && row.pushed_at.nil? && row.ci_skip_reason.blank? && !(row.status == "failed" && row.failure_reason.present?)
 - current = row.id == history.current&.id
 
 - if quiet

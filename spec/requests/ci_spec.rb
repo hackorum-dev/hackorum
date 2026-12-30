@@ -486,6 +486,23 @@ RSpec.describe "CI dashboard", type: :request do
       expect(response.body).to include("src/backend/parser/gram.y")
     end
 
+    it "makes a failed patchset with a failure reason expandable and open by default when current" do
+      create(:patch_ci_repo_state)
+      topic = create(:topic, last_message_at: Time.current)
+      reason = "patch count (300) exceeds limit of 250 " + ("x" * 2_200)
+      create(:patch_branch, topic: topic, status: "failed", failure_stage: "extract",
+             failure_reason: reason, pushed_at: nil)
+
+      get ci_topic_path(topic)
+      details = Nokogiri::HTML(response.body).at_css("details.ci-patchset")
+
+      expect(details).to be_present
+      expect(details.attribute("open")).to be_present
+      output = details.at_css("pre.ci-output").text
+      expect(output).to include("patch count (300) exceeds limit of 250")
+      expect(output.length).to be <= 2_000
+    end
+
     # which master it failed on is the whole value of the record: without it the
     # error could be about any of the several masters we see in a day
     it "names the master a failing re-apply was tried against, and where" do

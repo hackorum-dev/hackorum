@@ -246,4 +246,53 @@ RSpec.describe PatchBranches::BaseCommitDetector do
 
     expect(described_class.new(repo, [ patch ]).detect).to be_nil
   end
+
+  describe "limits and timeouts" do
+    it "skips blob-hash history lookup above 1,000 distinct paths and falls through to submission_head" do
+      head = fixture.commit(subject: "base", files: { "a.c" => "v1\n" }, date: "2026-01-01T00:00:00+00:00")
+      patch = File.join(@patch_dir, "huge.patch")
+      content = (1..1_005).map do |i|
+        "diff --git a/f#{i}.c b/f#{i}.c\nindex 1111111..2222222 100644\n--- a/f#{i}.c\n+++ b/f#{i}.c\n"
+      end.join
+      File.write(patch, content)
+
+      expect(repo).not_to receive(:blob_shas)
+      detection = described_class.new(repo, [ patch ], submission_date: Time.utc(2026, 2, 1)).detect
+      expect(detection).to have_attributes(sha: head, source: "submission_head")
+    end
+
+    it "propagates GitRepo::TimeoutError on base-commit trailer lookup" do
+      base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
+      patch = File.join(@patch_dir, "0001-x.patch")
+      File.write(patch, "base-commit: #{base}\n")
+      allow(repo).to receive(:rev_parse).with(base).and_raise(PatchBranches::GitRepo::TimeoutError, "timed out")
+
+      expect { described_class.new(repo, [ patch ]).detect }
+        .to raise_error(PatchBranches::GitRepo::TimeoutError)
+    end
+
+    it "falls through to submission_head when history search times out with message budget remaining" do
+      old = fixture.commit(subject: "old", files: { "a.c" => "v1\n" }, date: "2026-01-01T00:00:00+00:00")
+      head = fixture.commit(subject: "head", files: { "a.c" => "v2\n" }, date: "2026-01-05T00:00:00+00:00")
+      patch = generate_patch(fixture.path, old, "a.c", "patched\n", @patch_dir)
+
+      allow(repo).to receive(:blob_shas).and_raise(PatchBranches::GitRepo::TimeoutError, "history timeout")
+
+      PatchBranches::GitRepo.with_deadline(60) do
+        detection = described_class.new(repo, [ patch ], submission_date: Time.utc(2026, 1, 10)).detect
+        expect(detection).to have_attributes(sha: head, source: "submission_head")
+      end
+    end
+
+    it "propagates TimeoutError when the outer message budget is exhausted during history search" do
+      old = fixture.commit(subject: "old", files: { "a.c" => "v1\n" }, date: "2026-01-01T00:00:00+00:00")
+      fixture.commit(subject: "head", files: { "a.c" => "v2\n" }, date: "2026-01-05T00:00:00+00:00")
+      patch = generate_patch(fixture.path, old, "a.c", "patched\n", @patch_dir)
+
+      PatchBranches::GitRepo.with_deadline(-1) do
+        expect { described_class.new(repo, [ patch ], submission_date: Time.utc(2026, 1, 10)).detect }
+          .to raise_error(PatchBranches::GitRepo::TimeoutError)
+      end
+    end
+  end
 end

@@ -188,4 +188,148 @@ RSpec.describe PatchBranches::PatchsetExtractor do
       expect(files.map { |f| File.basename(f) }).to eq([ "delta.patch.nocfbot" ])
     end
   end
+
+  describe "per-message extraction limits" do
+    it "rejects too many raw candidates before loading bodies" do
+      stub_const("#{described_class}::MAX_RAW_CANDIDATES", 3)
+      4.times { |i| add_attachment("000#{i + 1}-a.patch", "x") }
+      expect(Attachment).not_to receive(:where)
+
+      Dir.mktmpdir do |dir|
+        expect { described_class.new(message.reload).extract(dir) }
+          .to raise_error(described_class::Error, /too many candidate patch attachments/)
+      end
+    end
+
+    it "rejects too many selected files before loading bodies" do
+      stub_const("#{described_class}::MAX_SELECTED_FILES", 2)
+      3.times { |i| add_attachment("000#{i + 1}-a.patch", "x") }
+      expect(Attachment).not_to receive(:where)
+
+      Dir.mktmpdir do |dir|
+        expect { described_class.new(message.reload).extract(dir) }
+          .to raise_error(described_class::Error, /too many selected patch files/)
+      end
+    end
+
+    it "rejects total selected raw byte_size before loading bodies (including compressed attachments)" do
+      stub_const("#{described_class}::MAX_RAW_BYTES", 50)
+      gz = StringIO.new
+      Zlib::GzipWriter.wrap(gz) { |w| w.write("a" * 30) }
+      add_attachment("0001-a.patch.gz", gz.string)
+      add_attachment("0002-b.patch", "b" * 40)
+      expect(Attachment).not_to receive(:where)
+
+      Dir.mktmpdir do |dir|
+        expect { described_class.new(message.reload).extract(dir) }
+          .to raise_error(described_class::Error, /raw patchset size/)
+      end
+    end
+
+    it "enforces raw byte limit on decoded body even if metadata byte_size is stale" do
+      stub_const("#{described_class}::MAX_RAW_BYTES", 50)
+      att = add_attachment("0001-a.patch", "x" * 100)
+      att.update_column(:byte_size, 10)
+
+      Dir.mktmpdir do |dir|
+        expect { described_class.new(message.reload).extract(dir) }
+          .to raise_error(described_class::Error, /raw patchset size/)
+      end
+    end
+
+    it "enforces wrapper layer limit of 4" do
+      gz = ->(data) { io = StringIO.new; Zlib::GzipWriter.wrap(io) { |w| w.write(data) }; io.string }
+      add_attachment("ok.patch.txt.gz.txt.gz", gz.call(gz.call("hello")), content_type: "text/x-patch")
+      expect(extract).to eq([ [ "ok.patch", "hello" ] ])
+
+      msg2 = create(:message)
+      create(:attachment, message: msg2, file_name: "deep.patch.txt.txt.txt.txt.txt",
+             content_type: "text/x-patch", body: Base64.encode64("hello"))
+      Dir.mktmpdir do |dir|
+        expect { described_class.new(msg2.reload).extract(dir) }
+          .to raise_error(described_class::Error, /wrapper layer limit/)
+      end
+    end
+
+    it "charges both intermediate and final decompression layers against the shared budget" do
+      stub_const("#{described_class}::MAX_DECOMPRESSED", 150)
+      gz1 = StringIO.new
+      Zlib::GzipWriter.wrap(gz1) { |w| w.write("x" * 100) } # final: 100 bytes
+      gz2 = StringIO.new
+      Zlib::GzipWriter.wrap(gz2) { |w| w.write(gz1.string) } # intermediate: ~40 bytes
+      # Add an uncompressed attachment of 30 bytes so intermediate + final + uncompressed > 150
+      add_attachment("0001-a.patch.gz.gz", gz2.string, content_type: "text/x-patch")
+      add_attachment("0002-b.patch", "y" * 30)
+
+      Dir.mktmpdir do |dir|
+        expect { described_class.new(message.reload).extract(dir) }
+          .to raise_error(described_class::Error, /exceeds limit/)
+      end
+    end
+
+    it "counts patches across bare diffs and multi-commit mbox files against MAX_PATCHES" do
+      stub_const("#{described_class}::MAX_PATCHES", 3)
+      mbox = (1..3).map { |i| "From #{'a' * 40} Mon Sep 17 00:00:00 2001\nFrom: A <a@b>\nSubject: p#{i}\n\nbody\n" }.join
+      add_attachment("0001-series.patch", mbox)
+      add_attachment("0002-extra.patch", "diff --git a/a b/a\n")
+
+      Dir.mktmpdir do |dir|
+        expect { described_class.new(message.reload).extract(dir) }
+          .to raise_error(described_class::Error, /patch count/)
+      end
+    end
+
+    it "rejects binary patches exceeding MAX_BINARY_PAYLOAD_BYTES" do
+      stub_const("#{described_class}::MAX_BINARY_PAYLOAD_BYTES", 500)
+      add_attachment("0001-bin.patch", "diff --git a/a b/a\nGIT binary patch\nliteral 600\nA00000\n\n")
+
+      Dir.mktmpdir do |dir|
+        expect { described_class.new(message.reload).extract(dir) }
+          .to raise_error(described_class::Error, /binary patch payload size/)
+      end
+    end
+
+    it "handles adversarial long filenames in linear time" do
+      long_name = ("0001-" * 5_000) + "x.patch"
+      digits_only = ("0" * 50_000) + "x.patch"
+      ones_dash = ("1" * 10_000) + "x-.patch"
+      add_attachment(long_name, "diff")
+      extractor = described_class.new(message.reload)
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      expect(extractor.send(:series_number, long_name)).to eq(1)
+      expect(extractor.send(:series_number, digits_only)).to be_nil
+      expect(extractor.send(:series_number, ones_dash)).to be_nil
+      expect(extractor.send(:sort_patch_files, [ long_name, digits_only ])).to eq([ long_name, digits_only ])
+      expect(extract.size).to eq(1)
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 1.0
+    end
+
+    it "checks deadline after scanning the final attachment" do
+      add_attachment("one.patch", "one")
+      clock = 0.0
+      allow(PatchBranches::GitRepo).to receive(:monotonic_now) { clock }
+      allow_any_instance_of(PatchBranches::BinaryPatchScanner).to receive(:scan_string) { clock = 31.0 }
+
+      expect { extract }.to raise_error(described_class::Error, /deadline/)
+    end
+
+    it "preserves series order for a long filename shortened on disk" do
+      add_attachment("0001-" + ("a" * 195) + ".patch", "first")
+      add_attachment("0002-b.patch", "second")
+
+      expect(extract.map(&:last)).to eq(%w[first second])
+    end
+
+    it "streams python3 bz2 fallback with bounded max_length" do
+      compress = "import sys,bz2; sys.stdout.buffer.write(bz2.compress(sys.stdin.buffer.read()))"
+      small, = Open3.capture2("python3", "-c", compress, stdin_data: "patched", binmode: true)
+      add_attachment("fallback.patch.bz2", small)
+      allow_any_instance_of(described_class).to receive(:capped_capture).and_wrap_original do |orig, *cmd, **kw|
+        raise Errno::ENOENT if cmd.first == "bzip2"
+        orig.call(*cmd, **kw)
+      end
+
+      expect(extract).to eq([ [ "fallback.patch", "patched" ] ])
+    end
+  end
 end

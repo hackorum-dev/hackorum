@@ -18,7 +18,9 @@ RSpec.describe PatchBranches::Applier do
     result = described_class.new(wt).apply(base, [ series, good_patch ], "t1_1")
 
     expect(output.join).not_to include("outside marker")
-    expect(wt).to have_received(:run).with("apply", "--3way", "--", series)
+    expect(wt).to have_received(:run).with(*described_class::PATCH_CONFIG, "apply", "--3way",
+                                           "--whitespace=nowarn", "--", series,
+                                           rlimits: described_class::PATCH_RLIMITS)
     expect(result).to be_success
     expect(repo.run!("show", "t1_1:a.c").stdout).to eq("v2\n")
   end
@@ -30,7 +32,8 @@ RSpec.describe PatchBranches::Applier do
     allow(wt).to receive(:run).and_call_original
 
     expect(described_class.new(wt).apply(base, [ patch ], "t2_1")).to be_success
-    expect(wt).to have_received(:run).with(*described_class::IDENTITY, "am", "--patch-format=mbox", any_args)
+    expect(wt).to have_received(:run).with(*described_class::IDENTITY, *described_class::PATCH_CONFIG,
+                                           "am", "--patch-format=mbox", any_args)
   end
 
   context "with a base64 mail before another patch" do
@@ -321,7 +324,7 @@ RSpec.describe PatchBranches::Applier do
     base, patch = patched
     wt = worktree
     allow(wt).to receive(:run).and_call_original
-    allow(wt).to receive(:run).with(*described_class::IDENTITY, "am", any_args)
+    allow(wt).to receive(:run).with(*described_class::IDENTITY, *described_class::PATCH_CONFIG, "am", any_args)
       .and_return(PatchBranches::GitRepo::Result.new(
         "", "fatal: previous rebase directory /x/rebase-apply still exists but mbox given.", 128))
 
@@ -390,5 +393,310 @@ RSpec.describe PatchBranches::Applier do
 
     expect(applier.apply(old, [ good ], "t10_2")).to be_success
     expect(repo.rev_parse("t10_2")).not_to be_nil
+  end
+
+  describe "resource limits, mbox splitting/decoding, copy-from, written-output, and cleanup" do
+    it "splits multi-commit mbox files and applies each patch individually" do
+      base = fixture.commit(subject: "base", files: { "a.c" => "v1\n", "b.c" => "w1\n" })
+      p1 = generate_patch(fixture.path, base, "a.c", "v2\n", @patch_dir, subject: "first")
+      p2 = generate_patch(fixture.path, base, "b.c", "w2\n", @patch_dir, subject: "second")
+      combined = File.join(@patch_dir, "combined.mbox")
+      File.binwrite(combined, File.binread(p1) + "\n" + File.binread(p2))
+
+      result = described_class.new(worktree, repo: repo).apply(base, [ combined ], "multi_1")
+
+      expect(result).to be_success
+      expect(repo.run!("show", "multi_1:a.c").stdout).to eq("v2\n")
+      expect(repo.run!("show", "multi_1:b.c").stdout).to eq("w2\n")
+    end
+
+    it "rejects a MIME base64-encoded mbox hiding an oversized GIT binary patch" do
+      stub_const("PatchBranches::PatchsetExtractor::MAX_BINARY_PAYLOAD_BYTES", 500)
+      base, patch = patched
+      headers, = File.binread(patch).split("\n\n", 2)
+      hidden_body = "diff --git a/bin b/bin\nGIT binary patch\nliteral 600\nA00000\n\n"
+      File.binwrite(patch, "#{headers}\nMIME-Version: 1.0\nContent-Transfer-Encoding: base64\n\n" +
+                           Base64.encode64(hidden_body))
+
+      result = described_class.new(worktree, repo: repo).apply(base, [ patch ], "mime_bin")
+
+      expect(result).not_to be_success
+      expect(result).to be_resource_error
+      expect(result).not_to be_infra
+      expect(result.output).to include("binary patch payload size")
+    end
+
+    it "aborts before invoking git when copy-from exceeds MAX_WRITTEN_BYTES, handling C-quoted paths and --directory" do
+      stub_const("#{described_class}::MAX_WRITTEN_BYTES", 10_000)
+      base = fixture.commit(subject: "base", files: { "src/é.txt" => "a" * 6_000 })
+      # C-quoted octal UTF-8 for é (\303\251) with trailing CR, copied twice = 12,000 > 10,000
+      patch = File.join(@patch_dir, "copy.diff")
+      File.binwrite(patch,
+        "diff --git \"a/\\303\\251.txt\" \"b/c1.txt\"\r\ncopy from \"\\303\\251.txt\"\r\ncopy to c1.txt\r\n" \
+        "diff --git \"a/\\303\\251.txt\" \"b/c2.txt\"\r\ncopy from \"\\303\\251.txt\"\r\ncopy to c2.txt\r\n")
+
+      wt = worktree
+      applier = described_class.new(wt, repo: repo)
+      expect(applier.send(:check_copy_from_limit, patch, directory: "src/", written_bytes: 0))
+        .to include("copy-from size")
+
+      # malformed quoted path aborts cleanly too
+      bad_patch = File.join(@patch_dir, "bad_quote.diff")
+      File.binwrite(bad_patch, "copy from \"unterminated\\999\n")
+      result = applier.apply(base, [ bad_patch ], "bad_q")
+      expect(result).to be_resource_error
+      expect(result.output).to include("unparseable quoted copy-from path")
+    end
+
+    it "enforces post-apply written-output cap with 4 KiB floor per path (not deduplicated by blob SHA)" do
+      stub_const("#{described_class}::MAX_WRITTEN_BYTES", 20_000)
+      base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
+      # 6 empty files = 6 * 4096 = 24,576 > 20,000 even though all share the empty blob SHA
+      patch = File.join(@patch_dir, "empty_flood.diff")
+      content = (1..6).map do |i|
+        "diff --git a/e#{i}.txt b/e#{i}.txt\nnew file mode 100644\nindex 0000000..e69de29\n"
+      end.join
+      File.write(patch, content)
+
+      result = described_class.new(worktree, repo: repo).apply(base, [ patch ], "flood")
+
+      expect(result).not_to be_success
+      expect(result).to be_resource_error
+      expect(result.output).to include("written output")
+      expect(repo.rev_parse("flood")).to be_nil
+    end
+
+    it "classifies git lock contention as infra and signal/OOM failures as resource_error" do
+      base, patch = patched
+      wt = worktree
+      wt_git = PatchCi::RepoRecovery.git_dir_for(wt.dir)
+      allow(wt).to receive(:run).and_call_original
+      allow(wt).to receive(:run).with(*described_class::IDENTITY, *described_class::PATCH_CONFIG, "am", any_args) do
+        File.write(File.join(wt_git, "index.lock"), "locked")
+        PatchBranches::GitRepo::Result.new("", "fatal: Unable to create '/x/.git/index.lock': File exists.", 128)
+      end
+
+      lock_res = described_class.new(wt, repo: repo).apply(base, [ patch ], "lock_test")
+      expect(lock_res).to be_infra
+      expect(lock_res).not_to be_resource_error
+      expect(File.exist?(File.join(wt_git, "index.lock"))).to be(false)
+
+      allow(wt).to receive(:run).with(*described_class::IDENTITY, *described_class::PATCH_CONFIG, "am", any_args)
+        .and_return(PatchBranches::GitRepo::Result.new("", "fatal: Unable to create '/x/.git/index.lock': File exists.", 128))
+      spoof_res = described_class.new(wt, repo: repo).apply(base, [ patch ], "spoof_lock_test")
+      expect(spoof_res).not_to be_infra
+
+      allow(wt).to receive(:run).with(*described_class::IDENTITY, *described_class::PATCH_CONFIG, "am", any_args)
+        .and_return(PatchBranches::GitRepo::Result.new("", "fatal: unable to create thread: Resource temporarily unavailable", 128))
+
+      oom_res = described_class.new(wt, repo: repo).apply(base, [ patch ], "oom_test")
+      expect(oom_res).to be_resource_error
+      expect(oom_res).not_to be_infra
+    end
+
+    it "runs cleanup with its own 30s budget, removes worktree locks, and recreates if cleanup fails" do
+      base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
+      wt = worktree
+      wt_git = PatchCi::RepoRecovery.git_dir_for(wt.dir)
+      lock = File.join(wt_git, "index.lock")
+      File.write(lock, "stale")
+
+      applier = described_class.new(wt, repo: repo)
+      # Even with an exhausted outer budget, cleanup succeeds under its own 30s budget
+      PatchBranches::GitRepo.with_deadline(-1) do
+        expect(applier.cleanup).to be(true)
+      end
+      expect(File.exist?(lock)).to be(false)
+
+      # Corrupt the worktree so reset fails -> cleanup recreates it via repo
+      FileUtils.rm_rf(File.join(wt.dir, ".git"))
+      expect(applier.cleanup).to be(true)
+      expect(wt.healthy_worktree?).to be(true)
+      expect(base).to be_present
+    end
+
+    it "distinguishes initial worktree prep failure (infra) from later prep failure (resource_error)" do
+      base, patch = patched
+      wt = worktree
+      allow(wt).to receive(:run).and_call_original
+      allow(wt).to receive(:run).with("checkout", "--quiet", "--force", "--detach", base)
+        .and_return(PatchBranches::GitRepo::Result.new("", "checkout failed", 128))
+
+      initial = described_class.new(wt, repo: repo).apply(base, [ patch ], "prep1", initial_prep: true)
+      expect(initial).to be_infra
+      expect(initial).to be_worktree_dirty
+
+      later = described_class.new(wt, repo: repo).apply(base, [ patch ], "prep2", initial_prep: false)
+      expect(later).to be_resource_error
+      expect(later).not_to be_infra
+      expect(later).to be_worktree_dirty
+    end
+
+    it "fails closed when post-apply diff-tree accounting fails" do
+      base, patch = patched
+      wt = worktree
+      allow(wt).to receive(:run).and_wrap_original do |orig, *args, **opts|
+        args.first == "diff-tree" ? PatchBranches::GitRepo::Result.new("", "read failed", 1) : orig.call(*args, **opts)
+      end
+
+      result = described_class.new(wt, repo: repo).apply(base, [ patch ], "acct_fail")
+      expect(result).not_to be_success
+      expect(result).to be_resource_error
+    end
+
+    it "stops before git apply on CR-truncated, tilde, and repeated-rename copy-from bypasses" do
+      { "honest" => [ "big", "big", "copy" ], "CR" => [ "big", "big\rx", "copy" ],
+        "tilde" => [ "~/big", "~/big", "copy" ], "rename" => [ "big", "big", "rename" ] }.each do |name, (file, src, kind)|
+        base = fixture.commit(subject: "base #{name}", files: { file => "x" * 1_000_000 })
+        patch = File.join(@patch_dir, "#{name}.diff")
+        File.binwrite(patch, (1..100).map { |i| "diff --git a/big b/c#{i}\nsimilarity index 100%\n#{kind} from #{src}\n#{kind} to c#{i}\n" }.join)
+        ran = false
+        wt = worktree
+        allow(wt).to receive(:run).and_wrap_original do |orig, *args, **opts|
+          orig.call(*args, **opts).tap { |r| ran ||= args.include?("apply") && r.success? }
+        end
+
+        res = described_class.new(wt, repo: repo).apply(base, [ patch ], "copy_#{name}")
+        expect(res).to be_resource_error, "expected resource_error for #{name}"
+        expect(ran).to be(false), "git apply should not have run for #{name}"
+      end
+    end
+
+    it "rejects NUL bytes in quoted and raw copy-from paths cleanly" do
+      base = fixture.commit(subject: "base", files: { "a.txt" => "hi\n" })
+      [ [ "quoted", "copy from \"a\\000b\"" ], [ "raw", "copy from a\x00b" ] ].each do |label, line|
+        patch = File.join(@patch_dir, "nul_#{label}.diff")
+        File.binwrite(patch, "diff --git a/a.txt b/b.txt\n#{line}\ncopy to b.txt\n")
+        res = described_class.new(worktree, repo: repo).apply(base, [ patch ], "nul_#{label}")
+        expect(res).to be_resource_error
+      end
+    end
+
+    it "propagates timeout from empty_reason instead of returning NO_DIFF_CONTENT" do
+      wt = instance_double(PatchBranches::GitRepo)
+      allow(wt).to receive(:run).and_return(PatchBranches::GitRepo::Result.new("", "timed out", nil, true, nil))
+
+      expect { described_class.new(wt).send(:empty_reason, [ "x.patch" ]) }
+        .to raise_error(PatchBranches::GitRepo::TimeoutError)
+    end
+
+    it "scans repeated +++ lines in patchset_paths in linear time" do
+      patch = File.join(@patch_dir, "repeated_plus.diff")
+      File.write(patch, "+++ b/a.c\n" * 5_000)
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      paths = described_class.new(nil).send(:patchset_paths, [ patch ])
+      expect(paths).to eq([ "a.c" ])
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be < 0.5
+    end
+
+    it "does not misclassify a bare diff with trailing whitespace mentioning out of memory as a resource error" do
+      base = fixture.commit(subject: "base", files: { "a.c" => "old\n" })
+      patch = File.join(@patch_dir, "oom_ws.diff")
+      File.write(patch, "--- a/a.c\n+++ b/a.c\n@@ -1 +1 @@\n-mismatch\n+errmsg(\"out of memory\"), \n")
+
+      res = described_class.new(worktree, repo: repo).apply(base, [ patch ], "oom_ws")
+      expect(res).not_to be_success
+      expect(res).not_to be_resource_error
+      expect(res).not_to be_infra
+    end
+
+    it "fails closed as resource_error when pre- or post-apply HEAD lookup returns nil" do
+      stub_const("PatchBranches::Applier::MAX_WRITTEN_BYTES", 4095)
+      base, patch = patched
+      wt = worktree
+      allow(wt).to receive(:rev_parse).with("HEAD").and_return(base, nil)
+      expect(described_class.new(wt, repo: repo).apply(base, [ patch ], "nil_after")).to be_resource_error
+
+      bare = File.join(@patch_dir, "bare.diff")
+      File.binwrite(bare, "diff --git " + File.binread(patch).split("diff --git ", 2).last)
+      first = true
+      allow(wt).to receive(:rev_parse).with("HEAD").and_wrap_original do |orig, ref|
+        if first
+          first = false
+          nil
+        else
+          orig.call(ref)
+        end
+      end
+      expect(described_class.new(wt, repo: repo).apply(base, [ bare ], "nil_before")).to be_resource_error
+    end
+
+    it "recognizes real RLIMIT_AS packfile/inflate OOM messages and ignores patch-failure exits" do
+      applier = described_class.new(nil)
+      [
+        "fatal: packfile /repo/objects/pack/pack-abc.pack cannot be mapped, check sys.vm.max_map_count and/or RLIMIT_DATA: Cannot allocate memory\n",
+        "fatal: inflateInit: out of memory (no message)\n"
+      ].each do |stderr|
+        res = PatchBranches::GitRepo::Result.new("", stderr, 128)
+        expect(applier.send(:resource_limit_failure?, res, cmd: :apply)).to be(true)
+        expect(applier.send(:resource_limit_failure?, res, cmd: :am)).to be(true)
+      end
+
+      apply_fail = PatchBranches::GitRepo::Result.new("", "error: unable to create thread: x: does not exist in index\n", 1)
+      expect(applier.send(:resource_limit_failure?, apply_fail, cmd: :apply)).to be(false)
+
+      am_fail = PatchBranches::GitRepo::Result.new("Patch failed at 0001 Fix\n", "fatal: Out of memory\n", 128)
+      expect(applier.send(:resource_limit_failure?, am_fail, cmd: :am)).to be(false)
+    end
+
+    it "catches repeated renames of the same file disguised with extra slashes" do
+      base = fixture.commit(subject: "base", files: { "src/big" => "x" * 1_000_000 })
+      patch = File.join(@patch_dir, "slashes.diff")
+      File.binwrite(patch, (1..100).map { |i|
+        "diff --git a/src/big b/c#{i}\nsimilarity index 100%\nrename from src#{'/' * i}big\nrename to c#{i}\n"
+      }.join)
+      ran = false
+      wt = worktree
+      allow(wt).to receive(:run).and_wrap_original do |orig, *args, **opts|
+        orig.call(*args, **opts).tap { |r| ran ||= args.include?("apply") && r.success? }
+      end
+
+      res = described_class.new(wt, repo: repo).apply(base, [ patch ], "slash_rename")
+      expect(res).to be_resource_error
+      expect(ran).to be(false)
+    end
+
+    it "does not treat a single-line patch filename spoofing cannot lock ref as an infra failure" do
+      base = fixture.commit(subject: "base", files: { "a.txt" => "hello\n" })
+      fname = "cannot lock ref 'a': failed to lock"
+      patch = File.join(@patch_dir, "spoof_reflock.diff")
+      File.binwrite(patch, "diff --git a/#{fname} b/#{fname}\n--- a/#{fname}\n+++ b/#{fname}\n@@ -1 +1 @@\n-old\n+new\n")
+
+      res = described_class.new(worktree, repo: repo).apply(base, [ patch ], "spoof_reflock")
+      expect(res).not_to be_infra
+      expect(res).not_to be_resource_error
+    end
+
+    it "classifies real index.lock and HEAD.lock before git am and git apply as infra" do
+      %w[index.lock HEAD.lock].product(%w[am apply]).each do |lock, cmd|
+        base, patch = patched
+        File.binwrite(patch, "diff --git " + File.binread(patch).split("diff --git ", 2).last) if cmd == "apply"
+        wt = worktree
+        dir = PatchCi::RepoRecovery.git_dir_for(wt.dir)
+        allow(wt).to receive(:run).and_wrap_original do |orig, *args, **opts|
+          File.write(File.join(dir, lock), "") if args.include?(cmd) && !args.include?("--numstat")
+          orig.call(*args, **opts)
+        end
+
+        res = described_class.new(wt, repo: repo).apply(base, [ patch ], "real_lock_#{cmd}_#{lock}")
+        expect(res).to be_infra, "expected infra for real #{lock} before git #{cmd}, got #{res.output.inspect}"
+        expect(File.exist?(File.join(dir, lock))).to be(false)
+      end
+    end
+
+    it "classifies git 2.47.3 unable-to-write-index-file with a real index.lock as infra" do
+      base, patch = patched
+      wt = worktree
+      dir = PatchCi::RepoRecovery.git_dir_for(wt.dir)
+      allow(wt).to receive(:run).and_call_original
+      allow(wt).to receive(:run).with(*described_class::IDENTITY, *described_class::PATCH_CONFIG, "am", any_args) do
+        File.write(File.join(dir, "index.lock"), "")
+        PatchBranches::GitRepo::Result.new("", "fatal: unable to write index file\n", 128)
+      end
+
+      res = described_class.new(wt, repo: repo).apply(base, [ patch ], "real_lock_247")
+      expect(res).to be_infra
+      expect(File.exist?(File.join(dir, "index.lock"))).to be(false)
+    end
   end
 end
