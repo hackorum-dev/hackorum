@@ -3,6 +3,9 @@ namespace :dev do
   task testadmin: :environment do
     abort "dev:testadmin is development only" unless Rails.env.development?
 
+    # an import has no environment, or that of its source: db:drop refuses both
+    Rake::Task["db:environment:set"].invoke
+
     username = ENV.fetch("USERNAME", "testadmin")
     email    = ENV.fetch("EMAIL", "testadmin@example.com")
     password = ENV.fetch("PASSWORD", "password")
