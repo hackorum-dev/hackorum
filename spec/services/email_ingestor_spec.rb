@@ -38,6 +38,46 @@ RSpec.describe EmailIngestor do
     end
   end
 
+  describe "shown name with an untrusted author" do
+    let(:list) { create(:mailing_list) }
+
+    def ingest(from, id: "untrusted@example.com", to: nil, **)
+      raw = raw_mail(id: id, from: from, date: Time.utc(1999, 1, 1), **)
+      raw = raw.sub("To: list@example.com", "To: #{to}") if to
+      described_class.new.ingest_raw(raw, mailing_list: list, trusted_author: false)
+    end
+
+    it "stays the same for a person with a default name" do
+      known = create(:alias, name: "x@example.com", email: "x@example.com")
+      message = ingest("Better Name <x@example.com>")
+      expect(message.sender).to have_attributes(name: "Better Name", person: known.person)
+      expect(known.person.reload.display_name).to eq("x@example.com")
+    end
+
+    it "stays the same for a person without one, also with an old Date and for To" do
+      person = create(:person)
+      %w[x@example.com y@example.com].each { |email| create(:alias, person: person, name: "Real Name", email: email) }
+      person.update!(default_alias: nil)
+      ingest("Other Name <x@example.com>", to: "Third Name <y@example.com>")
+      expect(person.reload.default_alias).to be_nil
+      expect(person.display_name).to eq("Real Name")
+    end
+
+    it "stays the same for a person who was only mentioned, on every page" do
+      person = create(:person)
+      create(:alias, :mention_only, person: person, name: "Real Name", email: "x@example.com")
+      message = ingest("Other Name <x@example.com>")
+      expect(message.sender.name).to eq("Other Name")
+      expect(person.reload.display_alias.name).to eq("Real Name")
+      api = Api::V1::PersonSerializer.new(person, Api::V1::Context.new(user: nil, token: nil, base_url: "https://hackorum.example"))
+      expect(api.brief[:name]).to eq("Real Name")
+    end
+
+    it "is taken for a new person" do
+      expect(ingest("New Name <new@example.com>").sender.person.default_alias.name).to eq("New Name")
+    end
+  end
+
   describe "#normalize_subject_for_threading" do
     it "strips prefixes, list tags, and (fwd)" do
       ingestor = described_class.new
@@ -238,6 +278,30 @@ RSpec.describe EmailIngestor do
       expect(pending.state).to eq(Message::STATE_SENT)
       expect(pending.message_id).to eq(gmail_echo_id)
       expect(pending.message_mailing_lists.where(mailing_list: list)).to exist
+    end
+
+    it "stars nothing when the address of an untrusted author gets an account later" do
+      untrusted = described_class.new.ingest_raw(raw_echo.sub("sender@example.com", "later@example.com"), mailing_list: list, trusted_author: false)
+      trusted = described_class.new.ingest_raw(raw_echo.sub("sender@example.com", "later@example.com").sub(gmail_echo_id, "b@example.com")
+        .gsub(/^(In-Reply-To|References):.*\n/i, ""), mailing_list: list)
+      user = create(:user)
+      user.person.attach_alias!(untrusted.sender, user: user)
+      expect(trusted.sender).to eq(untrusted.sender)
+      expect(TopicStar.where(user: user).pluck(:topic_id)).to eq([ trusted.topic_id ])
+    end
+
+    it "matches an untrusted author only by the exact Message-ID" do
+      expect {
+        described_class.new.ingest_raw(raw_echo, mailing_list: list, trusted_author: false)
+      }.to change { Message.count }.by(1)
+      expect(pending.reload.state).to eq(Message::STATE_PENDING)
+
+      pending.update_columns(message_id: "exact@hackorum.dev")
+      exact = raw_echo.sub(gmail_echo_id, "exact@hackorum.dev")
+      expect {
+        described_class.new.ingest_raw(exact, mailing_list: list, trusted_author: false)
+      }.not_to change { Message.count }
+      expect(pending.reload.state).to eq(Message::STATE_SENT)
     end
 
     it "leaves pending intact when echo body does not contain pending body" do

@@ -66,6 +66,16 @@ RSpec.describe "Topic participants", type: :request do
       expect(response.body).to include("Busy Person")
     end
 
+    it "keeps the first name of a person without a default alias" do
+      other = create(:alias, person: busy.person, email: busy.email, name: "Other Name", created_at: 1.day.from_now)
+      busy.person.update_columns(default_alias_id: nil)
+      create(:message, topic: topic, sender: other, created_at: 1.year.ago)
+
+      get participant_topic_path(topic, person_id: busy.person_id)
+
+      expect(Nokogiri::HTML(response.body).at_css(".person-card-name").text).to eq("Busy Person")
+    end
+
     it "404s for someone not in the thread" do
       outsider = create(:alias)
       get participant_topic_path(topic, person_id: outsider.person_id)

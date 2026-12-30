@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 class EmailIngestor
-  def ingest_raw(raw_message, mailing_list:, fallback_threading: false, trust_date: false, update_existing: [])
+  # trusted_author: false for a From address that nothing proves. The mail then changes nothing for its owner.
+  def ingest_raw(raw_message, mailing_list:, fallback_threading: false, trust_date: false, update_existing: [],
+                 trusted_author: true)
     m = Mail.new(raw_message)
 
     message_id = clean_reference(m.message_id)
@@ -24,7 +26,7 @@ class EmailIngestor
       return existing_message
     end
 
-    pending_echo = find_pending_echo(
+    pending_echo = trusted_author && find_pending_echo(
       reply_to_message_id: reply_to_message_id,
       from_addresses: extract_from_emails(m),
       echo_body: body,
@@ -41,9 +43,9 @@ class EmailIngestor
 
     import_log = ""
 
-    from = build_from_aliases(m, sent_at)
-    to = create_users(m[:to], sent_at)
-    cc = create_users(m[:cc], sent_at)
+    from = build_from_aliases(m, sent_at, keep_names: !trusted_author)
+    to = create_users(m[:to], sent_at, keep_names: !trusted_author)
+    cc = create_users(m[:cc], sent_at, keep_names: !trusted_author)
 
     subject = (m.subject || "No title").delete("\0")
 
@@ -77,7 +79,8 @@ class EmailIngestor
         body: body,
         created_at: sent_at,
         message_id: message_id,
-        import_log: import_log
+        import_log: import_log,
+        trusted_author: trusted_author
         )
       end
     rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid => e
@@ -92,7 +95,7 @@ class EmailIngestor
 
     associate_mailing_list(msg, mailing_list)
 
-    update_default_alias_for_person(msg.sender)
+    update_default_alias_for_person(msg.sender) if trusted_author || unnamed_person?(msg.sender.person)
 
     add_mentions(msg, (to + cc).uniq(&:id))
 
@@ -100,7 +103,7 @@ class EmailIngestor
     # attachment callbacks already recompute; only needed for inline-only diffs
     msg.recompute_patch_paths! if msg.attachments.none?
 
-    MessageActivityBuilder.new(msg).process!
+    MessageActivityBuilder.new(msg, trusted_author: trusted_author).process!
 
     OrphanReplyLinker.adopt_for(msg)
     TopicLinks.sync_mentions!([ msg.id ])
@@ -177,7 +180,7 @@ class EmailIngestor
     participant.update_columns(first_message_at: stats[0], last_message_at: stats[1])
   end
 
-  def build_from_aliases(m, sent_at)
+  def build_from_aliases(m, sent_at, keep_names: false)
     if m.from.nil? || m.from[0].nil?
       name = m[:from].to_s.strip
       name = "Unknown User" if name.empty?
@@ -188,7 +191,7 @@ class EmailIngestor
         a.person_id = person.id
       end ]
     else
-      from = create_users(m[:from], sent_at, 1)
+      from = create_users(m[:from], sent_at, 1, keep_names: keep_names)
       if from.empty?
         [ Alias.find_or_create_by(email: "unknown@unknown.user", name: "Unknown User") { |a| a.created_at = sent_at } ]
       else
@@ -276,7 +279,8 @@ class EmailIngestor
     nil
   end
 
-  def create_users(fields, created_at, limit = nil)
+  # keep_names: a new alias must not become the shown name of a person without a default one
+  def create_users(fields, created_at, limit = nil, keep_names: false)
     return [] unless fields
     addresses = nil
     begin
@@ -301,7 +305,9 @@ class EmailIngestor
       if u
         u.update_columns(person_id: person.id) if u.person_id.nil?
       else
-        u = Alias.create!(email: email, name: name_or_alias, created_at: created_at, person_id: person.id)
+        newest = person.aliases.maximum(:created_at) if keep_names
+        alias_created_at = newest ? [ created_at, newest + 1.second ].compact.max : created_at
+        u = Alias.create!(email: email, name: name_or_alias, created_at: alias_created_at, person_id: person.id)
       end
       users << u
     end
@@ -381,6 +387,10 @@ class EmailIngestor
     addrs.compact.map { |a| a.to_s.downcase.strip }.reject(&:blank?)
   rescue NoMethodError
     []
+  end
+
+  def unnamed_person?(person)
+    person && person.default_alias_id.nil? && !person.aliases.many?
   end
 
   def update_default_alias_for_person(alias_record)

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_11_100500) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_30_090000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -689,6 +689,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_11_100500) do
     t.bigint "sent_via_identity_id"
     t.string "sent_to_address"
     t.boolean "is_patch_submission", default: false, null: false
+    t.boolean "trusted_author", default: true, null: false
     t.index ["body"], name: "index_messages_on_body_trgm", opclass: :gin_trgm_ops, using: :gin
     t.index ["body_tsv"], name: "index_messages_on_body_tsv", using: :gin
     t.index ["created_at", "sender_id"], name: "index_messages_on_created_at_and_sender_id"

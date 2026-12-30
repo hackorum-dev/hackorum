@@ -136,7 +136,7 @@ class Alias < ApplicationRecord
     one_year_ago = 1.year.ago
 
     topic_ids = Message.joins("INNER JOIN topics ON topics.id = messages.topic_id")
-                       .where(messages: { sender_id: id })
+                       .where(messages: { sender_id: id, trusted_author: true })
                        .where("topics.updated_at >= ?", one_year_ago)
                        .distinct
                        .pluck(:topic_id)

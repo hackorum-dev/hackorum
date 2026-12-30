@@ -1,14 +1,17 @@
 # frozen_string_literal: true
 
 class MessageActivityBuilder
-  def initialize(message)
+  def initialize(message, trusted_author: true)
     @message = message
+    @trusted_author = trusted_author
   end
 
   def process!
     ActiveRecord::Base.transaction do
-      auto_star_topic_for_sender
-      mark_message_read_for_sender
+      if @trusted_author
+        auto_star_topic_for_sender
+        mark_message_read_for_sender
+      end
       fan_out_to_starring_users
     end
   end
@@ -46,11 +49,11 @@ class MessageActivityBuilder
     starring_user_ids = @message.topic.topic_stars.pluck(:user_id)
     return if starring_user_ids.empty?
 
-    sender_user_id = @message.sender.user_id
+    sender_user_id = @message.sender.user_id if @trusted_author
     payload = build_payload
 
     starring_user_ids.each do |user_id|
-      next if user_id == sender_user_id
+      next if sender_user_id && user_id == sender_user_id
 
       Activity.create!(
         user_id: user_id,

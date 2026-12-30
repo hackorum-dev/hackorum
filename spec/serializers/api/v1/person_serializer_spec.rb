@@ -34,14 +34,14 @@ RSpec.describe Api::V1::PersonSerializer do
       Person.preload(described_class::PRELOAD).find(person.id)
     end
 
-    it "takes the sending alias with the lowest email" do
+    it "takes the name of the oldest alias and the lowest email that sent mail" do
       create(:alias, person: person, name: "Mentioned", email: "a@example.com", created_at: 3.years.ago)
       create(:alias, :with_sent_messages, person: person, name: "Zed", email: "z@example.com", created_at: 2.years.ago)
       create(:alias, :with_sent_messages, person: person, name: "Bee", email: "b@example.com")
 
       expect(described_class.new(without_default(person), context).brief).to eq(
         id: person.id,
-        name: "Bee",
+        name: "Mentioned",
         email: "b@example.com",
         url: "https://hackorum.example/api/v1/people/b%40example.com",
         html_url: "https://hackorum.example#{context.routes.person_path('b@example.com')}"

@@ -31,8 +31,12 @@ class Person < ApplicationRecord
     where("EXISTS (SELECT 1 FROM aliases WHERE aliases.person_id = people.id AND aliases.sender_count > 0)")
   }
 
+  def display_alias
+    default_alias || aliases.min_by { |a| [ a.created_at, a.id ] }
+  end
+
   def display_name
-    default_alias&.name || aliases.order(:created_at).first&.name || "Unknown"
+    display_alias&.name || "Unknown"
   end
 
   CONTRIBUTOR_RANK = {
@@ -88,10 +92,6 @@ class Person < ApplicationRecord
   def past_contributor?
     types = contributor_membership_types
     types.include?("past_major_contributor") || types.include?("past_significant_contributor")
-  end
-
-  def display_name
-    default_alias&.name || aliases.order(:created_at).first&.name || "Unknown"
   end
 
   def self.find_by_email(email)

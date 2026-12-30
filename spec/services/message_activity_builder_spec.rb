@@ -104,6 +104,18 @@ RSpec.describe MessageActivityBuilder do
       end
     end
 
+    it "gives the account of an untrusted author no star or read state, but a notification like the others" do
+      create(:topic_star, user: sender_user, topic: topic)
+      other = create(:topic_star, topic: topic).user
+      described_class.new(message, trusted_author: false).process!
+
+      expect(Activity.pluck(:user_id)).to contain_exactly(sender_user.id, other.id)
+      expect([ MessageReadRange.count, ThreadAwareness.count ]).to eq([ 0, 0 ])
+
+      TopicStar.delete_all
+      expect { described_class.new(message, trusted_author: false).process! }.not_to change(TopicStar, :count)
+    end
+
     context "edge cases" do
       it "handles sender who is not a registered user" do
         guest_alias = create(:alias, user: nil)

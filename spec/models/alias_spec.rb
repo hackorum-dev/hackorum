@@ -24,6 +24,15 @@ RSpec.describe Alias, type: :model do
         expect(TopicStar.exists?(user: user, topic: topic)).to be true
       end
 
+      it 'stars nothing for messages with an untrusted author' do
+        topics = create_list(:topic, 2)
+        topics.each { |topic| create(:message, topic: topic, sender: guest_alias, trusted_author: false) }
+        create(:message, topic: topics.last, sender: guest_alias)
+
+        guest_alias.update!(user: user)
+        expect(TopicStar.where(user: user).pluck(:topic_id)).to eq([ topics.last.id ])
+      end
+
       it 'does not star topics with old messages' do
         topic = create(:topic, updated_at: 13.months.ago)
         create(:message, topic: topic, sender: guest_alias, created_at: 13.months.ago)

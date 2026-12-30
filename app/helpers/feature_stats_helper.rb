@@ -109,7 +109,7 @@ module FeatureStatsHelper
 
   def feature_avatars(list, total: list.size)
     items = list.first(AVATAR_LIMIT + 3).filter_map do |person, committer, messages|
-      al = person&.default_alias || person&.aliases&.first
+      al = person&.display_alias
       next unless al
 
       who = committer ? "#{al.name} (committer)" : al.name

@@ -14,7 +14,7 @@ module Api
         email = shown&.email
         {
           id: record.id,
-          name: shown&.name || "Unknown",
+          name: record.display_name,
           email: email,
           url: email && api_url("/people/#{ERB::Util.url_encode(email)}"),
           html_url: email && site_url(routes.person_path(email))
