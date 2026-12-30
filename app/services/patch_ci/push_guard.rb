@@ -20,13 +20,14 @@ module PatchCi
       return "row not applied" unless row.status == "applied"
       return "row superseded" if row.superseded_by_id.present?
 
-      # the DB row is not evidence the branch exists
-      head = @repo.rev_parse(row.branch_name)
+      # the DB row is not evidence the branch exists. A failed push leaves our
+      # own commit on it, that one is not the patchset's
+      head = CiCommit.patch_head(@repo, row.branch_name)
       return "branch missing from repo" unless head
       return "base sha missing" if row.base_sha.blank?
       return "branch has no commits beyond base" if head == @repo.rev_parse(row.base_sha)
 
-      changed = changed_paths(row.base_sha, head)
+      changed = CiCommit.changed_paths(@repo, row.base_sha, head)
       return "cannot inspect changed paths" if changed.nil?
       return "patchset touches .github/" if changed.any? { |p| p.start_with?(".github/") }
       # the diff only covers base..head, a base outside upstream could carry
@@ -38,17 +39,6 @@ module PatchCi
       return self.class.no_era_image_reason(major) unless @detector.supported?(major)
 
       nil
-    end
-
-    private
-
-    def changed_paths(base, head)
-      # -z and quotePath off: quoted names would dodge the prefix check.
-      # no renames: a rename out of .github must show the old path too
-      result = @repo.run("-c", "core.quotePath=false", "diff", "--name-only", "--no-renames", "-z",
-                         "#{base}..#{head}")
-      return nil unless result.success?
-      result.stdout.split("\0")
     end
   end
 end

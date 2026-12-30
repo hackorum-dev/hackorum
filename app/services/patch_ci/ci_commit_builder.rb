@@ -5,8 +5,8 @@ module PatchCi
     IDENTITY = [ "-c", "user.name=hackorum", "-c", "user.email=git@hackorum.dev",
                  "-c", "maintenance.auto=false", "-c", "gc.auto=0" ].freeze
 
-    STUB_PATH = ".github/workflows/hackorum-ci.yml"
-    UPSTREAM_PATH = ".github/workflows/pg-ci.yml"
+    STUB_PATH = CiCommit::STUB_PATH
+    UPSTREAM_PATH = CiCommit::UPSTREAM_PATH
     REUSABLE = "hackorum-dev/postgres-ci/.github/workflows/patch-ci.yml@main"
 
     def initialize(worktree)
@@ -21,9 +21,10 @@ module PatchCi
               committed_at:, slug: nil)
       raise MissingCommittedAt, "committed_at is required for deterministic commits" unless committed_at
 
-      @wt.run!("checkout", "--quiet", "--force", "--detach", branch)
+      # a refresh re-runs on a branch that may already carry our commit, replace
+      # it instead of stacking a second one on top
+      @wt.run!("checkout", "--quiet", "--force", "--detach", CiCommit.patch_head(@wt, branch) || branch)
       @wt.run!("clean", "-fdxq")
-      drop_existing_ci_commit
 
       write_stub(pg_major: pg_major, topic_id: topic_id, message_index: message_index,
                  base_sha: base_sha, slug: slug)
@@ -40,25 +41,6 @@ module PatchCi
     end
 
     private
-
-    # a refresh re-runs on a branch that may already carry our commit; drop
-    # it first so we replace it instead of stacking a second one on top
-    def drop_existing_ci_commit
-      return unless ours?("HEAD")
-      return unless @wt.rev_parse("HEAD^") # never reset past a root commit
-      @wt.run!("reset", "--hard", "--quiet", "HEAD^")
-    end
-
-    # Commit-message text is not a safe signal: patch emails are untrusted and
-    # can contain any line, including a forged trailer. Identify our commit by
-    # the paths it touches, which we control, plus the subject we write.
-    def ours?(rev)
-      return false unless @wt.run("log", "-1", "--format=%s", rev).stdout.strip
-                             .start_with?("hackorum CI for ")
-
-      paths = @wt.run("show", "--name-only", "--format=", rev).stdout.split("\n").reject(&:empty?)
-      paths.any? && (paths - [ STUB_PATH, UPSTREAM_PATH ]).empty?
-    end
 
     # slug line only when set: stubs of topics without one must stay
     # byte-identical, or every deterministic sha changes. Quoted, or a slug
@@ -87,7 +69,7 @@ module PatchCi
 
     def message(branch:, base_sha:, on_master:, message_index:)
       <<~MSG
-        hackorum CI for #{branch}
+        #{CiCommit::SUBJECT}#{branch}
 
         Hackorum-Base: #{base_sha}
         Hackorum-On-Master: #{on_master ? 'yes' : 'no'}

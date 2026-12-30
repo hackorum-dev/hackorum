@@ -13,12 +13,20 @@ RSpec.describe PatchCi::PushGuard do
     "AC_INIT([PostgreSQL], [20devel], [pgsql-bugs@lists.postgresql.org])\n"
   end
 
-  def branch_with_commit(name, files: { "a.c" => "v2\n" })
+  def branch_with_commit(name, files: { "a.c" => "v2\n" }, subject: "patch #{name}")
     base = fixture.commit(subject: "base #{name}", files: { "configure.ac" => ac_init })
-    fixture.commit(subject: "patch #{name}", files: files)
+    fixture.commit(subject: subject, files: files)
     fixture.create_branch(name)
     fixture.checkout("master")
     base
+  end
+
+  def build_ci_commit(name, base)
+    wt = File.join(File.dirname(@repo_dir), "wt")
+    repo.ensure_worktree!(wt)
+    PatchCi::CiCommitBuilder.new(PatchBranches::GitRepo.new(wt))
+                            .build(branch: name, base_sha: base, on_master: true, pg_major: 20,
+                                   topic_id: 1, message_index: 1, committed_at: Time.utc(2026, 5, 1))
   end
 
   def record(branch_name, base_sha, **attrs)
@@ -68,6 +76,31 @@ RSpec.describe PatchCi::PushGuard do
     row = record("t3_2", base)
 
     expect(guard.check(row)).to eq("patchset touches .github/")
+  end
+
+  it "gives the same answer after our CI commit was built" do
+    base = branch_with_commit("t4_1")
+    row = record("t4_1", base)
+    build_ci_commit("t4_1", base)
+
+    expect(guard.check(row)).to be_nil
+  end
+
+  it "looks below one CI commit only" do
+    base = branch_with_commit("t4_2", files: { ".github/workflows/hackorum-ci.yml" => "x\n" },
+                                      subject: "hackorum CI for t4_2")
+    fixture.checkout("t4_2")
+    fixture.commit(subject: "hackorum CI for t4_2", files: { ".github/workflows/hackorum-ci.yml" => "y\n" })
+    fixture.checkout("master")
+
+    expect(guard.check(record("t4_2", base))).to eq("patchset touches .github/")
+  end
+
+  it "rejects a patchset that is nothing but a lookalike of our commit" do
+    base = branch_with_commit("t4_3", files: { ".github/workflows/hackorum-ci.yml" => "x\n" },
+                                      subject: "hackorum CI for t4_3")
+
+    expect(guard.check(record("t4_3", base))).to eq("branch has no commits beyond base")
   end
 
   it "rejects a base that is not on upstream history" do
