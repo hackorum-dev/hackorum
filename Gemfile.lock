@@ -298,8 +298,8 @@ GEM
     pg (1.6.2-aarch64-linux-musl)
     pg (1.6.2-x86_64-linux)
     pg (1.6.2-x86_64-linux-musl)
-    pghero (3.7.0)
-      activerecord (>= 7.1)
+    pghero (4.1.1)
+      activerecord (>= 7.2)
     pp (0.6.3)
       prettyprint
     prettyprint (0.2.0)
