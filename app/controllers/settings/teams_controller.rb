@@ -6,7 +6,7 @@ module Settings
 
     skip_before_action :require_authentication, only: [ :index, :show ]
     before_action :set_team, only: [ :show, :update, :destroy ]
-    before_action :require_team_admin!, only: [ :update, :destroy ]
+    rescue_from TeamRoster::Error, with: :refuse_team_change
 
     def index
       @your_teams = user_signed_in? ? current_user.teams.includes(team_members: :user) : []
@@ -20,18 +20,14 @@ module Settings
     end
 
     def create
-      @team = Team.new(team_params)
-      Team.transaction do
-        @team.save!
-        TeamMember.add_member(team: @team, user: current_user, role: :admin)
-      end
+      @team = TeamRoster.create_team!(team_params, creator: current_user)
       redirect_to settings_team_path(@team), notice: "Team created"
     rescue ActiveRecord::RecordInvalid => e
       redirect_to settings_teams_path, alert: e.record.errors.full_messages.to_sentence
     end
 
     def update
-      if @team.update(team_update_params)
+      if team_roster.update_team(team_update_params)
         redirect_to settings_team_path(@team), notice: "Team settings updated"
       else
         redirect_to settings_team_path(@team), alert: @team.errors.full_messages.to_sentence
@@ -39,7 +35,7 @@ module Settings
     end
 
     def destroy
-      @team.destroy
+      team_roster.delete_team!
       redirect_to settings_teams_path, notice: "Team deleted"
     end
 
@@ -59,12 +55,6 @@ module Settings
 
     def team_update_params
       params.require(:team).permit(:visibility)
-    end
-
-    def require_team_admin!
-      unless user_signed_in? && @team.admin?(current_user)
-        redirect_to settings_team_path(@team), alert: "Admins only" and return
-      end
     end
   end
 end

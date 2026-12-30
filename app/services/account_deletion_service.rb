@@ -4,6 +4,15 @@
 # audit logs and the username reservation keep pointing somewhere.
 # Aliases seen in the archive are detached, the rest are deleted.
 class AccountDeletionService
+  class LastAdmin < StandardError
+    attr_reader :teams
+
+    def initialize(teams)
+      @teams = teams
+      super("last admin of #{teams.map(&:name).join(', ')}")
+    end
+  end
+
   def initialize(user)
     @user = user
   end
@@ -13,6 +22,7 @@ class AccountDeletionService
     person = user.person
 
     ActiveRecord::Base.transaction do
+      lock_account
       disable_mailbox
       delete_account_data
       delete_notes
@@ -30,6 +40,14 @@ class AccountDeletionService
   private
 
   attr_reader :user
+
+  # lock order: see TeamRoster
+  def lock_account
+    user.lock!(TeamRoster::USER_LOCK)
+    teams = Team.where(id: user.team_members.pluck(:team_id)).order(:id).lock.to_a
+    managed = teams.select { |team| team.admin?(user) && team.team_members.role_admin.one? }
+    raise LastAdmin.new(managed) if managed.any?
+  end
 
   def disable_mailbox
     mailbox = user.mailbox

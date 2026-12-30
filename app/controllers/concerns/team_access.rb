@@ -11,4 +11,12 @@ module TeamAccess
 
     redirect_to new_session_path, alert: "Please sign in"
   end
+
+  def team_roster
+    TeamRoster.new(@team, actor: current_user)
+  end
+
+  def refuse_team_change(error)
+    redirect_to @team ? settings_team_path(@team) : settings_teams_path, alert: error.message
+  end
 end
