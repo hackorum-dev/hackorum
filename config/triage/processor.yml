@@ -81,10 +81,16 @@ concurrency: 1
 patch_remote: https://github.com/hackorum-dev/postgres.git
 # check once per process, before the first claim, that the agent's sandbox hides the token and the network
 sandbox_preflight: true
-# engine arguments for the agent container; the CLIs' bwrap sandbox needs user namespaces (blocked by the default
-# seccomp profile) and a fresh /proc (refused while the engine masks paths under /proc); podman spells the second one
-# unmask=ALL
-agent_container_args: [--security-opt, seccomp=unconfined, --security-opt, systempaths=unconfined]
+# Docker's seccomp profile blocks the user namespaces both CLI sandboxes need.
+# Podman allows them. Claude's bwrap also mounts a fresh /proc, which fails
+# while the engine masks paths under /proc. Codex passes preflight with those masks.
+agent_container_args:
+  codex:
+    podman: []
+    docker: [--security-opt, seccomp=unconfined]
+  claude:
+    podman: [--security-opt, unmask=ALL]
+    docker: [--security-opt, seccomp=unconfined, --security-opt, systempaths=unconfined]
 keep_jobs: false
 min_free_gb: 20
 parked_keep_s: 86400

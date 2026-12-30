@@ -1,6 +1,14 @@
 #!/bin/sh
+if [ "$(id -u)" = 0 ]; then
+  echo "entrypoint: refusing to run as root" >&2
+  exit 1
+fi
 if ! id -un >/dev/null 2>&1; then
-  echo "triage:x:$(id -u):$(id -g):triage:/tmp:/bin/sh" >> /etc/passwd
+  passwd=$(mktemp) || exit 1
+  cat /etc/passwd > "$passwd" || exit 1
+  echo "triage:x:$(id -u):$(id -g):triage:/tmp:/bin/sh" >> "$passwd" || exit 1
+  export NSS_WRAPPER_PASSWD="$passwd" NSS_WRAPPER_GROUP=/etc/group LD_PRELOAD=libnss_wrapper.so
+  id -un >/dev/null || exit 1
 fi
 if [ -n "$TRIAGE_PROXY_SOCK" ]; then
   /opt/triage/bin/forward 3128 "$TRIAGE_PROXY_SOCK" &

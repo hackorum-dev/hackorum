@@ -22,6 +22,22 @@ RSpec.describe Triage::Processor::Config do
     expect(c.keep_jobs).to be(false)
   end
 
+  it "limits sandbox exceptions to the runner and engine that need them" do
+    codex = described_class.load
+    expect(codex.agent_args("/usr/bin/podman")).to eq([])
+    expect(codex.agent_args("docker")).to eq(%w[--security-opt seccomp=unconfined])
+    expect(claude.agent_args("podman")).to eq(%w[--security-opt unmask=ALL])
+    expect(claude.agent_args("docker")).to eq(%w[--security-opt seccomp=unconfined --security-opt systempaths=unconfined])
+  end
+
+  it "rejects a missing engine or invalid arguments even for an inactive runner" do
+    args = base.fetch("agent_container_args")
+    args.fetch("claude").delete("docker")
+    expect { described_class.load(write(base)) }.to raise_error(described_class::Error, /agent_container_args/)
+    args["claude"]["docker"] = [ 1 ]
+    expect { described_class.load(write(base)) }.to raise_error(described_class::Error, /agent_container_args/)
+  end
+
   it "reads the active section only for the runner's settings" do
     file = write(with_section("codex", "effort" => "low", "min_5h" => 0.5).merge("claude" => base["claude"].merge("effort" => "medium")))
     codex = described_class.load(file)

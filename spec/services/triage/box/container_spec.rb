@@ -1,7 +1,35 @@
 require "rails_helper"
 
 RSpec.describe Triage::Box::Container do
-  let(:root) { "/srv/triage" }
+  around do |example|
+    Dir.mktmpdir("triage") do |dir|
+      @root = File.realpath(dir)
+      example.run
+    end
+  end
+
+  let(:root) { @root }
+
+  it "mounts a private passwd file read-only for Docker" do
+    argv = described_class.new(mode: :mechanical, root:, job_dir: "#{root}/jobs/1/2", image: "img", engine: "/usr/bin/docker").argv([])
+    passwd = "#{root}/passwd-#{Process.uid}-#{Process.gid}"
+    expect(argv.each_cons(2)).to include([ "-v", "#{passwd}:/etc/passwd:ro" ])
+    expect(File.readlines(passwd, chomp: true)).to include("triage:x:#{Process.uid}:#{Process.gid}:triage:/tmp:/bin/sh")
+  end
+
+  it "runs AddressSanitizer with a named user in the triage image" do
+    image = ENV["TRIAGE_TEST_IMAGE"] || skip("set TRIAGE_TEST_IMAGE to run the image test")
+    %w[repo.git src build inst job].each { |dir| Dir.mkdir("#{root}/#{dir}") }
+    container = described_class.new(mode: :mechanical, root:, job_dir: "#{root}/job", image:, engine: ENV.fetch("ENGINE", "docker"))
+    script = <<~SH
+      id -un
+      test ! -w /etc/passwd
+      echo 'int main(void) { return 0; }' > a.c
+      gcc -fsanitize=address a.c -o a
+      ASAN_OPTIONS=detect_leaks=0 ./a
+    SH
+    expect(system(*container.argv([ "sh", "-ec", script ]))).to be(true)
+  end
 
   it "runs mechanical jobs without network, read-only except the job dir" do
     argv = described_class.new(mode: :mechanical, root:, job_dir: "#{root}/jobs/1/2", image: "img", engine: "podman").argv(%w[pgt matrix])
@@ -54,6 +82,18 @@ RSpec.describe Triage::Box::Container do
 
     def envs(argv)
       argv.each_cons(2).select { |a, _| a == "-e" }.map(&:last)
+    end
+
+    %i[agent mechanical].each do |mode|
+      it "drops all capabilities and prevents new privileges for #{mode}" do
+        argv = build(mode, job_dir: job, home:, proxy_dir: proxy, env_file:).argv([]).take_while { |arg| arg != "img" }
+        expect(argv.each_cons(2)).to include(%w[--security-opt no-new-privileges], %w[--cap-drop ALL])
+      end
+
+      it "refuses to launch #{mode} as root" do
+        allow(Process).to receive(:uid).and_return(0)
+        expect { build(mode, job_dir: job, home:, proxy_dir: proxy, env_file:).argv([]) }.to raise_error(ArgumentError, /root/)
+      end
     end
 
     it "runs the agent offline in the job dir with writable job dir and home" do

@@ -1,7 +1,7 @@
 FROM docker.io/library/debian:trixie
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    build-essential meson ninja-build pkg-config bison flex perl libipc-run-perl libperl-dev \
+    libnss-wrapper build-essential meson ninja-build pkg-config bison flex perl libipc-run-perl libperl-dev \
     python3 python3-dev git ccache gdb procps locales tzdata ca-certificates curl \
     libreadline-dev zlib1g-dev libssl-dev libicu-dev liblz4-dev libzstd-dev \
     libxml2-dev libxslt1-dev llvm-dev clang \
@@ -16,9 +16,6 @@ COPY pgt /opt/triage/pgt
 COPY bin /opt/triage/bin
 COPY versions.toml /opt/triage/versions.toml
 RUN ln -s /opt/triage/bin/pgt /usr/local/bin/pgt
-
-# entrypoint adds a passwd entry for an unmapped uid; fine in this sandbox image only
-RUN chmod 666 /etc/passwd
 
 ARG CODEX_VERSION=0.172.0
 RUN npm install -g --no-fund --no-audit "@openai/codex@${CODEX_VERSION}" && \

@@ -14,7 +14,7 @@ python3 -I -c "import ctypes; l=ctypes.CDLL(None, use_errno=True); r=l.syscall(4
 '
 if [ "$1" = "--here" ]; then sh -c "$probe"; exit; fi
 if [ "$(basename "$ENG")" = podman ]; then user="--userns=keep-id"; unmask="unmask=ALL"; else user="--user $(id -u):$(id -g)"; unmask="systempaths=unconfined"; fi
-for extra in "" "--security-opt seccomp=unconfined" "--security-opt seccomp=unconfined --security-opt $unmask"; do
+for extra in "" "--security-opt $unmask" "--security-opt seccomp=unconfined" "--security-opt seccomp=unconfined --security-opt $unmask"; do
   echo "== $ENG run $extra"
-  $ENG run --rm --network none $user --security-opt label=disable $extra --entrypoint /bin/sh "$IMG" -c "$probe"
+  $ENG run --rm --network none $user --security-opt no-new-privileges --cap-drop ALL --security-opt label=disable $extra --entrypoint /bin/sh "$IMG" -c "$probe"
 done

@@ -43,7 +43,7 @@ module Triage
       def build(mode:, name:, job_dir:, env_file:, home: nil, proxy_dir: nil, home_env: "HOME")
         Triage::Box::Container.new(
           mode:, root: @root, image: @image, engine: @engine, job_dir:, home:, proxy_dir:, env_file:, name:, home_env:,
-          extra_args: mode == :agent ? @config.agent_container_args : []
+          extra_args: mode == :agent ? @config.agent_args(@engine) : []
         )
       end
     end

@@ -21,6 +21,14 @@ module Triage
       HOSTS = ->(v) { v.is_a?(Array) && v.all? { |h| h.is_a?(String) && h.match?(%r{\A[^\s/]+\z}) } }
       BOOLEAN = ->(v) { v == true || v == false }
       ARGS = ->(v) { v.is_a?(Array) && v.all? { |a| a.is_a?(String) && !a.empty? && !a.match?(/[\n\0]/) } }
+      AGENT_ARGS = lambda do |v|
+        next true if ARGS.call(v)
+        next false unless v.is_a?(Hash) && v.keys.to_set == RUNNERS.to_set
+
+        v.values.all? do |engines|
+          engines.is_a?(Hash) && engines.keys.to_set == %w[docker podman].to_set && engines.values.all?(&ARGS)
+        end
+      end
       PATTERN_KINDS = %w[auth capacity sandbox usage_limit].freeze
       OPTIONAL_PATTERN_KINDS = %w[refused].freeze
       PATTERNS = lambda do |v|
@@ -48,7 +56,7 @@ module Triage
         heartbeat_s: COUNT, limit_retry_s: COUNT,
         on_limit: ->(v) { %w[wait stop].include?(v) },
         patch_remote: STRING, sandbox_preflight: BOOLEAN,
-        agent_container_args: ARGS,
+        agent_container_args: AGENT_ARGS,
         keep_jobs: BOOLEAN, min_free_gb: COUNT_OR_ZERO, parked_keep_s: COUNT,
         limits: LIMITS, verify_limits: LIMITS,
         matrix_timeout_s: COUNT, points_timeout_s: COUNT, bisect_timeout_s: COUNT,
@@ -124,6 +132,12 @@ module Triage
       def min_weekly = active["min_weekly"]
       def patterns = active["patterns"]
       def access_program = runner == "codex" ? codex["access_program"] : nil
+
+      def agent_args(engine)
+        return agent_container_args if agent_container_args.is_a?(Array)
+
+        agent_container_args.fetch(runner).fetch(File.basename(engine) == "podman" ? "podman" : "docker")
+      end
 
       def allow
         allow_hosts.map { |h| h.include?(":") ? h : "#{h}:443" }.uniq

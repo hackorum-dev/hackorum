@@ -23,9 +23,18 @@ Everything lives under one directory, `$TRIAGE_ROOT`. It has no default: the
 - `task triage-refresh`: fetch upstream and rebuild the installs. Flags go after `--`, e.g. `-- --only master`. It refuses to run while a job has a `parked` file.
 - `task triage-matrix -- JOB_DIR`: run the test of a job on every install.
 
-Containers run as the host user, with no network. The root is mounted
+Run the tasks as a non-root user. Containers drop all capabilities and set
+no-new-privileges. Podman supplies the user name for initdb with keep-id.
+For Docker jobs and refresh the launcher writes `passwd-<uid>-<gid>` under the triage root
+and mounts it read-only at `/etc/passwd`. This avoids preloading libnss-wrapper
+before AddressSanitizer. Login and direct image runs without a name still use the preload.
+Rebuild the image before running jobs.
+Jobs run offline as the host user. The root is mounted
 at the same path inside. The engine is podman when it is on the `PATH`,
 docker otherwise; `ENGINE=docker` picks one explicitly.
+
+To check the entrypoint and AddressSanitizer after building the image, run
+`ENGINE=docker TRIAGE_TEST_IMAGE=hackorum-triage bundle exec rspec spec/services/triage/box/container_spec.rb`.
 
 ## First-time setup
 
@@ -33,10 +42,10 @@ docker otherwise; `ENGINE=docker` picks one explicitly.
 
    ```
    task triage-image
-   podman run --rm hackorum-triage pgt nosuch; echo $?
+   podman run --rm --userns=keep-id --security-opt no-new-privileges --cap-drop ALL hackorum-triage pgt nosuch; echo $?
    ```
 
-   The last command prints 2. With docker, run `docker run` instead of
+   The last command prints 2. With docker, replace `--userns=keep-id` with `--user "$(id -u):$(id -g)"` and use `docker run` instead of
    `podman run` (and set `ENGINE=docker` for the tasks if podman is also installed).
 
 2. First refresh. It clones the mirror and builds 12 installs (6 versions, debug and release). This takes a while.
@@ -237,7 +246,7 @@ The processor stops on:
 - `patterns` (per runner): texts in the runner's error messages that mean `usage_limit`, `capacity`, `auth` or `sandbox`. Plain strings, matched literally.
 - `turn_timeout_s`: agent time per job. `retry_turns`, `retry_timeout_s`: correction turns. codex has no timeout of its own: its container is killed 120 s after the turn's limit.
 - `sandbox_preflight`: check the agent's sandbox once per process before the first claim, and in `task triage-one` (default true). With codex the check costs no model call; with claude it is one small model call.
-- `agent_container_args`: extra engine arguments for the agent container, before the image. Default `["--security-opt", "seccomp=unconfined", "--security-opt", "systempaths=unconfined"]` (docker; podman spells the second `unmask=ALL`): the sandboxes of the CLIs are built on user namespaces, which the engines' default seccomp profile refuses, and mount a fresh `/proc`, which the kernel refuses while the engine masks paths under `/proc`. Only the agent container gets them, the verification containers keep the defaults. The agent's user is not root in the container, so the unmasked `/proc` files give it what that user could read on the host. Without them the sandbox check fails, with all script lines `missing`. `task triage-sandboxtest` then prints the CLI's own stderr lines about its sandbox, and `sh triage/userns-probe.sh` shows what the image allows under the default options and the two loosened ones.
+- `agent_container_args`: engine arguments for the agent only. The defaults in `processor.yml` select by runner and engine. A single list still applies to all combinations. Docker needs `seccomp=unconfined` for user namespaces. Claude's bubblewrap also needs `systempaths=unconfined` (Podman: `unmask=ALL`) to mount a fresh `/proc`. Codex passes preflight with the default path masks. Check local engine profiles with `sh triage/userns-probe.sh` and the configured runner with `task triage-sandboxtest`. Verification keeps both protections.
 - `concurrency`: jobs at once (default 1, `--concurrency` overrides).
 - `on_limit`, `limit_retry_s`: wait or stop, and how often to look again.
 - `limits`, `verify_limits`: custom builds, build time and bisect steps for the agent and for verification.

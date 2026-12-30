@@ -1,3 +1,5 @@
+require "tempfile"
+
 module Triage
   module Box
     class Container
@@ -34,6 +36,7 @@ module Triage
           @engine, "run", "--rm", *(@name ? [ "--name", @name ] : []),
           *(@mode == :login ? [ "-it" ] : %w[--network none]),
           "--security-opt", "label=disable",
+          "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
           "--pids-limit", ENV.fetch("TRIAGE_PIDS", "8192"),
           "--memory", ENV.fetch("TRIAGE_MEMORY", "48g"),
           "--cpus", ENV.fetch("TRIAGE_CPUS", "32"),
@@ -115,11 +118,28 @@ module Triage
         File.join(@root, dir)
       end
 
+      # Keep the file outside the writable mounts. Publish it atomically for concurrent launches.
+      def docker_passwd
+        target = path("passwd-#{Process.uid}-#{Process.gid}")
+        Tempfile.create("passwd", @root) do |file|
+          file.puts "root:x:0:0:root:/root:/bin/sh"
+          file.puts "triage:x:#{Process.uid}:#{Process.gid}:triage:/tmp:/bin/sh"
+          file.chmod(0o444)
+          file.close
+          File.rename(file.path, target)
+        end
+        target
+      end
+
       def user_args
+        raise ArgumentError, "refusing to run triage as root" if Process.uid.zero?
+
         if File.basename(@engine) == "podman"
           [ "--userns=keep-id" ]
         else
-          [ "--user", "#{Process.uid}:#{Process.gid}" ]
+          args = [ "--user", "#{Process.uid}:#{Process.gid}" ]
+          args += [ "-v", "#{docker_passwd}:/etc/passwd:ro" ] unless @mode == :login
+          args
         end
       end
     end
