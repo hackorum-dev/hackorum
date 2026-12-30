@@ -6,7 +6,7 @@ module PatchBranches
   class PatchsetExtractor
     Error = Class.new(StandardError)
 
-    DEGENERATE_BASENAMES = [ "", ".", ".." ].freeze
+    DEGENERATE_BASENAMES = [ "", ".", "..", "/" ].freeze
 
     WRAPPER_SUFFIX = /\.(?:gz|bz2|txt)\z/i
     # Zero-padded like git format-patch output, so years (2024-...) don't count.

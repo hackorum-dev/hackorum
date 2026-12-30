@@ -25,6 +25,13 @@ RSpec.describe PatchBranches::PatchsetExtractor do
     expect(extract.map(&:first)).to eq([ "0001-a.patch", "0002-b.patch", "zzz.patch" ])
   end
 
+  it "keeps directory components out of the extracted path" do
+    add_attachment("../--example.patch.txt", "diff")
+    Dir.mktmpdir do |dir|
+      expect(described_class.new(message.reload).extract(dir)).to eq([ File.join(dir, "--example.patch") ])
+    end
+  end
+
   it "gunzips .gz attachments" do
     gz = StringIO.new
     Zlib::GzipWriter.wrap(gz) { |w| w.write("patched") }
@@ -166,9 +173,11 @@ RSpec.describe PatchBranches::PatchsetExtractor do
     end
   end
 
-  it "falls back to an attachment-id name for degenerate filenames" do
-    attachment = add_attachment(".txt", "content", content_type: "text/x-patch")
-    expect(extract).to eq([ [ "attachment-#{attachment.id}.patch", "content" ] ])
+  [ ".txt", "/.txt" ].each do |name|
+    it "falls back to an attachment-id name for #{name.inspect}" do
+      attachment = add_attachment(name, "content", content_type: "text/x-patch")
+      expect(extract).to eq([ [ "attachment-#{attachment.id}.patch", "content" ] ])
+    end
   end
 
   it "extracts nocfbot attachments only when asked" do

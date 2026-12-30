@@ -83,7 +83,7 @@ module PatchBranches
     # that gap is ours), or real hunks whose result is already in the base (what
     # an old patchset looks like once it has been committed upstream).
     def empty_reason(patch_files)
-      stats = patch_files.map { |file| @wt.run("apply", "--numstat", file) }.select(&:success?)
+      stats = patch_files.map { |file| @wt.run("apply", "--numstat", "--", file) }.select(&:success?)
       return NO_DIFF_CONTENT if stats.empty?
       return UNSUPPORTED_FORMAT if stats.all? { |result| zero_lines?(result) }
       ALREADY_IN_BASE
@@ -208,9 +208,11 @@ module PatchBranches
 
       dir_args = directory ? [ "--directory=#{directory}" ] : []
       if mbox?(file)
-        @wt.run(*IDENTITY, "am", "--3way", "--empty=drop", *dir_args, file, env: @stamp_env)
+        @wt.run(*IDENTITY, "am", "--patch-format=mbox", "--3way", "--empty=drop", *dir_args, "--", file, env: @stamp_env)
       else
-        result = @wt.run("apply", "--3way", *dir_args, file)
+        return unsupported_format_result(file) if encoded_mail?(file)
+
+        result = @wt.run("apply", "--3way", *dir_args, "--", file)
         if !result.success?
           return result unless no_valid_patches?(result)
           return GitRepo::Result.new("", "", 0) if hunkless?(file)
@@ -244,17 +246,28 @@ module PatchBranches
       result.output.match?(/No valid patches in input/)
     end
 
+    def encoded_mail?(file)
+      content = File.read(file, encoding: "BINARY").scrub
+      preamble = content.split(/^(?:diff --git |--- .*\n\+\+\+ |Index: )/, 2).first.to_s
+      preamble.match?(/^Content-Transfer-Encoding:\s*(?:base64|quoted-printable)\b/i)
+    end
+
     def hunkless?(file)
       content = File.read(file, encoding: "BINARY").scrub
       !content.match?(/^@@ -|^\*{15}/)
     end
 
-    # Email-formatted patch vs bare diff: look for mail headers before the
-    # first diff hunk.
     def mbox?(file)
       head = File.read(file, 8192, encoding: "BINARY").to_s
-      preamble = head.split(/^diff --git /, 2).first.to_s
-      preamble.start_with?("From ") || preamble.match?(/^From: /)
+      head = head.sub(/\A[ \t\r\n]+/, "")
+      return true if head.start_with?("From ", ">From ")
+
+      head.each_line.with_index do |line, index|
+        return true if line.start_with?("From: ")
+        next if index.positive? && line.start_with?(" ", "\t")
+        return false unless line.match?(/\A[^:\s]+:/)
+      end
+      false
     end
 
     def parse_conflict_files(output)

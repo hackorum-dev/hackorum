@@ -3,6 +3,129 @@ require "rails_helper"
 RSpec.describe PatchBranches::Applier do
   include_context "git patch sandbox"
 
+  it "treats a series list with a later From: line as a bare attachment" do
+    base, good_patch = patched
+    series = File.join(@patch_dir, "series.patch")
+    File.write(series, "# This series applies on GIT commit x\n../secret.txt\nFrom: x.patch\n")
+    File.write(File.join(@sandbox_dir, "secret.txt"), "outside marker\n")
+    File.write(File.join(@patch_dir, "From: x.patch"), "placeholder\n")
+
+    wt = worktree
+    output = []
+    allow(wt).to receive(:run).and_wrap_original do |run, *args, **opts|
+      run.call(*args, **opts).tap { |r| output << r.output }
+    end
+    result = described_class.new(wt).apply(base, [ series, good_patch ], "t1_1")
+
+    expect(output.join).not_to include("outside marker")
+    expect(wt).to have_received(:run).with("apply", "--3way", "--", series)
+    expect(result).to be_success
+    expect(repo.run!("show", "t1_1:a.c").stdout).to eq("v2\n")
+  end
+
+  it "forces mbox for mail with headers before From:" do
+    base, patch = patched
+    File.write(patch, "X-Mailer: test\n" + File.read(patch).lines.drop(1).join)
+    wt = worktree
+    allow(wt).to receive(:run).and_call_original
+
+    expect(described_class.new(wt).apply(base, [ patch ], "t2_1")).to be_success
+    expect(wt).to have_received(:run).with(*described_class::IDENTITY, "am", "--patch-format=mbox", any_args)
+  end
+
+  context "with a base64 mail before another patch" do
+    def apply_encoded_series(prefix)
+      base, first = patched(files: { "a.c" => "v1\n", "b.c" => "v1\n" })
+      headers, body = File.binread(first).split("\n\n", 2)
+      File.binwrite(first, "#{prefix}#{headers}\nMIME-Version: 1.0\nContent-Transfer-Encoding: base64\n\n" +
+                           Base64.encode64(body))
+      second = generate_patch(fixture.path, base, "b.c", "v2\n", @patch_dir, subject: "second")
+      described_class.new(worktree).apply(base, [ first, second ], "both")
+    end
+
+    [ "\n", " \t\r\n", ">", " " ].each do |prefix|
+      it "applies both changes with #{prefix.inspect} before the envelope" do
+        expect(apply_encoded_series(prefix)).to be_success
+        expect(repo.run!("show", "both:a.c").stdout).to eq("v2\n")
+        expect(repo.run!("show", "both:b.c").stdout).to eq("v2\n")
+        expect(repo.run!("log", "-1", "--format=%an|%s", "both^").stdout).to eq("t|change\n")
+      end
+    end
+
+    [ "intro\n", "\xEF\xBB\xBF".b, "--- Forwarded ---\n" ].each do |prefix|
+      it "rejects the series with #{prefix.inspect} before the envelope" do
+        expect(apply_encoded_series(prefix)).not_to be_success
+        expect(repo.rev_parse("both")).to be_nil
+      end
+    end
+  end
+
+  context "with quoted-printable mail" do
+    def apply_quoted(prefix, encoding: "quoted-printable")
+      base, patch = patched(change: { "a.c" => "a=b\n" })
+      headers, body = File.binread(patch).split("\n\n", 2)
+      File.binwrite(patch, "#{prefix}#{headers}\nMIME-Version: 1.0\nContent-Transfer-Encoding: #{encoding}\n\n" +
+                           [ body ].pack("M"))
+      described_class.new(worktree).apply(base, [ patch ], "quoted")
+    end
+
+    [ " ", "\t", "\n " ].each do |prefix|
+      it "decodes the source with #{prefix.inspect} before the envelope" do
+        expect(apply_quoted(prefix)).to be_success
+        expect(repo.run!("show", "quoted:a.c").stdout).to eq("a=b\n")
+      end
+    end
+
+    [ "intro\n", "\xEF\xBB\xBF".b, "--- Forwarded ---\n" ].each do |prefix|
+      it "rejects encoded hunks with #{prefix.inspect} before the envelope" do
+        expect(apply_quoted(prefix)).not_to be_success
+        expect(repo.rev_parse("quoted")).to be_nil
+      end
+    end
+
+    it "recognizes a folded transfer encoding before a bare apply" do
+      expect(apply_quoted("intro\n", encoding: "\r\n Quoted-Printable")).not_to be_success
+    end
+  end
+
+  it "allows a bare diff to add a transfer encoding header" do
+    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
+    content = "Content-Transfer-Encoding: base64\n"
+    after = fixture.commit(subject: "after", files: { "a.c" => content })
+    patch = generate_diff(fixture.path, base, after, @patch_dir)
+
+    expect(described_class.new(worktree).apply(base, [ patch ], "bare")).to be_success
+    expect(repo.run!("show", "bare:a.c").stdout).to eq(content)
+  end
+
+  [ "\n", "\r\n" ].each do |newline|
+    it "allows a plain diff with #{newline.inspect} headers and an encoding line" do
+      base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
+      patch = File.join(@patch_dir, "plain.diff")
+      File.binwrite(patch, "--- a/a.c#{newline}+++ b/a.c#{newline}" +
+                          "@@ -1 +1 @@\n-v1\n+Content-Transfer-Encoding: base64\n")
+
+      expect(described_class.new(worktree).apply(base, [ patch ], "plain")).to be_success
+      expect(repo.run!("show", "plain:a.c").stdout).to eq("Content-Transfer-Encoding: base64\n")
+    end
+  end
+
+  it "does not write through a symlink added by an earlier patch" do
+    base = fixture.commit(subject: "base")
+    File.symlink(@patch_dir, File.join(fixture.path, "link"))
+    repo.run!("add", "link")
+    repo.run!("commit", "-qm", "add link")
+    link = repo.run!("format-patch", "-1", "-o", @patch_dir).stdout.strip
+    repo.run!("reset", "--hard", base)
+    after = fixture.commit(subject: "add file", files: { "link/new" => "content\n" })
+    diff = generate_diff(fixture.path, base, after, @patch_dir)
+
+    result = described_class.new(worktree).apply(base, [ link, diff ], "t5_1")
+
+    expect(result.failed_patch).to eq(File.basename(diff))
+    expect(File.exist?(File.join(@patch_dir, "new"))).to be(false)
+  end
+
   # what a SIGKILL during git am leaves behind: enough of the state for git to
   # call it a rebase in progress, with an abort-safety it cannot parse
   def wedge_am_state(wt)
