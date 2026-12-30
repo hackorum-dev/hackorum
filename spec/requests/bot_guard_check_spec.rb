@@ -164,4 +164,42 @@ RSpec.describe "Bot guard check endpoints", type: :request do
     expect(BotGuard::Metrics).to have_received(:verify).with("bad")
     expect(BotGuard::Metrics).to have_received(:verify).with("ok")
   end
+
+  describe "oversized User-Agent" do
+    let(:huge_ua) { "x" * 513 }
+
+    it "refuses an admitted POST /hk/verify with 400 without clustering, logging, or verifying" do
+      allow(Rails.logger).to receive(:info).and_call_original
+      challenge = fetch_challenge
+      post "/hk/verify", params: { challenge:, nonce: solve(challenge, 4) }, headers: { "User-Agent" => huge_ua }
+
+      expect(response).to have_http_status(:bad_request)
+      expect(BotGuard.state.verify_clusters.size).to eq(0)
+      expect(read_visitor_cookie.verified_at).to be_nil
+      expect(Rails.logger).not_to have_received(:info).with(/#{Regexp.escape(huge_ua)}/)
+    end
+
+    it "preserves earlier 429, 404, and 405 responses for oversized UAs" do
+      freeze_time do
+        old_store = Rack::Attack.cache.store
+        Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
+        begin
+          30.times { get "/hk/challenge", env: { "REMOTE_ADDR" => "198.51.100.77" } }
+          post "/hk/verify", params: { challenge: "1.#{'0' * 32}", nonce: "1" },
+                             headers: { "User-Agent" => huge_ua },
+                             env: { "REMOTE_ADDR" => "198.51.100.77" }
+          expect(response).to have_http_status(:too_many_requests)
+        ensure
+          Rack::Attack.cache.store = old_store
+        end
+      end
+
+      get "/hk/verify", headers: { "User-Agent" => huge_ua }
+      expect(response).to have_http_status(:method_not_allowed)
+
+      use_settings("BOT_GUARD" => "off")
+      post "/hk/verify", params: { challenge: "1.#{'0' * 32}", nonce: "1" }, headers: { "User-Agent" => huge_ua }
+      expect(response).to have_http_status(:not_found)
+    end
+  end
 end

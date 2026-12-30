@@ -63,6 +63,40 @@ RSpec.describe BotGuard::UaClusters do
     50.times { |i| small.observe("ua#{i}", "b", t) }
     expect(small.size).to be <= 10
   end
+
+  it "refuses oversized UAs without storing or evicting entries" do
+    allow(Rails.logger).to receive(:info)
+    clusters.observe(ua, "b0", t)
+    big = "x" * 513
+    multibyte_over = "\u2603" * 171
+
+    [ big, multibyte_over ].each do |over|
+      5.times { |i| expect(clusters.observe(over, "b#{i}", t)).to be(false) }
+      expect(clusters.flagged?(over, t)).to be(false)
+    end
+
+    expect(clusters.size).to eq(1)
+    expect(clusters.instance_variable_get(:@uas).keys).to eq([ ua ])
+    expect(Rails.logger).not_to have_received(:info)
+  end
+
+  it "keeps cluster key bytes bounded under 80 KB and 512 B floods" do
+    2000.times { |i| clusters.observe("#{'a' * 81_910}#{i}", "b0", t) }
+    expect(clusters.size).to eq(0)
+
+    2500.times do |i|
+      key = format("%0512d", i)
+      clusters.observe(key, "b0", t)
+    end
+    keys = clusters.instance_variable_get(:@uas).keys
+    expect(keys.size).to eq(2000)
+    expect(keys.sum(&:bytesize)).to be <= 2000 * BotGuard::UaInfo::MAX_BYTES
+  end
+
+  it "does not accept a max_ua_bytes override" do
+    expect { described_class.new(window: 60, ips: 3, flag_for: 600, max_ua_bytes: 1024) }
+      .to raise_error(ArgumentError)
+  end
 end
 
 RSpec.describe "BotGuard.ip_bucket" do

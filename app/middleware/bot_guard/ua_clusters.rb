@@ -12,6 +12,8 @@ class BotGuard
     end
 
     def observe(ua, bucket, now)
+      return false if UaInfo.oversized?(ua)
+
       @mutex.synchronize do
         entry = @uas.delete(ua) || { buckets: {}, times: [], flagged_until: nil }
         @uas[ua] = entry
@@ -34,6 +36,8 @@ class BotGuard
     end
 
     def flagged?(ua, now)
+      return false if UaInfo.oversized?(ua)
+
       @mutex.synchronize do
         entry = @uas[ua]
         next false if entry.nil?

@@ -85,15 +85,15 @@ class BotGuard
     info = UaInfo.new(ua, settings.min_versions)
     # set up front so shed and 406 answers carry it too
     visitor = VisitorCookie.read(request.cookie_jar, now) || VisitorCookie.issue(request.cookie_jar, now)
-    verified = visitor.verified?(now, settings.verify_ttl)
+    verified = !info.oversized? && visitor.verified?(now, settings.verify_ttl)
 
     if info.unsupported?(request)
       if settings.mode == :on
-        log("shed", request, ua, visitor, verified, reason: "unsupported")
+        log("shed", request, info.log_value, visitor, verified, reason: "unsupported")
         Metrics.shed("unsupported")
         return [ 406, { "content-type" => HTML }, [ self.class.page("406-unsupported-browser.html") ] ]
       end
-      log("would_shed", request, ua, visitor, verified, reason: "unsupported")
+      log("would_shed", request, info.log_value, visitor, verified, reason: "unsupported")
     end
 
     tier, low = classify(state, request, ua, info, verified, now)
@@ -112,12 +112,12 @@ class BotGuard
     return token if token
 
     if settings.mode == :on
-      log("shed", request, ua, visitor, verified, reason:, tier:)
+      log("shed", request, info.log_value, visitor, verified, reason:, tier:)
       Metrics.shed(reason, tier:)
       page = self.class.busy_page(env["hackorum.bot_guard.check"] ? :check : :wait, reload: request.get? || request.head?)
       return [ 503, { "content-type" => HTML, "retry-after" => "5" }, [ page ] ]
     end
-    log("would_shed", request, ua, visitor, verified, reason:, tier:)
+    log("would_shed", request, info.log_value, visitor, verified, reason:, tier:)
     :pass
   end
 
@@ -139,8 +139,10 @@ class BotGuard
       return [ :member, false ] if user
     end
 
-    crawler = info.crawler_family
     request.env["hackorum.bot_guard.verified"] = verified
+    return [ :untrusted, true ] if info.oversized?
+
+    crawler = info.crawler_family
     return [ :regular, false ] if verified && crawler.nil?
 
     request.env["hackorum.bot_guard.check"] = true unless crawler

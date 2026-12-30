@@ -1,6 +1,6 @@
 class ApplicationController < ActionController::Base
   include CrawlHints
-  allow_browser versions: :modern
+  allow_browser versions: :modern, unless: -> { BotGuard::UaInfo.oversized?(request.user_agent) }
 
   around_action :track_page_load_time
   rescue_from ActiveRecord::RecordNotFound, with: :render_404

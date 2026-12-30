@@ -17,7 +17,10 @@ RSpec.describe "Bot guard throttles", type: :request do
     Rack::Attack.cache.store = old_store
   end
 
-  before { use_settings }
+  before do
+    freeze_time
+    use_settings
+  end
 
   it "throttles a busy regular" do
     verify_cookie!
@@ -115,5 +118,63 @@ RSpec.describe "Bot guard throttles", type: :request do
 
     expect(response).to have_http_status(:too_many_requests)
     expect(BotGuard::Metrics).to have_received(:shed).with("rate_crawler", tier: :untrusted).once
+  end
+
+  it "never creates a site/crawler key for an oversized UA or throttles a real crawler with it" do
+    huge_bot = "#{'a' * 80_000}bot"
+    padded_perplexity = "#{perplexity} #{'x' * 500}"
+
+    [ huge_bot, padded_perplexity ].each do |ua|
+      4.times do
+        get "/", headers: { "User-Agent" => ua }
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
+    store_keys = Rack::Attack.cache.store.instance_variable_get(:@data).keys
+    expect(store_keys).to be_empty
+
+    get "/", headers: { "User-Agent" => perplexity }
+    expect(response).to have_http_status(:ok)
+  end
+
+  it "never tracks a site/crawler key or logs an oversized discriminator in log mode" do
+    use_settings("BOT_GUARD" => "log")
+    allow(Rails.logger).to receive(:info).and_call_original
+    huge_bot = "#{'a' * 80_000}bot"
+
+    4.times do
+      get "/", headers: { "User-Agent" => huge_bot }
+      expect(response).to have_http_status(:ok)
+    end
+
+    expect(Rack::Attack.cache.store.instance_variable_get(:@data).keys).to be_empty
+    expect(Rails.logger).not_to have_received(:info).with(/would_throttle/)
+  end
+
+  it "bounds site/crawler keys to at most 512 bytes for normal UAs" do
+    max_bot = "#{'a' * 509}bot"
+    expect(max_bot.bytesize).to eq(512)
+
+    3.times { get "/", headers: { "User-Agent" => max_bot } }
+    expect(response).to have_http_status(:too_many_requests)
+
+    store_keys = Rack::Attack.cache.store.instance_variable_get(:@data).keys
+    expect(store_keys).to all(include(max_bot))
+    expect(store_keys.first.bytesize).to be <= 600
+  end
+
+  it "still throttles login POSTs from an oversized UA" do
+    huge_ua = "x" * 600
+    10.times do
+      post session_path, params: { email: "x@example.com", password: "nope" },
+                         headers: { "User-Agent" => huge_ua },
+                         env: { "REMOTE_ADDR" => "198.51.100.88" }
+      expect(response).not_to have_http_status(:too_many_requests)
+    end
+    post session_path, params: { email: "x@example.com", password: "nope" },
+                       headers: { "User-Agent" => huge_ua },
+                       env: { "REMOTE_ADDR" => "198.51.100.88" }
+    expect(response).to have_http_status(:too_many_requests)
   end
 end

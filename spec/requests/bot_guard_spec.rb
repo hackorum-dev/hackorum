@@ -359,4 +359,146 @@ RSpec.describe "Bot guard", type: :request do
     get "/", headers: { "User-Agent" => chrome }
     expect(response).to have_http_status(:ok)
   end
+
+  describe "oversized User-Agent" do
+    let(:huge_ua) { "a/1 " * 20_480 }
+    let(:oversized_old_chrome) { "#{old_chrome} #{'x' * 500}" }
+    let(:oversized_crawler) { "#{perplexity} #{'x' * 500}" }
+
+    it "sheds an 80 KB UA quickly without parsing, clustering, or logging the raw value" do
+      expect(UserAgent).not_to receive(:parse)
+      expect(ActionController::AllowBrowser::BrowserBlocker).not_to receive(:new)
+      allow(Rails.logger).to receive(:info).and_call_original
+      fill(:untrusted, 1, low: true)
+
+      get "/", headers: { "User-Agent" => huge_ua }
+
+      expect(response).to have_http_status(:service_unavailable)
+      expect(response.body).to include('data-hk-mode="wait"')
+      expect(response.body).not_to include('data-hk-mode="check"')
+      expect(BotGuard.state.clusters.size).to eq(0)
+      expect(Rails.logger).to have_received(:info)
+        .with(/bot_guard shed reason=low_cap tier=untrusted path=\/ ua="\[oversized:81920B\]" .* verified=false/)
+    end
+
+    it "treats an oversized UA as unverified and low-priority even with a verified cookie" do
+      verify_cookie!
+      expect(UserAgent).not_to receive(:parse)
+      allow(Rails.logger).to receive(:info).and_call_original
+      fill(:untrusted, 1, low: true)
+
+      expect { get "/", headers: { "User-Agent" => huge_ua } }
+        .not_to change { BotGuard.state.clusters.size }
+
+      expect(response).to have_http_status(:service_unavailable)
+      expect(response.body).to include('data-hk-mode="wait"')
+      expect(Rails.logger).to have_received(:info)
+        .with(/bot_guard shed reason=low_cap tier=untrusted path=\/ ua="\[oversized:81920B\]" .* verified=false/)
+    end
+
+    it "admits an oversized UA when slots are free without parsing, 406, check.js, or clustering" do
+      expect(UserAgent).not_to receive(:parse)
+      expect(ActionController::AllowBrowser::BrowserBlocker).not_to receive(:new)
+
+      get "/", headers: { "User-Agent" => oversized_old_chrome }
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include("data-hk-mode")
+      expect(BotGuard.state.clusters.size).to eq(0)
+    end
+
+    it "records env flags cleanly and never classifies an oversized UA as a crawler" do
+      verify_cookie!
+      expect(UserAgent).not_to receive(:parse)
+      guard = BotGuard.new(->(_env) { [ 200, {}, [ "ok" ] ] })
+      env = Rack::MockRequest.env_for(
+        "/",
+        "HTTP_USER_AGENT" => oversized_crawler,
+        "HTTP_COOKIE" => "hk_v=#{Rack::Utils.escape(cookies['hk_v'])}"
+      ).merge(Rails.application.env_config)
+
+      expect { guard.call(env).last.close }
+        .not_to change { BotGuard.state.clusters.size }
+
+      expect(env["hackorum.bot_guard.tier"]).to eq(:untrusted)
+      expect(env["hackorum.bot_guard.low"]).to be(true)
+      expect(env["hackorum.bot_guard.verified"]).to be(false)
+      expect(env["hackorum.bot_guard.check"]).to be_nil
+      expect(env["hackorum.bot_guard.crawler"]).to be_nil
+    end
+
+    it "keeps signed-in members at member tier without parsing or clustering" do
+      log_in
+      expect(UserAgent).not_to receive(:parse)
+      expect(ActionController::AllowBrowser::BrowserBlocker).not_to receive(:new)
+      fill(:regular, 4)
+
+      expect { get "/", headers: { "User-Agent" => oversized_old_chrome } }
+        .not_to change { BotGuard.state.clusters.size }
+
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "preserves the login path slot exemption when untrusted and low slots are full" do
+      expect(UserAgent).not_to receive(:parse)
+      fill(:untrusted, 1, low: true)
+      fill(:untrusted, 1)
+
+      post session_path, params: { email: "x@example.com", password: "nope" },
+                         headers: { "User-Agent" => huge_ua }
+
+      expect(response).not_to have_http_status(:service_unavailable)
+      expect(response).not_to have_http_status(:not_acceptable)
+
+      BotGuard.reset!(settings)
+      guard = BotGuard.new(->(_env) { [ 200, {}, [ "ok" ] ] })
+      env = Rack::MockRequest.env_for(
+        "/session", method: "POST", "HTTP_USER_AGENT" => huge_ua
+      ).merge(Rails.application.env_config)
+      _status, _headers, body = guard.call(env)
+
+      expect(env["hackorum.bot_guard.tier"]).to eq(:untrusted)
+      expect(env["hackorum.bot_guard.low"]).to be(true)
+      expect(slots.counts).to eq(nonmember: 1, untrusted: 0, low: 0, visitors: 0)
+      body.close
+    end
+
+    it "never parses or logs raw oversized UAs in log mode" do
+      BotGuard.reset!(settings("BOT_GUARD" => "log"))
+      expect(UserAgent).not_to receive(:parse)
+      allow(Rails.logger).to receive(:info).and_call_original
+      fill(:untrusted, 1, low: true)
+
+      get "/", headers: { "User-Agent" => oversized_old_chrome }
+
+      expect(response).to have_http_status(:ok)
+      expect(BotGuard.state.clusters.size).to eq(0)
+      expect(Rails.logger).to have_received(:info)
+        .with(/bot_guard would_shed reason=low_cap tier=untrusted path=\/ ua="\[oversized:#{oversized_old_chrome.bytesize}B\]"/)
+    end
+
+    it "never parses oversized UAs on /ci, /api/docs, or when BOT_GUARD=off" do
+      expect(UserAgent).not_to receive(:parse)
+      expect(ActionController::AllowBrowser::BrowserBlocker).not_to receive(:new)
+
+      get "/ci", headers: { "User-Agent" => oversized_old_chrome }
+      expect(response).to have_http_status(:ok)
+
+      get "/api/docs", headers: { "User-Agent" => oversized_old_chrome }
+      expect(response).to have_http_status(:ok)
+
+      BotGuard.reset!(settings("BOT_GUARD" => "off"))
+      get "/", headers: { "User-Agent" => oversized_old_chrome }
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "still blocks normal unsupported browsers on /api/docs and when BOT_GUARD=off" do
+      get "/api/docs", headers: { "User-Agent" => old_chrome }
+      expect(response).to have_http_status(:not_acceptable)
+
+      BotGuard.reset!(settings("BOT_GUARD" => "off"))
+      get "/", headers: { "User-Agent" => old_chrome }
+      expect(response).to have_http_status(:not_acceptable)
+    end
+  end
 end

@@ -31,12 +31,14 @@ class BotGuard
     end
 
     def verify(request, state)
+      ua = request.user_agent.to_s
+      return text(400, "Bad Request") if UaInfo.oversized?(ua)
+
       now = Time.current
       settings = state.settings
       visitor = VisitorCookie.read(request.cookie_jar, now)
       return text(400, "Bad Request") unless visitor
 
-      ua = request.user_agent.to_s
       clusters = state.verify_clusters
       return flagged if settings.verify_ua_mode == :on && clusters.flagged?(ua, now)
 
