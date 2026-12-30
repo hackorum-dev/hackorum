@@ -434,8 +434,8 @@ Fields worth watching:
 - `pushed=0` with a non-zero `free_slots` - there was room to push but nothing
   went out: either the planner found no candidates this cycle, or every
   candidate it found was refused by the push guard (base already applied
-  elsewhere, no era image for that major, patchset touches `.github/`, etc -
-  see `PatchCi::PushGuard`).
+  elsewhere, no era image for that major, patchset changes `.github` outside of
+  `pg-ci.yml`, etc - see `PatchCi::PushGuard`).
 - `maintenance import=skipped(lock held)` - another commit import (the hourly
   one or a manual `script/commit_import.rb` run) already held the advisory
   lock, so this hour's import did not run.

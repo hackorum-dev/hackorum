@@ -26,11 +26,14 @@ module PatchCi
       @wt.run!("checkout", "--quiet", "--force", "--detach", CiCommit.patch_head(@wt, branch) || branch)
       @wt.run!("clean", "-fdxq")
 
-      write_stub(pg_major: pg_major, topic_id: topic_id, message_index: message_index,
-                 base_sha: base_sha, slug: slug)
-      @wt.run!("rm", "-q", "-f", "--ignore-unmatch", "--", UPSTREAM_PATH)
+      # index only: symlinks, .gitignore and .gitattributes of the patchset have
+      # no say there, and unlike git rm it leaves .gitmodules alone
+      blob = @wt.run!("hash-object", "-w", "--stdin", stdin: stub(
+        pg_major: pg_major, topic_id: topic_id, message_index: message_index, base_sha: base_sha, slug: slug
+      )).stdout.strip
+      @wt.run!("update-index", "--add", "--cacheinfo", "100644,#{blob},#{STUB_PATH}")
+      @wt.run!("update-index", "--force-remove", "--", UPSTREAM_PATH)
 
-      @wt.run!("add", "-A", "--", ".github")
       @wt.run!(*IDENTITY, "commit", "-q", "-m", message(
         branch: branch, base_sha: base_sha, on_master: on_master, message_index: message_index
       ), env: date_env(committed_at))
@@ -45,10 +48,8 @@ module PatchCi
     # slug line only when set: stubs of topics without one must stay
     # byte-identical, or every deterministic sha changes. Quoted, or a slug
     # like "true" or "null" stops being a string.
-    def write_stub(pg_major:, topic_id:, message_index:, base_sha:, slug:)
-      path = File.join(@wt.dir, STUB_PATH)
-      FileUtils.mkdir_p(File.dirname(path))
-      stub = <<~YAML
+    def stub(pg_major:, topic_id:, message_index:, base_sha:, slug:)
+      yaml = <<~YAML
         name: hackorum patch CI
         on: push
         jobs:
@@ -63,8 +64,8 @@ module PatchCi
               message_index: #{message_index}
               base_sha: #{base_sha}
       YAML
-      stub += "      slug: \"#{slug}\"\n" if slug.present?
-      File.write(path, stub)
+      yaml += "      slug: \"#{slug}\"\n" if slug.present?
+      yaml
     end
 
     def message(branch:, base_sha:, on_master:, message_index:)

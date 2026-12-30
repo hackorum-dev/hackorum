@@ -76,6 +76,55 @@ RSpec.describe PatchCi::CiCommitBuilder do
     expect(repo.run("show", "#{sha}:.github/workflows/pg-ci.yml")).not_to be_success
   end
 
+  it "leaves .github with the stub alone, whatever the patchset put at pg-ci.yml" do
+    path = ".github/workflows/pg-ci.yml"
+    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n", path => "x\n" })
+    blob = repo.run!("hash-object", "-w", "--stdin", stdin: File.join(File.dirname(@repo_dir), "outside")).stdout.strip
+    modules = "[submodule \"x\"]\n\tpath = #{path}\n\turl = https://example.invalid/x\n"
+    wt = worktree
+
+    [ "120000,#{blob}", "160000,#{base}" ].each do |entry|
+      repo.run!("checkout", "--quiet", "--force", "--detach", base)
+      fixture.commit(subject: "modules", files: { ".gitmodules" => modules })
+      repo.run!("update-index", "--cacheinfo", "#{entry},#{path}")
+      repo.run!("commit", "--quiet", "-m", "patch")
+      repo.run!("branch", "-f", "t42_3", "HEAD")
+
+      sha = build(wt, base: base)
+
+      expect(repo.run!("ls-tree", "-r", "--name-only", sha).stdout.split)
+        .to eq([ ".github/workflows/hackorum-ci.yml", ".gitmodules", "a.c" ])
+      expect(repo.run!("show", "#{sha}:.gitmodules").stdout).to eq(modules)
+      expect(build(wt, base: base)).to eq(sha)
+    end
+    expect(File.exist?(File.join(File.dirname(@repo_dir), "outside"))).to be(false)
+  end
+
+  it "commits the stub as it is, whatever the patchset ignores or converts" do
+    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
+    fixture.commit(subject: "patch", files: { ".gitignore" => "*.yml\n.github\n",
+                                              ".gitattributes" => "*.yml working-tree-encoding=UTF-16LE\n" })
+    fixture.create_branch("t42_3")
+
+    sha = build(worktree, base: base)
+
+    expect(repo.run!("show", "#{sha}:.github/workflows/hackorum-ci.yml").stdout).to start_with("name: hackorum patch CI\n")
+  end
+
+  # the guard refuses these, the builder must not follow the link either way
+  it "writes nothing through a .github symlink" do
+    outside = File.join(File.dirname(@repo_dir), "outside")
+    FileUtils.mkdir_p(outside)
+    base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
+    File.symlink(outside, File.join(@repo_dir, ".github"))
+    repo.run!("add", ".github")
+    repo.run!("commit", "--quiet", "-m", "patch")
+    fixture.create_branch("t42_3")
+
+    expect { build(worktree, base: base) }.to raise_error(PatchBranches::GitRepo::Error)
+    expect(Dir.children(outside)).to be_empty
+  end
+
   it "rebuilds the same sha, and replaces an existing CI commit instead of stacking a second one" do
     base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" })
     fixture.create_branch("t42_3")

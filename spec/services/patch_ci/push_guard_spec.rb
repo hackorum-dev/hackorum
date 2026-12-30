@@ -29,6 +29,25 @@ RSpec.describe PatchCi::PushGuard do
                                    topic_id: 1, message_index: 1, committed_at: Time.utc(2026, 5, 1))
   end
 
+  def at(sha)
+    repo.run!("checkout", "--quiet", "--force", "--detach", sha)
+    yield
+  end
+
+  def link(path, target, from:)
+    blob = repo.run!("hash-object", "-w", "--stdin", stdin: target).stdout.strip
+    entry(path, "120000", blob, from: from)
+  end
+
+  def submodule(path, from:) = entry(path, "160000", from, from: from)
+
+  def entry(path, mode, sha, from:)
+    at(from) do
+      repo.run!("update-index", "--add", "--replace", "--cacheinfo", "#{mode},#{sha},#{path}")
+      repo.run!("commit", "--quiet", "-m", "#{mode} #{path}")
+    end
+  end
+
   def record(branch_name, base_sha, **attrs)
     topic = create(:topic)
     message = create(:message, topic: topic)
@@ -68,14 +87,64 @@ RSpec.describe PatchCi::PushGuard do
     base = branch_with_commit("t3_1", files: { ".github/workflows/evil.yml" => "x\n" })
     row = record("t3_1", base)
 
-    expect(guard.check(row)).to eq("patchset touches .github/")
+    expect(guard.check(row)).to eq(described_class::GITHUB_REASON)
   end
 
   it "rejects a .github path git would quote" do
     base = branch_with_commit("t3_2", files: { ".github/workflows/\u00e9vil.yml" => "x\n" })
     row = record("t3_2", base)
 
-    expect(guard.check(row)).to eq("patchset touches .github/")
+    expect(guard.check(row)).to eq(described_class::GITHUB_REASON)
+  end
+
+  it "allows adding, changing and deleting pg-ci.yml, also as a link" do
+    path = ".github/workflows/pg-ci.yml"
+    base = fixture.commit(subject: "base", files: { "configure.ac" => ac_init })
+    fixture.commit(subject: "add", files: { path => "x\n" })
+    fixture.create_branch("t5_1")
+    with_file = fixture.head
+    fixture.commit(subject: "change", files: { path => "y\n" })
+    fixture.create_branch("t5_2")
+    repo.run!("rm", "-q", path)
+    fixture.commit(subject: "delete", files: {})
+    fixture.create_branch("t5_3")
+    link(path, "/nonexistent", from: with_file)
+    fixture.create_branch("t5_4")
+    submodule(path, from: with_file)
+    fixture.create_branch("t5_5")
+
+    { "t5_1" => base, "t5_2" => with_file, "t5_4" => with_file, "t5_5" => with_file }.each do |name, sha|
+      expect(guard.check(record(name, sha))).to be_nil, name
+    end
+    expect(guard.check(record("t5_3", repo.rev_parse("t5_2")))).to be_nil
+  end
+
+  it "rejects .github, or a directory on the way to pg-ci.yml, as something else" do
+    base = fixture.commit(subject: "base", files: { "configure.ac" => ac_init })
+    shapes = { "t5_6" => -> { link(".github", "/nonexistent", from: base) },
+               "t5_7" => -> { submodule(".github", from: base) },
+               "t5_8" => -> { link(".github/workflows", "/nonexistent", from: base) },
+               "t5_9" => -> { at(base) { fixture.commit(subject: "file", files: { ".github" => "x\n" }) } },
+               "t5_10" => -> { at(base) { fixture.commit(subject: "dir", files: { ".github/workflows/pg-ci.yml/a.yml" => "x\n" }) } } }
+
+    shapes.each do |name, commit|
+      commit.call
+      fixture.create_branch(name)
+      expect(guard.check(record(name, base))).to eq(described_class::GITHUB_REASON), name
+    end
+  end
+
+  it "rejects a move out of .github and pg-ci.yml together with another workflow" do
+    base = fixture.commit(subject: "base", files: { "configure.ac" => ac_init, ".github/SECURITY.md" => "long enough\n" * 9 })
+    fixture.rename(".github/SECURITY.md", "SECURITY.md")
+    fixture.create_branch("t5_11")
+    at(base) do
+      fixture.commit(subject: "two", files: { ".github/workflows/pg-ci.yml" => "x\n", ".github/workflows/b.yml" => "x\n" })
+    end
+    fixture.create_branch("t5_12")
+
+    expect(guard.check(record("t5_11", base))).to eq(described_class::GITHUB_REASON)
+    expect(guard.check(record("t5_12", base))).to eq(described_class::GITHUB_REASON)
   end
 
   it "gives the same answer after our CI commit was built" do
@@ -93,7 +162,7 @@ RSpec.describe PatchCi::PushGuard do
     fixture.commit(subject: "hackorum CI for t4_2", files: { ".github/workflows/hackorum-ci.yml" => "y\n" })
     fixture.checkout("master")
 
-    expect(guard.check(record("t4_2", base))).to eq("patchset touches .github/")
+    expect(guard.check(record("t4_2", base))).to eq(described_class::GITHUB_REASON)
   end
 
   it "rejects a patchset that is nothing but a lookalike of our commit" do

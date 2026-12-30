@@ -6,6 +6,8 @@ module PatchCi
     # matching the moment either side was reworded
     def self.no_era_image_reason(major) = "no era image for pg#{major}"
 
+    GITHUB_REASON = "patchset changes .github outside of pg-ci.yml".freeze
+
     def initialize(repo, upstream_remote: "postgres")
       @repo = repo
       @upstream_remote = upstream_remote
@@ -29,7 +31,7 @@ module PatchCi
 
       changed = CiCommit.changed_paths(@repo, row.base_sha, head)
       return "cannot inspect changed paths" if changed.nil?
-      return "patchset touches .github/" if changed.any? { |p| p.start_with?(".github/") }
+      return GITHUB_REASON if changed.any? { |path| forbidden?(path) }
       # the diff only covers base..head, a base outside upstream could carry
       # anything
       return "base not on upstream history" unless @repo.upstream_commit?(row.base_sha, remote: @upstream_remote)
@@ -39,6 +41,16 @@ module PatchCi
       return self.class.no_era_image_reason(major) unless @detector.supported?(major)
 
       nil
+    end
+
+    private
+
+    # .github itself too: as a symlink or a submodule it has no path below it.
+    # pg-ci.yml is fine, our commit deletes it and github runs the workflows of
+    # the last commit only
+    def forbidden?(path)
+      return false if path == CiCommit::UPSTREAM_PATH
+      path == ".github" || path.start_with?(".github/")
     end
   end
 end
