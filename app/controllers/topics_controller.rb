@@ -10,8 +10,10 @@ class TopicsController < ApplicationController
 
   def index
     if user_signed_in? && request.path == root_path
-      default_search = current_user.default_saved_search
-      return redirect_to search_topics_path(saved_search_id: default_search.id) if default_search
+      default_id = current_user.default_saved_search_preference&.saved_search_id
+      if default_id && SavedSearch.visible_to(current_user).exists?(default_id)
+        return redirect_to search_topics_path(saved_search_id: default_id)
+      end
     end
 
     @search_query = nil

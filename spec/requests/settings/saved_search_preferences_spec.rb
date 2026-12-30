@@ -87,4 +87,29 @@ RSpec.describe "Settings::SavedSearchPreferences", type: :request do
       expect(response).to redirect_to(new_session_path)
     end
   end
+
+  describe "a default search as home page" do
+    let(:user) { create(:user) }
+    let(:team) { create(:team) }
+    let(:saved_search) { create(:saved_search, scope: "team", team: team, query: "title:x") }
+
+    before do
+      create(:saved_search_preference, user: user, saved_search: saved_search, default: true)
+      sign_in(user)
+    end
+
+    it "opens for a member of the team" do
+      create(:team_member, team: team, user: user)
+
+      get root_path
+
+      expect(response).to redirect_to(search_topics_path(saved_search_id: saved_search.id))
+    end
+
+    it "is the topic list if the search is not visible any more" do
+      get root_path
+
+      expect(response).to have_http_status(:ok)
+    end
+  end
 end
