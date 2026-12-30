@@ -9,9 +9,13 @@ RSpec.describe PatchCi::RepoMaintenance do
     instance_double(PatchBranches::GitRepo::Result, success?: success, output: output)
   end
 
-  def repo(fetch: result(true))
+  def repo(fetch: result(true), gc: result(true))
     instance_double(PatchBranches::GitRepo, dir: "/ci/repo").tap do |double|
-      allow(double).to receive(:run).with("fetch", "--prune", "--tags", "postgres").and_return(fetch)
+      allow(double).to receive(:run).with("fetch", "--prune", "--tags", "postgres",
+                                          timeout: PatchBranches::GitRepo::UPSTREAM_FETCH_TIMEOUT).and_return(fetch)
+      allow(double).to receive(:run).with("-c", "gc.auto=6700", "-c", "gc.autoDetach=false",
+                                          "gc", "--auto", "--quiet",
+                                          timeout: PatchBranches::GitRepo::UPSTREAM_FETCH_TIMEOUT).and_return(gc)
     end
   end
 
@@ -30,7 +34,11 @@ RSpec.describe PatchCi::RepoMaintenance do
     expect(outcome.fetch_error).to be_nil
     expect(outcome.import_error).to be_nil
     expect(outcome.skipped).to be_falsey
-    expect(git).to have_received(:run).with("fetch", "--prune", "--tags", "postgres")
+    expect(git).to have_received(:run).with("fetch", "--prune", "--tags", "postgres",
+                                            timeout: PatchBranches::GitRepo::UPSTREAM_FETCH_TIMEOUT)
+    expect(git).to have_received(:run).with("-c", "gc.auto=6700", "-c", "gc.autoDetach=false",
+                                            "gc", "--auto", "--quiet",
+                                            timeout: PatchBranches::GitRepo::UPSTREAM_FETCH_TIMEOUT)
     expect(importer).to have_received(:run!).once
   end
 
@@ -45,14 +53,29 @@ RSpec.describe PatchCi::RepoMaintenance do
     expect(importer).to have_received(:run!).twice
   end
 
-  it "pings progress once between the fetch and the import" do
+  it "pings progress after fetch, after import, and after gc" do
     progress = []
     subject = described_class.new(repo: repo, importer_factory: -> { importer },
                                    on_progress: -> { progress << :tick }, logger: logger)
 
     subject.call(now: now)
 
-    expect(progress).to eq([ :tick ])
+    expect(progress).to eq([ :tick, :tick, :tick ])
+  end
+
+  it "skips gc when stop is requested" do
+    git = repo
+    progress = []
+    subject = described_class.new(repo: git, importer_factory: -> { importer },
+                                   on_progress: -> { progress << :tick },
+                                   stop_requested: -> { true }, logger: logger)
+
+    subject.call(now: now)
+
+    expect(git).not_to have_received(:run).with("-c", "gc.auto=6700", "-c", "gc.autoDetach=false",
+                                                "gc", "--auto", "--quiet",
+                                                timeout: PatchBranches::GitRepo::UPSTREAM_FETCH_TIMEOUT)
+    expect(progress).to eq([ :tick, :tick ])
   end
 
   # the import is worth its seconds even on what we already have, and a

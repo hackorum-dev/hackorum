@@ -63,4 +63,69 @@ RSpec.describe PatchBranches::GitRepo do
       expect(repo.commit_height("0" * 40)).to be_nil
     end
   end
+
+  describe "timeouts, process groups, and budgets" do
+    before { fixture.commit(subject: "first", files: { "a.c" => "hello\n" }) }
+
+    it "kills a timed-out command and its child process group with TERM then KILL" do
+      pid_file = File.join(@dir, "child.pid")
+      # alias that ignores SIGTERM and spawns a background sleeper in the same pgroup
+      script = "trap '' TERM; sleep 30 & echo $! > #{pid_file}; wait"
+      stub_const("#{described_class}::TERM_GRACE", 0.2)
+      killed_calls = []
+      tracked = described_class.new(fixture.path, on_kill: ->(r, res) { killed_calls << [ r, res ] })
+
+      result = tracked.run("-c", "alias.hang=!sh -c #{Shellwords.escape(script)}", "hang", timeout: 0.2)
+
+      expect(result).not_to be_success
+      expect(result).to be_timed_out
+      expect(result).to be_killed
+      expect(result.output).to include("timed out")
+      expect(killed_calls.size).to eq(1)
+
+      child_pid = File.read(pid_file).to_i
+      expect(child_pid).to be > 0
+      # give OS a moment to finalize group kill
+      sleep 0.05
+      expect { Process.kill(0, child_pid) }.to raise_error(Errno::ESRCH)
+    end
+
+    it "terminates a grandchild holding stdout open after the parent exits" do
+      pid_file = File.join(@dir, "orphan.pid")
+      script = "sleep 30 & echo $! > #{pid_file}; exit 0"
+      stub_const("#{described_class}::DRAIN_GRACE", 0.2)
+      stub_const("#{described_class}::TERM_GRACE", 0.2)
+
+      result = repo.run("-c", "alias.leak=!sh -c #{Shellwords.escape(script)}", "leak", timeout: 5)
+
+      expect(result).to be_timed_out
+      expect(result).not_to be_success
+      orphan_pid = File.read(pid_file).to_i
+      sleep 0.05
+      expect { Process.kill(0, orphan_pid) }.to raise_error(Errno::ESRCH)
+    end
+
+    it "raises TimeoutError from run! and query helpers on timeout" do
+      timeout_result = described_class::Result.new("", "timed out", nil, true, nil)
+      allow(repo).to receive(:run).and_return(timeout_result)
+
+      expect { repo.run!("status") }.to raise_error(described_class::TimeoutError)
+      expect { repo.rev_parse("HEAD") }.to raise_error(described_class::TimeoutError)
+      expect { repo.blob_sha("HEAD", "a.c") }.to raise_error(described_class::TimeoutError)
+      expect { repo.blob_shas("HEAD", [ "a.c" ]) }.to raise_error(described_class::TimeoutError)
+      expect { repo.upstream_commit?("a" * 40) }.to raise_error(described_class::TimeoutError)
+      expect { repo.commit_time("a" * 40) }.to raise_error(described_class::TimeoutError)
+      expect { repo.commit_height("a" * 40) }.to raise_error(described_class::TimeoutError)
+      expect { repo.healthy_worktree? }.to raise_error(described_class::TimeoutError)
+    end
+
+    it "caps commands to the active deadline and lets independent budget override it" do
+      described_class.with_deadline(-1) do
+        expect(repo.run("rev-parse", "HEAD")).to be_timed_out
+        described_class.with_independent_budget(10) do
+          expect(repo.run("rev-parse", "HEAD")).to be_success
+        end
+      end
+    end
+  end
 end

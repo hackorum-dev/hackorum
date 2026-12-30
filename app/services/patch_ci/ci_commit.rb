@@ -23,6 +23,7 @@ module PatchCi
     # .gitmodules that hides them from diff
     def self.changed_paths(repo, from, to)
       result = repo.run("diff", "--name-only", "--no-renames", "--ignore-submodules=none", "-z", from, to, "--")
+      raise PatchBranches::GitRepo::TimeoutError, result.output if result.timed_out?
       result.stdout.split("\0") if result.success?
     end
 
@@ -30,7 +31,9 @@ module PatchCi
     # can contain any line, including a forged trailer. The paths are what
     # counts, plus the subject we write.
     def self.ours?(repo, parent, head)
-      return false unless repo.run("log", "-1", "--format=%s", head).stdout.start_with?(SUBJECT)
+      log = repo.run("log", "-1", "--format=%s", head)
+      raise PatchBranches::GitRepo::TimeoutError, log.output if log.timed_out?
+      return false unless log.success? && log.stdout.start_with?(SUBJECT)
 
       paths = changed_paths(repo, parent, head)
       paths.present? && paths.include?(STUB_PATH) && (paths - [ STUB_PATH, UPSTREAM_PATH ]).empty?

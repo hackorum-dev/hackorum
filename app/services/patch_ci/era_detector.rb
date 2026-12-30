@@ -43,6 +43,7 @@ module PatchCi
     def configure_source(sha)
       CONFIGURE_FILES.each do |path|
         result = @repo.run("show", "#{sha}:#{path}")
+        raise PatchBranches::GitRepo::TimeoutError, result.output if result.timed_out?
         return result.stdout if result.success?
       end
       nil

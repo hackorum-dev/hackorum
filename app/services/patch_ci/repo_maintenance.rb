@@ -9,12 +9,14 @@ module PatchCi
     Result = Struct.new(:ran, :fetch_error, :import_error, :skipped, keyword_init: true)
 
     def initialize(repo:, upstream_remote: "postgres", interval: DEFAULT_INTERVAL,
-                   importer_factory: nil, on_progress: -> { }, logger: Rails.logger)
+                   importer_factory: nil, on_progress: -> { }, stop_requested: -> { false },
+                   logger: Rails.logger)
       @repo = repo
       @upstream_remote = upstream_remote
       @interval = interval
       @importer_factory = importer_factory || method(:default_importer)
       @on_progress = on_progress
+      @stop_requested = stop_requested
       @logger = logger
       @last_run = nil
     end
@@ -31,6 +33,11 @@ module PatchCi
       # signal is due here too, not just at the start and end of a cycle
       @on_progress.call
       import_error, skipped = import!
+      @on_progress.call
+      unless @stop_requested.call
+        run_gc!
+        @on_progress.call
+      end
       Result.new(ran: true, fetch_error: fetch_error, import_error: import_error, skipped: skipped)
     end
 
@@ -39,10 +46,22 @@ module PatchCi
     # MasterSync only asks for master, every cycle. Tags and the stable
     # branches - everything release attribution reads - come from here.
     def fetch_upstream!
-      result = @repo.run("fetch", "--prune", "--tags", @upstream_remote)
+      result = @repo.run("fetch", "--prune", "--tags", @upstream_remote,
+                         timeout: PatchBranches::GitRepo::UPSTREAM_FETCH_TIMEOUT)
       return nil if result.success?
 
       clip(result.output).tap { |message| @logger.warn("repo maintenance: upstream fetch failed: #{message}") }
+    end
+
+    # Foreground auto-gc bounded by the maintenance timeout; GitRepo disables
+    # detached auto-gc on every normal git call so gc never races with recovery.
+    def run_gc!
+      result = @repo.run("-c", "gc.auto=6700", "-c", "gc.autoDetach=false",
+                         "gc", "--auto", "--quiet",
+                         timeout: PatchBranches::GitRepo::UPSTREAM_FETCH_TIMEOUT)
+      return if result.success?
+
+      @logger.warn("repo maintenance: gc failed: #{clip(result.output)}")
     end
 
     # Runs whatever the fetch outcome was: importing what we already have is

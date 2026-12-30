@@ -42,7 +42,8 @@ module PatchCi
 
       at = @now.call
       sha = build_commit(json, at)
-      result = @repo.run("push", "--force", @remote, "#{sha}:refs/heads/#{Config::SLUG_SYNC_BRANCH}")
+      result = @repo.run("push", "--force", @remote, "#{sha}:refs/heads/#{Config::SLUG_SYNC_BRANCH}",
+                         timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT)
       unless result.success?
         return Result.new(pushed: false, error: "push failed: #{result.output.slice(0, 500)}")
       end

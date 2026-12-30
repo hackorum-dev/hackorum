@@ -266,4 +266,12 @@ RSpec.describe PatchCi::PushGuard do
 
     expect(guard.check(row)).to eq("no era image for pg8")
   end
+
+  it "propagates GitRepo::TimeoutError instead of returning a refusal reason" do
+    base = branch_with_commit("t99_1")
+    row = record("t99_1", base)
+    allow(repo).to receive(:run).and_return(PatchBranches::GitRepo::Result.new("", "timed out", nil, true, nil))
+
+    expect { guard.check(row) }.to raise_error(PatchBranches::GitRepo::TimeoutError)
+  end
 end

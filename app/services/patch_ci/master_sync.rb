@@ -25,7 +25,8 @@ module PatchCi
     end
 
     def call
-      fetch = @repo.run("fetch", "--quiet", @upstream_remote, "master")
+      fetch = @repo.run("fetch", "--quiet", @upstream_remote, "master",
+                        timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT)
       # planning against a stale master is not fatal, but silence about it is.
       # Unthrottled, unlike the mirror warn below: every repeat means the sha
       # drifted another cycle further from reality, so the noise is the signal.
@@ -55,7 +56,8 @@ module PatchCi
     def mirror!(sha)
       return nil unless @mirror
 
-      result = @repo.run("push", @push_remote, "#{sha}:refs/heads/master")
+      result = @repo.run("push", @push_remote, "#{sha}:refs/heads/master",
+                         timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT)
       if result.success?
         @last_mirror_error = nil
         return nil

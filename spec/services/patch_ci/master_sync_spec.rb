@@ -10,8 +10,10 @@ RSpec.describe PatchCi::MasterSync do
   def repo(fetch: result(true), push: result(true), sha: master_sha,
            update_ref: result(true), ancestor: result(true))
     instance_double(PatchBranches::GitRepo).tap do |double|
-      allow(double).to receive(:run).with("fetch", "--quiet", "postgres", "master").and_return(fetch)
-      allow(double).to receive(:run).with("push", "origin", "#{sha}:refs/heads/master").and_return(push)
+      allow(double).to receive(:run).with("fetch", "--quiet", "postgres", "master",
+                                          timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT).and_return(fetch)
+      allow(double).to receive(:run).with("push", "origin", "#{sha}:refs/heads/master",
+                                          timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT).and_return(push)
       allow(double).to receive(:run).with("update-ref", "refs/heads/master", sha, anything).and_return(update_ref)
       allow(double).to receive(:run).with("merge-base", "--is-ancestor", anything, anything)
                                     .and_return(ancestor)
@@ -25,7 +27,8 @@ RSpec.describe PatchCi::MasterSync do
 
     outcome = described_class.new(git).call
 
-    expect(git).to have_received(:run).with("fetch", "--quiet", "postgres", "master")
+    expect(git).to have_received(:run).with("fetch", "--quiet", "postgres", "master",
+                                            timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT)
     expect(outcome.sha).to eq(master_sha)
     expect(outcome.fetch_failed).to be(false)
   end
@@ -34,7 +37,8 @@ RSpec.describe PatchCi::MasterSync do
   # back to the local master and freezes the planner on an ancient sha
   it "derives the master ref from the upstream remote" do
     git = repo
-    allow(git).to receive(:run).with("fetch", "--quiet", "upstream", "master").and_return(result(true))
+    allow(git).to receive(:run).with("fetch", "--quiet", "upstream", "master",
+                                     timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT).and_return(result(true))
     allow(git).to receive(:rev_parse).with("upstream/master").and_return(master_sha)
 
     outcome = described_class.new(git, upstream_remote: "upstream").call
@@ -45,7 +49,8 @@ RSpec.describe PatchCi::MasterSync do
 
   it "lets an explicit master ref win over the derived one" do
     git = repo
-    allow(git).to receive(:run).with("fetch", "--quiet", "upstream", "master").and_return(result(true))
+    allow(git).to receive(:run).with("fetch", "--quiet", "upstream", "master",
+                                     timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT).and_return(result(true))
     allow(git).to receive(:rev_parse).with("refs/heads/pinned").and_return(master_sha)
 
     outcome = described_class.new(git, upstream_remote: "upstream",
@@ -83,7 +88,8 @@ RSpec.describe PatchCi::MasterSync do
     git = repo
 
     expect(described_class.new(git).call.mirror_error).to be_nil
-    expect(git).to have_received(:run).with("push", "origin", "#{master_sha}:refs/heads/master")
+    expect(git).to have_received(:run).with("push", "origin", "#{master_sha}:refs/heads/master",
+                                            timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT)
   end
 
   it "reports a failed mirror push without raising, and warns only once while it stays the same" do
@@ -112,7 +118,8 @@ RSpec.describe PatchCi::MasterSync do
     syncer = described_class.new(git)
     expect { syncer.call }.to output(/first/).to_stderr
 
-    allow(git).to receive(:run).with("push", "origin", "#{master_sha}:refs/heads/master")
+    allow(git).to receive(:run).with("push", "origin", "#{master_sha}:refs/heads/master",
+                                     timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT)
                                .and_return(result(false, "second"))
 
     expect { syncer.call }.to output(/second/).to_stderr
@@ -125,11 +132,13 @@ RSpec.describe PatchCi::MasterSync do
     syncer = described_class.new(git)
     expect { syncer.call }.to output(/mirror push failed/).to_stderr
 
-    allow(git).to receive(:run).with("push", "origin", "#{master_sha}:refs/heads/master")
+    allow(git).to receive(:run).with("push", "origin", "#{master_sha}:refs/heads/master",
+                                     timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT)
                                .and_return(result(true))
     expect { syncer.call }.not_to output.to_stderr
 
-    allow(git).to receive(:run).with("push", "origin", "#{master_sha}:refs/heads/master")
+    allow(git).to receive(:run).with("push", "origin", "#{master_sha}:refs/heads/master",
+                                     timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT)
                                .and_return(result(false, "remote: Write access denied"))
 
     expect { syncer.call }.to output(/mirror push failed/).to_stderr
@@ -139,7 +148,7 @@ RSpec.describe PatchCi::MasterSync do
     git = repo
 
     expect(described_class.new(git, mirror: false).call.mirror_error).to be_nil
-    expect(git).not_to have_received(:run).with("push", "origin", anything)
+    expect(git).not_to have_received(:run).with("push", "origin", anything, any_args)
   end
 
   describe "the local master ref" do

@@ -9,21 +9,26 @@ module PatchCi
     end
 
     def push(record)
-      major = @detector.major_for(record.base_sha)
-      head = @builder.build(
-        branch: record.branch_name,
-        base_sha: record.base_sha,
-        on_master: record.on_master,
-        pg_major: major,
-        topic_id: record.topic_id,
-        slug: record.topic.slug,
-        message_index: message_index(record),
-        committed_at: record.message.created_at
-      )
+      prep_deadline = PatchBranches::GitRepo.current_prep_deadline ||
+                      (PatchBranches::GitRepo.monotonic_now + 30)
+      head = PatchBranches::GitRepo.with_deadline_at(prep_deadline) do
+        major = @detector.major_for(record.base_sha)
+        @builder.build(
+          branch: record.branch_name,
+          base_sha: record.base_sha,
+          on_master: record.on_master,
+          pg_major: major,
+          topic_id: record.topic_id,
+          slug: record.topic.slug,
+          message_index: message_index(record),
+          committed_at: record.message.created_at
+        )
+      end
 
       # refresh is always a force-push to the same name
       result = @repo.run("push", "--force", @remote,
-                         "#{record.branch_name}:refs/heads/#{record.branch_name}")
+                         "#{record.branch_name}:refs/heads/#{record.branch_name}",
+                         timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT)
       unless result.success?
         record.update!(ci_status: "push_failed",
                        ci_skip_reason: "push failed: #{clip(result.output)}")
