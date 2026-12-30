@@ -46,3 +46,27 @@
                     - else
                       span.text-muted —
 
+        h2.mt-4 List mail check
+        .table-responsive
+          table.table.table-striped.table-hover
+            thead.table-dark
+              tr
+                th Label
+                th Mode
+                th Log mode since
+                th Refused now
+                th Refused in total
+                th Last refused
+                th Counted in log mode
+            tbody
+              - @states.each do |s|
+                tr
+                  td= s.mailbox_label
+                  td= s.list_mail_mode
+                  td= s.list_mail_log_since&.strftime('%Y-%m-%d %H:%M:%S')
+                  td= s.refused_count
+                  td= s.refused_total
+                  td= s.refused_last_at&.strftime('%Y-%m-%d %H:%M:%S')
+                  td
+                    - ImapSyncState::LIST_MAIL_COUNTS.each do |key, label|
+                      div= "#{label}: #{s.list_mail_counts[key].to_i}"

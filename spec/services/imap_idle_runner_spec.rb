@@ -3,7 +3,8 @@
 require 'rails_helper'
 
 RSpec.describe ImapIdleRunner, type: :service do
-  let(:imap_client) { instance_double(Imap::Client) }
+  let(:imap_client) { instance_double(Imap::Client, folder?: false, folder_status: nil) }
+  let(:check) { list_mail_check("log") }
 
   before do
     # Ensure the advisory lock yields in tests
@@ -40,7 +41,7 @@ RSpec.describe ImapIdleRunner, type: :service do
       expect(imap_client).to receive(:idle_once).and_return(:timeout)
     allow(imap_client).to receive(:uids_after).with(101).and_return([])
 
-      runner = described_class.new(client: imap_client, label: 'INBOX')
+      runner = described_class.new(client: imap_client, label: 'INBOX', check: check)
       runner.run(max_cycles: 1, idle_timeout: 1)
 
       state.reload
@@ -61,7 +62,7 @@ RSpec.describe ImapIdleRunner, type: :service do
       allow(imap_client).to receive(:uids_after).with(0).and_return([ 301, 302 ])
       allow(imap_client).to receive(:uid_fetch_rfc822).with(301).and_raise(IOError, "connection closed")
 
-      runner = described_class.new(client: imap_client, label: 'INBOX')
+      runner = described_class.new(client: imap_client, label: 'INBOX', check: check)
       expect { runner.run(max_cycles: 0, idle_timeout: 1) }.to raise_error(IOError)
 
       expect(ImapSyncState.for_label('INBOX').reload.last_uid).to eq(0)
@@ -72,7 +73,7 @@ RSpec.describe ImapIdleRunner, type: :service do
       allow(imap_client).to receive(:uids_after).with(401).and_return([])
       allow(imap_client).to receive(:uid_fetch_rfc822).with(401).and_return(nil)
 
-      runner = described_class.new(client: imap_client, label: 'INBOX')
+      runner = described_class.new(client: imap_client, label: 'INBOX', check: check)
       runner.run(max_cycles: 0, idle_timeout: 1)
 
       expect(ImapSyncState.for_label('INBOX').reload.last_uid).to eq(401)
@@ -106,7 +107,7 @@ RSpec.describe ImapIdleRunner, type: :service do
       expect(imap_client).to receive(:idle_once).and_return(:timeout)
       allow(imap_client).to receive(:uids_after).with(203).and_return([])
 
-      runner = described_class.new(client: imap_client, label: "INBOX")
+      runner = described_class.new(client: imap_client, label: "INBOX", check: check)
       runner.run(max_cycles: 1, idle_timeout: 1)
 
       msg = Message.find_by(message_id: "uid-203@example.com")
@@ -134,12 +135,186 @@ RSpec.describe ImapIdleRunner, type: :service do
       expect(imap_client).to receive(:idle_once).and_return(:timeout)
       allow(imap_client).to receive(:uids_after).with(202).and_return([])
 
-      runner = described_class.new(client: imap_client, label: "INBOX")
+      runner = described_class.new(client: imap_client, label: "INBOX", check: check)
       runner.run(max_cycles: 1, idle_timeout: 1)
 
       expect(Message.find_by(message_id: "uid-202@example.com")).to be_nil
       state.reload
       expect(state.last_uid).to eq(202)
+    end
+  end
+
+  describe "list mail check" do
+    let!(:hackers) { create(:mailing_list, identifier: "pgsql-hackers", email: "pgsql-hackers@lists.postgresql.org") }
+    let!(:bugs) { create(:mailing_list, identifier: "pgsql-bugs", email: "pgsql-bugs@lists.postgresql.org") }
+    let(:imap) { FakeImap.new }
+    let(:state) { ImapSyncState.for_label("INBOX").reload }
+
+    def run(mode = "enforce", cycles: 1)
+      runner = described_class.new(client: imap, label: "INBOX", check: list_mail_check(mode))
+      allow(runner).to receive(:sleep)
+      runner.run(max_cycles: cycles, idle_timeout: 1)
+    end
+
+    def message(id = "a@example.com") = Message.find_by(message_id: id)
+
+    context "with enforce" do
+      it "imports marked mail into the list of the mark and keeps it in the inbox" do
+        imap.deliver("INBOX", list_mail(list: "pgsql-bugs", mark: true))
+        run
+        expect(message.mailing_lists).to eq([ bugs ])
+        expect(imap.mails("INBOX").size).to eq(1)
+        expect(state).to have_attributes(list_mail_mode: "enforce", list_mail_log_since: nil, refused_total: 0)
+      end
+
+      it "adds a list for each copy of a cross-post, in both orders" do
+        lists = %w[pgsql-hackers pgsql-bugs]
+        [ lists, lists.reverse ].each_with_index do |order, i|
+          order.each { |list| imap.deliver("INBOX", list_mail(list: list, id: "x#{i}@example.com", mark: true, to: "pgsql-hackers@lists.postgresql.org, pgsql-bugs@lists.postgresql.org")) }
+        end
+        run
+        expect([ message("x0@example.com"), message("x1@example.com") ]).to all(have_attributes(mailing_lists: contain_exactly(hackers, bugs)))
+      end
+
+      it "refuses mail without a mark, counts it and does not import it" do
+        run
+        imap.deliver("INBOX", list_mail(return_path: "x@example.com"))
+        run
+        expect(message).to be_nil
+        expect(imap.mails("INBOX")).to be_empty
+        expect(imap.mails("Refused").size).to eq(1)
+        expect(state).to have_attributes(refused_count: 1, refused_total: 1, last_uid: 1)
+        expect(state.refused_last_at).to be_within(1.minute).of(Time.current)
+      end
+
+      it "leaves mail that claims no list in the inbox" do
+        imap.deliver("INBOX", list_mail(return_path: "x@example.com", to: "receiver@hackorum.test"))
+        run
+        expect(Message.count).to eq(0)
+        expect(imap.mails("INBOX").size).to eq(1)
+      end
+
+      it "refuses the missing copy of a cross-post, the first copy stays imported" do
+        imap.deliver("INBOX", list_mail(mark: true))
+        imap.deliver("INBOX", list_mail(list: "pgsql-bugs"))
+        run
+        expect(message.mailing_lists).to eq([ hackers ])
+        expect(imap.mails("Refused").size).to eq(1)
+      end
+
+      it "tries the same mail again if the move fails" do
+        imap.deliver("INBOX", list_mail)
+        imap.deliver("INBOX", list_mail(id: "b@example.com", mark: true))
+        imap.before_move = -> { raise IOError, "closed" }
+        expect { run }.to raise_error(IOError)
+        expect(state.last_uid).to eq(0)
+        expect(imap.mails("INBOX").size).to eq(2)
+
+        imap.before_move = nil
+        run
+        expect(imap.mails("Refused").size).to eq(1)
+        expect(message("b@example.com")).to be_present
+      end
+
+      it "goes on after a move whose answer got lost, and still counts it" do
+        imap.deliver("INBOX", list_mail)
+        imap.after_move = -> { raise IOError, "closed" }
+        expect { run }.to raise_error(IOError)
+        imap.after_move = nil
+        run
+        expect(imap.mails("Refused").size).to eq(1)
+        expect(state.refused_total).to eq(1)
+        expect(state.refused_last_at).to be_present
+      end
+
+      it "takes marked mail out of Junk and imports it in the same round" do
+        imap.deliver("Junk", list_mail(mark: true))
+        imap.deliver("Junk", list_mail(id: "b@example.com"))
+        imap.deliver("Junk", list_mail(id: "c@example.com", return_path: "x@example.com"))
+        run(cycles: 0)
+        expect(message).to be_present
+        expect(imap.mails("INBOX").size).to eq(1)
+        expect(imap.mails("Refused").size).to eq(1)
+        expect(imap.mails("Junk").keys).to eq([ 3 ])
+      end
+
+      it "looks into Junk after each idle, without touching the time of the last ingest" do
+        run(cycles: 0)
+        ImapSyncState.update_all(updated_at: 1.day.ago)
+        imap.deliver("Junk", list_mail)
+        run
+        expect(imap.mails("Refused").size).to eq(1)
+        expect(state.updated_at).to be < 1.hour.ago
+      end
+
+      it "gives an account nothing for a From address that nothing proves" do
+        user = create(:user)
+        create(:alias, user: user, name: "Test", email: "test@example.com")
+        imap.deliver("INBOX", list_mail(mark: true, dkim: "other.org"))
+        imap.deliver("INBOX", list_mail(id: "b@example.com", mark: true))
+        run
+        expect(MessageReadRange.covering?(user: user, topic: message.topic, message_id: message.id)).to be(false)
+        expect(TopicStar.where(user: user).pluck(:topic_id)).to eq([ message("b@example.com").topic_id ])
+      end
+    end
+
+    context "with log" do
+      it "imports as before, moves nothing and counts what enforce would do" do
+        imap.deliver("INBOX", list_mail(return_path: "x@example.com"))
+        imap.deliver("INBOX", list_mail)
+        imap.deliver("INBOX", list_mail(id: "b@example.com", mark: true, to: "me@example.com"))
+        imap.deliver("INBOX", list_mail(id: "c@example.com", mark: true, dkim: ""))
+        imap.deliver("INBOX", list_mail(id: "d@example.com", mark: true))
+        imap.deliver("Junk", list_mail(id: "e@example.com", mark: true))
+        imap.deliver("Junk", list_mail(id: "f@example.com"))
+        imap.deliver("Junk", list_mail(id: "g@example.com", return_path: "x@example.com"))
+        run("log")
+
+        expect(Message.pluck(:message_id)).to contain_exactly("a@example.com", "c@example.com", "d@example.com")
+        expect(imap.mails("INBOX").size).to eq(5)
+        expect(imap.mails("Junk").size).to eq(3)
+        expect(imap).not_to be_folder("Refused")
+        expect(state.list_mail_counts).to eq("refused" => 1, "archived_unmarked" => 1, "marked_not_imported" => 1,
+                                             "untrusted_author" => 1, "junk_marked" => 1, "junk_unmarked" => 1)
+        expect(state.list_mail_log_since).to be_within(1.minute).of(Time.current)
+      end
+
+      it "keeps the lists of To and Cc and the trust in the author" do
+        user = create(:user)
+        create(:alias, user: user, name: "Test", email: "test@example.com")
+        imap.deliver("INBOX", list_mail(to: "pgsql-hackers@lists.postgresql.org, pgsql-bugs@lists.postgresql.org"))
+        run("log")
+        expect(message.mailing_lists).to contain_exactly(hackers, bugs)
+        expect(TopicStar.where(user: user)).to exist
+      end
+
+      it "imports even if the check itself fails" do
+        allow_any_instance_of(ListMail::Check).to receive(:inbox).and_raise("broken")
+        imap.deliver("INBOX", list_mail)
+        run("log")
+        expect(message).to be_present
+      end
+
+      it "keeps the start of the log mode and the counts over a restart" do
+        imap.deliver("INBOX", list_mail)
+        run("log")
+        ImapSyncState.update_all(list_mail_log_since: 20.days.ago)
+        run("log")
+        expect(state.list_mail_log_since).to be < 19.days.ago
+        expect(state.list_mail_counts).to eq("refused" => 1)
+      end
+
+      it "leaves Junk to a later enforce, also what it counted" do
+        imap.deliver("Junk", list_mail(mark: true, to: "me@example.com"))
+        imap.deliver("Junk", list_mail(id: "b@example.com", mark: true))
+        imap.deliver("Junk", list_mail(id: "c@example.com"))
+        run("log")
+        expect(Message.count).to eq(0)
+        run
+        expect(Message.pluck(:message_id)).to contain_exactly("a@example.com", "b@example.com")
+        expect(imap.mails("Refused").size).to eq(1)
+        expect(state).to have_attributes(list_mail_mode: "enforce", list_mail_log_since: nil)
+      end
     end
   end
 end

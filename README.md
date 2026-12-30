@@ -53,6 +53,7 @@ task imap
 Configure IMAP via `.env.development` (`IMAP_USERNAME`, `IMAP_PASSWORD`, `IMAP_MAILBOX_LABEL`, `IMAP_HOST`, `IMAP_PORT`, `IMAP_SSL`).
 
 Host, Port and ssl settings default to the gmail imap server.
+`LIST_MAIL_CHECK=log` is needed too: only our own mail server marks list mail, so `enforce` refuses mail from any other one.
 
 The imap worker will connect to the specified imap, fetch all messages with the given label, import them to the database, and mark them as "read" on the server.
 It should point to a label subscribed to the pg-hackers list.

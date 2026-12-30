@@ -12,10 +12,12 @@ class ImapIdleRunner
   def initialize(label: ENV["IMAP_MAILBOX_LABEL"],
                  client: nil,
                  ingestor: EmailIngestor.new,
+                 check: ListMail::Check.from_env,
                  logger: (defined?(Rails) ? Rails.logger : Logger.new($stdout)))
     @label = label
     @client = client || Imap::Client.new(mailbox: label)
     @ingestor = ingestor
+    @check = check
     @logger = logger
     @backoff = 1
     @stop = false
@@ -45,6 +47,7 @@ class ImapIdleRunner
 
   def main_loop(max_cycles:, idle_timeout:)
     cycles = 0
+    record_mode!
     connect!
     catch_up!
     loop do
@@ -61,7 +64,10 @@ class ImapIdleRunner
         end
         log_info(event: "idle", label: @label, result: res)
 
+        # first, what it moves to the inbox is imported right after
+        sync_junk!
         metrics = incremental_sync!
+        sync_refused!
         duration_ms = ((Time.now - cycle_started) * 1000).to_i
         update_state({
           last_cycle_duration_ms: duration_ms,
@@ -121,10 +127,73 @@ class ImapIdleRunner
   end
 
   def catch_up!
+    sync_refused!
+    sync_junk!
     loop do
       metrics = incremental_sync!
       break if metrics[:fetched_count].to_i == 0
     end
+    sync_refused!
+  end
+
+  def record_mode!
+    log_warn(event: "no_list_mark_key", message: "LIST_MARK_KEY is not set, no mail counts as delivered by a list") unless @check.key?
+    return if state.list_mail_mode == @check.mode
+
+    # a new mode looks at all of Junk again
+    attrs = { list_mail_mode: @check.mode, list_mail_log_since: nil, junk_last_uid: 0 }
+    attrs.merge!(list_mail_log_since: Time.current, list_mail_counts: {}) unless @check.enforce?
+    update_state(attrs)
+  end
+
+  def sync_refused!
+    status = @client.folder_status(ListMail::REFUSED) || { count: 0, total: 0 }
+    attrs = { refused_count: status[:count], refused_total: status[:total] }
+    attrs[:refused_last_at] = Time.current if state.refused_total && status[:total] > state.refused_total
+    update_state(attrs)
+  end
+
+  def sync_junk!
+    return unless @client.folder?(ListMail::JUNK)
+
+    @client.select_mailbox(ListMail::JUNK)
+    while (uids = @client.uids_after(state.junk_last_uid)).present?
+      uids.each { |uid| process_junk_uid(uid) }
+    end
+    @client.select_mailbox(@label)
+  end
+
+  def process_junk_uid(uid)
+    raw = @client.uid_peek(uid, "HEADER")&.fetch(:raw)
+    verdict = @check.junk(ListMail::IncomingMail.new(raw)) if raw
+    counter = nil
+    if verdict && @check.enforce?
+      log_verdict("junk", uid, verdict) unless verdict.action == :skip
+      @client.move(uid, @label) if verdict.action == :move
+      @client.move(uid, ListMail::REFUSED) if verdict.action == :refuse
+    elsif verdict && verdict.lists.any?
+      log_verdict("junk", uid, verdict)
+      counter = verdict.action == :move ? "junk_marked" : "junk_unmarked"
+    end
+    # not update!, updated_at stands for the inbox
+    update_state(junk_last_uid: uid, **count(counter))
+  rescue *TRANSIENT_ERRORS
+    raise
+  rescue => e
+    log_error(event: "junk_error", uid: uid, error_class: e.class.to_s, message: e.message)
+    update_state(junk_last_uid: uid, last_error: short_error(e))
+  end
+
+  def count(counter)
+    return {} unless counter
+
+    { list_mail_counts: state.list_mail_counts.merge(counter => state.list_mail_counts[counter].to_i + 1) }
+  end
+
+  def log_verdict(event, uid, verdict, incoming = nil)
+    log_warn({ event: event, mode: @check.mode, uid: uid, action: verdict.action, reason: verdict.reason,
+               lists: verdict.lists.map(&:identifier), message_id: incoming&.message_id,
+               envelope_sender: incoming&.envelope_sender }.compact)
   end
 
   def incremental_sync!
@@ -160,30 +229,8 @@ class ImapIdleRunner
       return { ingested: false, attachments: 0 }
     end
 
-    mail = Mail.new(raw)
-    mailing_lists = resolve_mailing_lists_from_mail(mail)
-    if mailing_lists.empty?
-      log_warn(event: "no_list_match", uid: uid, message_id: mail.message_id,
-               to: Array(mail.to).join(", "), cc: Array(mail.cc).join(", "),
-               subject: mail.subject, message: "Could not resolve mailing list from To/CC headers")
-      state.update!(last_uid: uid, last_checked_at: Time.now)
-      return { ingested: false, attachments: 0 }
-    end
-
-    msg = nil
-    ActiveRecord::Base.transaction do
-      msg = instrument("ingestor.ingest", uid: uid) do
-        @ingestor.ingest_raw(raw, mailing_list: mailing_lists.first, trust_date: true)
-      end
-      mailing_lists.drop(1).each do |ml|
-        MessageMailingList.find_or_create_by!(message: msg, mailing_list: ml) if msg
-      end
-    end
-
-    @client.mark_seen(uid)
-    state.update!(last_uid: uid, last_checked_at: Time.now, last_error: nil)
-    log_info(event: "ingest", uid: uid, message_id: msg&.message_id, duplicate: msg.nil?, attachments: (msg ? msg.attachments.count : 0))
-    { ingested: !msg.nil?, attachments: (msg ? msg.attachments.count : 0) }
+    incoming = ListMail::IncomingMail.new(raw)
+    @check.enforce? ? enforce(uid, incoming) : log_only(uid, incoming)
   rescue *TRANSIENT_ERRORS
     # connection trouble: retry this uid after reconnect instead of skipping it
     raise
@@ -193,13 +240,73 @@ class ImapIdleRunner
     { ingested: false, attachments: 0 }
   end
 
-  def resolve_mailing_lists_from_mail(mail)
-    all_addresses = []
-    all_addresses.concat(Array(mail.to)) if mail.to
-    all_addresses.concat(Array(mail.cc)) if mail.cc
+  def enforce(uid, incoming)
+    verdict = @check.inbox(incoming)
+    case verdict.action
+    when :import
+      import(uid, incoming, verdict.lists, trusted_author: verdict.trusted_author)
+    when :refuse
+      log_verdict("refused", uid, verdict, incoming)
+      @client.move(uid, ListMail::REFUSED)
+      skip(uid)
+    else
+      log_verdict("not_imported", uid, verdict, incoming)
+      skip(uid)
+    end
+  end
 
-    known_lists = MailingList.email_lookup_index
-    all_addresses.filter_map { |addr| known_lists[addr.to_s.downcase] }.uniq
+  # imports by To and Cc without a check, only counts what enforce would do
+  def log_only(uid, incoming)
+    lists = incoming.addressed_lists
+    verdict, counter = trial(uid, incoming, lists)
+    log_verdict("list_mail_trial", uid, verdict, incoming) if counter
+    if lists.empty?
+      log_warn(event: "no_list_match", uid: uid, message_id: incoming.message_id,
+               to: Array(incoming.mail.to).join(", "), cc: Array(incoming.mail.cc).join(", "),
+               subject: incoming.mail.subject, message: "Could not resolve mailing list from To/CC headers")
+      return skip(uid, counter: counter)
+    end
+
+    import(uid, incoming, lists, trusted_author: true, counter: counter)
+  end
+
+  def trial(uid, incoming, lists)
+    verdict = @check.inbox(incoming)
+    counter =
+      if verdict.action == :refuse then "refused"
+      elsif verdict.reason == "archived_delivery" then "archived_unmarked"
+      elsif verdict.action == :import && lists.empty? then "marked_not_imported"
+      elsif verdict.action == :import && !verdict.trusted_author then "untrusted_author"
+      end
+    [ verdict, counter ]
+  rescue *TRANSIENT_ERRORS
+    raise
+  rescue => e
+    log_error(event: "list_mail_trial_error", uid: uid, error_class: e.class.to_s, message: e.message)
+    [ nil, nil ]
+  end
+
+  def skip(uid, counter: nil)
+    state.update!(last_uid: uid, last_checked_at: Time.now, **count(counter))
+    { ingested: false, attachments: 0 }
+  end
+
+  def import(uid, incoming, mailing_lists, trusted_author:, counter: nil)
+    msg = nil
+    ActiveRecord::Base.transaction do
+      msg = instrument("ingestor.ingest", uid: uid) do
+        @ingestor.ingest_raw(incoming.raw, mailing_list: mailing_lists.first, trust_date: true, trusted_author: trusted_author)
+      end
+      mailing_lists.drop(1).each do |ml|
+        MessageMailingList.find_or_create_by!(message: msg, mailing_list: ml) if msg
+      end
+    end
+
+    @client.mark_seen(uid)
+    state.update!(last_uid: uid, last_checked_at: Time.now, last_error: nil, **count(counter))
+    log_info(event: "ingest", uid: uid, message_id: msg&.message_id, duplicate: msg.nil?, trusted_author: trusted_author,
+             attachments: (msg ? msg.attachments.count : 0))
+    { ingested: !msg.nil?, attachments: (msg ? msg.attachments.count : 0) }
   end
 
   def short_error(e)

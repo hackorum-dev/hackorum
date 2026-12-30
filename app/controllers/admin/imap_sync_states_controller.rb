@@ -15,7 +15,9 @@ class Admin::ImapSyncStatesController < Admin::BaseController
           :last_cycle_duration_ms, :last_fetched_count, :last_ingested_count,
           :last_duplicate_count, :last_attachment_count,
           :last_backlog_count, :consecutive_error_count, :last_error_class,
-          :last_error, :backoff_seconds, :created_at, :updated_at
+          :last_error, :backoff_seconds, :created_at, :updated_at,
+          :list_mail_mode, :list_mail_log_since, :list_mail_counts,
+          :refused_count, :refused_total, :refused_last_at
         ])
       end
     end

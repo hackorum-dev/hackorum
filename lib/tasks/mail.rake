@@ -15,4 +15,25 @@ namespace :mail do
   rescue MailConfig::Renderer::MissingFragment => e
     abort e.message
   end
+
+  desc "List mail that the IMAP worker refused (run it in the container of the IMAP worker)"
+  task refused: :environment do
+    entries = ListMail::RefusedFolder.new.entries
+    puts "none" if entries.empty?
+    entries.each do |e|
+      puts [ e.uid, e.received_at&.utc&.iso8601, e.envelope_sender.presence || "-", e.server.presence || "-", e.from, e.subject ].join(" | ")
+    end
+  rescue ListMail::RefusedFolder::Error => e
+    puts e.message
+  end
+
+  desc "Import a refused mail into a list: rails mail:accept MAIL_UID=<uid> LIST=<identifier>"
+  task accept: :environment do
+    uid = ENV["MAIL_UID"].to_s[/\A[1-9]\d*\z/] or abort "MAIL_UID=<uid from mail:refused> is missing"
+    list = MailingList.find_by(identifier: ENV["LIST"].to_s) or abort "LIST has to be one of #{MailingList.order(:identifier).pluck(:identifier).join(', ')}"
+    message = ListMail::RefusedFolder.new.accept(uid.to_i, list)
+    puts "imported #{message.message_id} into #{list.identifier}"
+  rescue ListMail::RefusedFolder::Error => e
+    abort e.message
+  end
 end

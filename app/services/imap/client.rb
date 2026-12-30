@@ -76,6 +76,36 @@ module Imap
       data.first.attr["RFC822"]
     end
 
+  # does not set \Seen
+  def uid_peek(uid, section = "")
+    ensure_imap!
+    data = @imap.uid_fetch(uid, [ "BODY.PEEK[#{section}]", "INTERNALDATE" ])
+    return nil if data.nil? || data.empty?
+    attrs = data.first.attr
+    return nil unless attrs["BODY[#{section}]"]
+    { raw: attrs["BODY[#{section}]"], received_at: Net::IMAP.decode_datetime(attrs["INTERNALDATE"]) }
+  end
+
+  def folder?(name)
+    ensure_imap!
+    @imap.list("", name).present?
+  end
+
+  # total: every mail that ever was in the folder. nil without the folder.
+  def folder_status(name)
+    return unless folder?(name)
+    status = @imap.status(name, %w[MESSAGES UIDNEXT])
+    { count: status["MESSAGES"], total: status["UIDNEXT"] - 1 }
+  end
+
+  # MOVE is one step on the server, a mail is never in both folders or in none
+  def move(uid, folder)
+    ensure_imap!
+    @imap.create(folder) unless folder?(folder)
+    @imap.uid_move(uid, folder)
+    true
+  end
+
   def mark_seen(uid)
     ensure_imap!
     @imap.uid_store(uid, "+FLAGS.SILENT", [ :Seen ])

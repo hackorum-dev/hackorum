@@ -96,6 +96,8 @@ Add to `inventory/group_vars/<env>/vault.yml` (all `vault_` prefixed). Required 
 - `postgres_password`, `umami_db_password`, `receiver_password`, `app_smtp_password`, `restic_password`: generate.
   `receiver_password` is reachable from the internet (IMAPS, webmail): 20+ random characters, asserted.
 - `roundcube_des_key`: exactly 24 characters (`openssl rand -hex 12`), asserted.
+- `list_mark_key`: 64 hex characters (`openssl rand -hex 32`), asserted. A different one on staging and prod.
+  `list_mark_key_previous` is optional, only while the key changes (see "Mail > List mail check").
 - `storagebox_user`, `storagebox_host`: Hetzner Robot. `storagebox_ssh_private_key`: new ed25519 key, public half uploaded to the box.
 - `healthchecks_backup_url`, `healthchecks_restore_url`, `healthchecks_monthly_url`: one check each in healthchecks.io.
   `healthchecks_mail_backup_url` is optional (hourly mail backup, empty = no ping).
@@ -175,8 +177,8 @@ when the repository variable `STAGING_WIPE_DRILL` is `true`. Enable it after the
 
 docker-mailserver 17 (Dovecot 2.4, Rspamd, Valkey, fail2ban) in the app compose stack. Config is rendered by the
 `hackorum` role into `/srv/hackorum/compose/mail.env`, `/srv/hackorum/dms/config/`
-(`dovecot.cf`, `postfix-main.cf`, `sender-login-app.pcre`, `fail2ban-jail.cf`,
-`rspamd/override.d/{multimap,dkim_signing,ratelimit,settings}.conf`) and `/srv/hackorum/dms/rspamd-lua/from_owner.lua`.
+(`dovecot.cf`, `postfix-main.cf`, `postfix-master.cf`, `sender-login-app.pcre`, `fail2ban-jail.cf`, `postgresql-domains.map`,
+`rspamd/override.d/{multimap,dkim_signing,ratelimit,settings}.conf`) and `/srv/hackorum/dms/rspamd-lua/{from_owner,list_mark}.lua`.
 System accounts: `receiver@<domain>` (imap_worker_local ingests it) and `app@<domain>` (Rails SMTP, port 587).
 `postmaster@` and `dmarc@` forward to the ACME email.
 
@@ -187,7 +189,8 @@ Accounts and aliases have two writers. Ansible writes only the system part, as f
 On a host where the final files do not exist yet the role copies the fragments, so the mailserver starts without Rails.
 Do not edit the final files by hand, the next render overwrites them.
 
-`postfix-main.cf`, `fail2ban-jail.cf`, `dovecot.cf` and the Lua file are only read when the container is created.
+`postfix-main.cf`, `postfix-master.cf`, `fail2ban-jail.cf`, `dovecot.cf`, `multimap.conf`, the list mark key and the Lua files
+are only read when the container is created.
 The role recreates the mailserver when one of them (or `sender-login-app.pcre`) changes (handler), a restart is not enough.
 The first run after this change fails at the secrets assert until the vault has `vault_roundcube_des_key`.
 
@@ -262,6 +265,53 @@ Follow the confirmation link, repeat per list. Then `/admin/imap_sync_states` sh
 `last_uid` and `sudo docker compose -f /srv/hackorum/compose/compose.yml logs imap_worker_local` shows ingests.
 `ImapWorkerIdle` fires (weekdays, after 6h without ingest) until the lists are subscribed.
 
+### List mail check
+
+rspamd marks mail that a list delivered (`list_mark.lua`: envelope sender of pglister, SPF, `receiver@` as the only recipient)
+with the header `X-Hackorum-List-Mark`, signed with `list_mark_key`. imap_worker_local checks the mark.
+Only these two containers have the key.
+`list_mail_domains` are the envelope domains that can get a mark, the lists themselves come from the database.
+
+`list_mail_check` in the group vars is the mode:
+
+- `log`: imports as before, moves nothing, only counts what `enforce` would do. `/admin/imap_sync_states` has the numbers,
+  the worker log the details. `ListMailCheckLogOnly` fires on prod after 14 days.
+- `enforce`: mail that claims a list without a valid mark goes to the folder `Refused`. The worker does not start without a key.
+
+A change of the mode works with `scope=deploy`. The key and everything else needs `scope=site`.
+
+Before the switch to `enforce` look at the numbers:
+
+- "Would be refused" and "Junk: list delivery without a mark" should only have mail that no list sent.
+  Real list mail there means that SPF or the key does not fit, find out why first.
+- "With a mark, not imported": the switch does not look at INBOX again, only at Junk. Import those mails by hand,
+  for example from the mbox of the list archive (`script/mbox_import.rb`).
+
+`ListMailRefused` fires when something is refused. Look at it and import it if it is real
+(both commands only work in the container of the worker, MAIL_UID is the first column):
+
+    C="sudo docker compose -f /srv/hackorum/compose/compose.yml"
+    $C exec imap_worker_local bin/rails mail:refused
+    $C exec imap_worker_local bin/rails mail:accept MAIL_UID=<uid> LIST=pgsql-hackers
+
+An accepted mail goes to the folder `Accepted`. The mbox import is not checked, it trusts its files.
+
+Change the key: put the old one into `vault_list_mark_key_previous`, a new one into `vault_list_mark_key`, run `scope=site`.
+Remove the previous one in a later run, when the worker has read all mail from before (`last_uid` moved on).
+
+`mail:refused` shows the address from the Received header of our Postfix. Mail from a login has none there
+(`login-received.pcre`), then the envelope sender is the login or `app@`.
+
+While rspamd is down or hangs, port 25 answers 4xx and the other server tries again later. The healthcheck of the
+mailserver (`check_mail.sh`) asks rspamd the way Postfix does, so autoheal restarts it.
+
+Checks after a change (the Lua rule also has a test, `luajit roles/hackorum/files/tests/list_mark_test.lua <rendered lua>`):
+
+    $C exec mailserver postconf -P smtpd/pass/milter_default_action     # tempfail
+    $C exec mailserver postconf -P sender-cleanup/unix/header_checks    # starts with login-received.pcre
+    $C exec mailserver rspamadm configdump options | grep soft_reject   # soft_reject_on_timeout = true
+    $C exec mailserver grep -c 'LIST_MARK(' /var/log/mail/rspamd.log    # grows with list mail
+
 ### Mailboxes
 
 Real mailboxes are granted in `/admin/mailboxes`, the owner sets the password in `/settings/mailbox`.
@@ -274,8 +324,8 @@ On staging only mailboxes of admins are rendered.
   `From:` header: the rspamd prefilter `FROM_OWNER_CHECK` (`from_owner.lua`) against `sender-login.map`, `app@` exempt.
   It fails closed: without the map no mailbox login can send (`rails mail:render` writes it), `app@` still can.
   rspamd notices a changed map within a few minutes, so a new alias cannot send right away.
-  Both this rule and the rate limit run in rspamd: while rspamd is down Postfix accepts mail without them
-  (`milter_default_action = accept`, DMS default), only the envelope check is left.
+  Both this rule and the rate limit run in rspamd: while rspamd is down Postfix accepts mail on 465 and 587 without them
+  (`milter_default_action = accept`, DMS default), only the envelope check is left. Port 25 answers 4xx then.
   The rule has a test, `luajit roles/hackorum/files/tests/from_owner_test.lua <rendered lua>` (CI runs it).
 - DMS runs authenticated mail through the `dkim` group only. `override.d/settings.conf` re-enables
   `FROM_OWNER_CHECK` and the ratelimit symbols for it. If they do not fire (see checks), the fallback is
@@ -343,12 +393,12 @@ snapshot as `latest`, which has no dumps).
 
 - Staging INBOX autoexpunges after 30 days (`dovecot.cf`). Prod keeps everything.
 - `receiver@` can be opened in a mail client (IMAPS 993) or the webmail with `receiver_password`.
-  Never with client-side filters: the worker only ingests what stays in INBOX.
+  Never with client-side filters: the worker only ingests what stays in INBOX (or is in Junk with a list mark).
   Folders also via doveadm in the mailserver container
   (`docker compose -f /srv/hackorum/compose/compose.yml exec mailserver ...`):
   `doveadm mailbox status -u receiver@<domain> messages '*'`,
   `doveadm fetch -u receiver@<domain> 'uid hdr.from hdr.subject' mailbox Junk all`,
-  `doveadm move -u receiver@<domain> INBOX mailbox Junk uid <uid>` (the worker only reads INBOX).
+  `doveadm move -u receiver@<domain> INBOX mailbox Junk uid <uid>`.
 - Message size limit 50 MB (`POSTFIX_MESSAGE_SIZE_LIMIT`, DMS also uses it for the Dovecot quota_mail_size).
 - `dovecot.cf` sets `ssl = yes` and `auth_allow_cleartext = yes` for imap_worker_local (plain IMAP on 143
   inside the compose network, not published). Dovecot 2.4 with DMS 17's `ssl = required` would refuse it.

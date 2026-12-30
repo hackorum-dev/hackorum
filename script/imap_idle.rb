@@ -15,7 +15,10 @@
 # - IMAP_PASSWORD: Gmail App Password (with 2FA enabled)
 # - IMAP_MAILBOX_LABEL: mailbox to read (INBOX for a dedicated account, or a Gmail label for a shared account)
 #
+# - LIST_MAIL_CHECK: log (import everything, count what has no list mark) or enforce (refuse it, needs LIST_MARK_KEY)
+#
 # Optional environment
+# - LIST_MARK_KEY, LIST_MARK_KEY_PREVIOUS: key of the list mark that rspamd adds
 # - IMAP_HOST (default: imap.gmail.com)
 # - IMAP_PORT (default: 993)
 # - IMAP_SSL  (default: true)

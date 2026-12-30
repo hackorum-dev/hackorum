@@ -36,6 +36,16 @@ groups:
         for: 15m
         labels: { severity: warning }
         annotations: { summary: "{{ $labels.host }} no list mail ingested for 6h on a weekday" }
+      # against the lowest value of the last hour: a gap (restart, restore) is not growth
+      - alert: ListMailRefused
+        expr: hackorum_list_mail_refused_messages - min_over_time(hackorum_list_mail_refused_messages[1h]) > 0
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} refused mail that claims to be from a list, see rails mail:refused" }
+      - alert: ListMailCheckLogOnly
+        expr: (time() - hackorum_list_mail_log_start_timestamp_seconds{host="prod"} > 14*86400) and hackorum_list_mail_log_start_timestamp_seconds > 0
+        for: 1h
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} list mail check is in log mode for more than 14 days" }
       - alert: BotGuardShedding
         expr: sum by (host) (rate(hackorum_bot_guard_shed_total{reason=~".*_cap"}[5m])) > 1
         for: 10m

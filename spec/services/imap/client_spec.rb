@@ -48,4 +48,22 @@ RSpec.describe Imap::Client, type: :service do
     expect(result).to eq(:activity)
     expect(yielded.size).to eq(1)
   end
+
+  describe 'folders' do
+    let(:client) { described_class.new(username: 'u', password: 'p', mailbox: 'INBOX').connect! }
+
+    it 'reads the number of mails now and of all time, nil without the folder' do
+      allow(imap_double).to receive(:list).with('', 'Refused').and_return([ double ], [])
+      allow(imap_double).to receive(:status).with('Refused', %w[MESSAGES UIDNEXT]).and_return({ 'MESSAGES' => 2, 'UIDNEXT' => 6 })
+      expect(client.folder_status('Refused')).to eq(count: 2, total: 5)
+      expect(client.folder_status('Refused')).to be_nil
+    end
+
+    it 'creates a missing folder before it moves a mail' do
+      allow(imap_double).to receive(:list).with('', 'Refused').and_return([], [ double ])
+      expect(imap_double).to receive(:create).with('Refused').once.ordered
+      expect(imap_double).to receive(:uid_move).with(7, 'Refused').twice
+      2.times { client.move(7, 'Refused') }
+    end
+  end
 end

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_30_090000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_30_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -572,6 +572,13 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_30_090000) do
     t.integer "consecutive_error_count", default: 0, null: false
     t.string "last_error_class"
     t.integer "backoff_seconds"
+    t.string "list_mail_mode"
+    t.datetime "list_mail_log_since"
+    t.jsonb "list_mail_counts", default: {}, null: false
+    t.bigint "junk_last_uid", default: 0, null: false
+    t.integer "refused_count"
+    t.bigint "refused_total"
+    t.datetime "refused_last_at"
     t.index ["mailbox_label"], name: "index_imap_sync_states_on_mailbox_label", unique: true
   end
 

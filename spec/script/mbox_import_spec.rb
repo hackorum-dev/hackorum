@@ -1,0 +1,45 @@
+# frozen_string_literal: true
+
+require "rails_helper"
+
+RSpec.describe "script/mbox_import.rb" do
+  let!(:list) { create(:mailing_list, identifier: "pgsql-hackers", email: "pgsql-hackers@lists.postgresql.org") }
+  let(:user) { create(:user) }
+
+  before { create(:alias, user: user, name: "Test", email: "test@example.com") }
+
+  def import(*mails)
+    Tempfile.create("mbox") do |f|
+      mails.each { |raw| f.write("From pgsql-hackers-owner+archive@lists.postgresql.org Fri Jan  2 12:00:00 2026\n", raw.delete("\r"), "\n") }
+      f.flush
+      saved = ARGV.dup
+      ARGV.replace([ "--list", "pgsql-hackers", f.path ])
+      with_env("LIST_MAIL_CHECK" => "enforce", "LIST_MARK_KEY" => nil) do
+        expect { load Rails.root.join("script/mbox_import.rb").to_s, true }.to output.to_stdout
+      end
+    ensure
+      ARGV.replace(saved)
+    end
+  end
+
+  def fetch_mail(raw)
+    imap = FakeImap.new
+    imap.deliver("INBOX", raw)
+    allow(AdvisoryLock).to receive(:with_lock).and_yield
+    ImapIdleRunner.new(client: imap, label: "INBOX", check: list_mail_check).run(max_cycles: 0)
+  end
+
+  it "trusts the file: no mark, no signature, also after the worker refused the mail" do
+    fetch_mail(list_mail)
+    expect(Message.count).to eq(0)
+    import(list_mail)
+    expect(Message.first).to have_attributes(message_id: "a@example.com", mailing_lists: [ list ])
+    expect(TopicStar.where(user: user, topic: Message.first.topic)).to exist
+  end
+
+  it "adds no star to a mail that the worker imported without trust in its author" do
+    fetch_mail(list_mail(mark: true, dkim: ""))
+    expect { import(list_mail) }.not_to change(Message, :count).from(1)
+    expect(TopicStar.count).to eq(0)
+  end
+end
