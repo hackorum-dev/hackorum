@@ -4,9 +4,12 @@ class ApplicationController < ActionController::Base
 
   around_action :track_page_load_time
   rescue_from ActiveRecord::RecordNotFound, with: :render_404
-  helper_method :current_user, :user_signed_in?, :current_admin?
+  helper_method :current_user, :user_signed_in?, :current_admin?, :pending_add_alias_verification?
   helper_method :activity_unread_count
   before_action :authorize_mini_profiler
+
+  PENDING_VERIFICATION_TOKEN_KEY = :pending_verification_token
+  RETURN_TO_VERIFY_KEY = :return_to_verify
 
   private
 
@@ -28,6 +31,39 @@ class ApplicationController < ActionController::Base
     session[:user_id] = user.id
     session[:auth_fp] = user.session_fingerprint
     user.update_columns(last_login_at: Time.current)
+  end
+
+  def sign_in_and_redirect(user, default_path:, notice:)
+    pending_token = session[PENDING_VERIFICATION_TOKEN_KEY]
+    usable_add_alias = pending_add_alias_token.present?
+
+    sign_in(user)
+
+    if usable_add_alias && pending_token.is_a?(String)
+      session[PENDING_VERIFICATION_TOKEN_KEY] = pending_token
+      return redirect_to verification_path
+    end
+
+    redirect_to default_path, notice: notice
+  end
+
+  def clear_pending_verification_session
+    session.delete(PENDING_VERIFICATION_TOKEN_KEY)
+    session.delete(RETURN_TO_VERIFY_KEY)
+  end
+
+  def pending_add_alias_token
+    raw = session[PENDING_VERIFICATION_TOKEN_KEY]
+    return nil unless session[RETURN_TO_VERIFY_KEY] && raw.is_a?(String)
+
+    token = UserToken.find_usable(raw, purpose: "add_alias")
+    return nil unless token && token.user&.verified? && token.user.deleted_at.nil?
+
+    token
+  end
+
+  def pending_add_alias_verification?
+    pending_add_alias_token.present?
   end
 
   def user_signed_in?

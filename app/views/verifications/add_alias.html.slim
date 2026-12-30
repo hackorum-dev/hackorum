@@ -1,0 +1,24 @@
+.session-page
+  .session-card
+    h1.session-title Confirm adding email address
+    p.session-text Confirm that you want to add this email address to your Hackorum account.
+
+    dl.session-details
+      div.session-detail-row
+        dt Email address
+        dd = @email
+      - if @display_name.present?
+        div.session-detail-row
+          dt Display name
+          dd = @display_name
+      div.session-detail-row
+        dt Account
+        dd = @account_label
+
+    = form_with url: verification_path, method: :post, data: { turbo: false }, class: 'session-form' do
+      = hidden_field_tag :token, @raw
+      .session-actions
+        = submit_tag 'Add email address', class: 'session-submit'
+
+    .session-links
+      = link_to 'Cancel', settings_account_path, class: 'session-link'

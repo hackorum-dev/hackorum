@@ -22,6 +22,9 @@ module Hackorum
     require_relative "../app/middleware/api_rate_limit_headers"
     config.middleware.insert_before ActionDispatch::ShowExceptions, ApiRateLimitHeaders
 
+    require_relative "../app/middleware/verification_security_headers"
+    config.middleware.insert_before ActionDispatch::ShowExceptions, VerificationSecurityHeaders
+
     require_relative "../app/middleware/site_method_override"
     config.middleware.swap Rack::MethodOverride, SiteMethodOverride
 

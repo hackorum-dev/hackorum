@@ -1,48 +1,188 @@
 class VerificationsController < ApplicationController
-  # GET /verify?token=...
+  INVALID_LINK_ALERT = "Invalid or expired verification link."
+  LEGACY_REGISTER_ALERT = "This registration link was created with an older signup flow and can no longer be used. Please register again."
+  SIGN_IN_FOR_ADD_ALIAS_NOTICE = "Please sign in to the existing account that requested adding this email address."
+  DIFFERENT_USER_ALERT = "This verification link belongs to a different user."
+  EMAIL_CLAIMED_REGISTER_ALERT = "This email is already claimed. Please sign in."
+  EMAIL_CLAIMED_ADD_ALIAS_ALERT = "Email is linked to another account. Delete that account first to release it."
+
+  before_action :set_verification_security_headers
+  rate_limit to: 10, within: 3.minutes, only: :create, name: "verify_create",
+    with: -> { redirect_to root_path, alert: "Too many attempts. Try again later." }
+
+  # GET /verify?token=... or GET /verify
   def show
-    raw = params[:token].to_s
-    token = UserToken.find_usable(raw)
-    return redirect_to root_path, alert: "Invalid or expired token" unless token
+    if params.key?(:token)
+      return accept_query_token
+    end
+
+    raw = session[PENDING_VERIFICATION_TOKEN_KEY].is_a?(String) ? session[PENDING_VERIFICATION_TOKEN_KEY] : nil
+    token = raw.present? ? UserToken.find_usable(raw) : nil
+    unless token
+      clear_pending_verification_session
+      return redirect_to root_path, alert: INVALID_LINK_ALERT
+    end
 
     case token.purpose
     when "register"
-      handle_register(token)
+      show_register(token, raw)
     when "add_alias"
-      handle_add_alias(token)
-    when "reset_password"
-      redirect_to edit_password_path(token: raw)
+      show_add_alias(token, raw)
     else
+      clear_pending_verification_session
       redirect_to root_path, alert: "Invalid token purpose"
     end
   end
 
+  # POST /verify
+  def create
+    raw = string_param(:token)
+    token = raw.present? ? UserToken.find_usable(raw) : nil
+    unless token
+      clear_pending_verification_session
+      return redirect_to root_path, alert: INVALID_LINK_ALERT
+    end
+
+    case token.purpose
+    when "register"
+      if token.user_id.present?
+        clear_pending_verification_session
+        return redirect_to new_registration_path, alert: LEGACY_REGISTER_ALERT
+      end
+      complete_register(token, raw)
+    when "add_alias"
+      complete_add_alias(token, raw)
+    else
+      clear_pending_verification_session
+      redirect_to root_path, alert: "Invalid token purpose"
+    end
+  end
+
+  # DELETE /verify
+  def destroy
+    clear_pending_verification_session
+    redirect_to new_session_path, notice: "Pending email verification cancelled."
+  end
+
   private
 
-  def handle_register(token)
-    user = token.user
-    if user.nil? || user.verified? || user.deleted_at.present?
-      return redirect_to root_path, alert: "Invalid or expired token"
+  def set_verification_security_headers
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+  end
+
+  def string_param(key)
+    val = params[key]
+    val.is_a?(String) ? val : nil
+  end
+
+  def accept_query_token
+    raw = string_param(:token)
+    token = raw.present? ? UserToken.find_usable(raw) : nil
+    unless token
+      clear_pending_verification_session
+      return redirect_to root_path, alert: INVALID_LINK_ALERT
     end
 
-    existing_aliases = Alias.by_email(token.email)
-    if Alias.claimed_by_other?(token.email, user)
-      return redirect_to new_session_path, alert: "This email is already claimed. Please sign in."
-    end
-
-    metadata = JSON.parse(token.metadata || "{}") rescue {}
-
-    ActiveRecord::Base.transaction do
-      token.consume!
-      archive_person = Person.find_by_email(token.email)
-      if archive_person && archive_person.id != user.person_id
-        placeholder = user.person
-        user.update!(person: archive_person)
-        placeholder.destroy! unless placeholder.aliases.exists?
+    case token.purpose
+    when "reset_password"
+      clear_pending_verification_session
+      redirect_to edit_password_path(token: raw)
+    when "register"
+      clear_pending_verification_session
+      if token.user_id.present?
+        return redirect_to new_registration_path, alert: LEGACY_REGISTER_ALERT
       end
-      person = user.person
-      user.update!(verified_at: Time.current)
+      session[PENDING_VERIFICATION_TOKEN_KEY] = raw
+      redirect_to verification_path
+    when "add_alias"
+      clear_pending_verification_session
+      unless active_token_user?(token.user)
+        return redirect_to root_path, alert: INVALID_LINK_ALERT
+      end
+      session[PENDING_VERIFICATION_TOKEN_KEY] = raw
+      redirect_to verification_path
+    else
+      clear_pending_verification_session
+      redirect_to root_path, alert: "Invalid token purpose"
+    end
+  end
 
+  def show_register(token, raw)
+    if token.user_id.present?
+      clear_pending_verification_session
+      return redirect_to new_registration_path, alert: LEGACY_REGISTER_ALERT
+    end
+
+    if Alias.claimed_by_other?(token.email, nil)
+      clear_pending_verification_session
+      return redirect_to new_session_path, alert: EMAIL_CLAIMED_REGISTER_ALERT
+    end
+
+    prepare_register_form(token, raw)
+    render :register
+  end
+
+  def show_add_alias(token, raw)
+    user = token.user
+    unless active_token_user?(user)
+      clear_pending_verification_session
+      return redirect_to root_path, alert: INVALID_LINK_ALERT
+    end
+
+    unless user_signed_in?
+      session[PENDING_VERIFICATION_TOKEN_KEY] = raw
+      session[RETURN_TO_VERIFY_KEY] = true
+      return redirect_to new_session_path, notice: SIGN_IN_FOR_ADD_ALIAS_NOTICE
+    end
+
+    if current_user.id != user.id
+      clear_pending_verification_session
+      return redirect_to settings_account_path, alert: DIFFERENT_USER_ALERT
+    end
+
+    if Alias.claimed_by_other?(token.email, current_user)
+      clear_pending_verification_session
+      return redirect_to settings_account_path, alert: EMAIL_CLAIMED_ADD_ALIAS_ALERT
+    end
+
+    metadata = parse_metadata(token)
+    @raw = raw
+    @email = token.email
+    @display_name = metadata["name"].presence
+    @account_label = account_label_for(current_user)
+    render :add_alias
+  end
+
+  def complete_register(token, raw)
+    username = string_param(:username)
+    name = string_param(:name)
+    password = string_param(:password)
+    password_confirmation = string_param(:password_confirmation).to_s
+
+    outcome = nil
+    EmailClaimLock.with_lock(token.email) do |normalized_email|
+      if Alias.claimed_by_other?(normalized_email, nil)
+        outcome = :claimed
+        raise ActiveRecord::Rollback
+      end
+
+      token.consume!
+      cleanup_legacy_unverified_for_email!(normalized_email)
+      UserToken.consume_for_email!(normalized_email)
+
+      archive_person = Person.find_by_email(normalized_email)
+      person = archive_person || Person.create!
+      user = User.new(
+        person: person,
+        username: username,
+        password: password,
+        password_confirmation: password_confirmation,
+        verified_at: Time.current
+      )
+      user.save!(context: :registration)
+
+      existing_aliases = Alias.by_email(normalized_email)
       if existing_aliases.exists?
         existing_aliases.find_each do |al|
           person.attach_alias!(al, user: user)
@@ -53,64 +193,171 @@ class VerificationsController < ApplicationController
           person.update!(default_alias_id: primary.id) if primary
         end
       else
-        name = metadata["name"].presence || token.email
-        al = Alias.create!(person: person, user: user, name: name, email: token.email, verified_at: Time.current)
+        display_name = name.presence || normalized_email
+        al = Alias.create!(person: person, user: user, name: display_name, email: normalized_email, verified_at: Time.current)
         person.update!(default_alias_id: al.id) if person.default_alias_id.nil?
       end
+
+      outcome = :ok
     end
 
-    sign_in(user)
-    redirect_to root_path, notice: "Registration complete. You are signed in."
+    if outcome == :claimed
+      clear_pending_verification_session
+      return redirect_to new_session_path, alert: EMAIL_CLAIMED_REGISTER_ALERT
+    end
+
+    clear_pending_verification_session
+    redirect_to new_session_path, notice: "Registration complete. Please sign in."
   rescue UserToken::AlreadyConsumed
-    redirect_to root_path, alert: "Invalid or expired token"
+    clear_pending_verification_session
+    redirect_to root_path, alert: INVALID_LINK_ALERT
   rescue ActiveRecord::RecordInvalid => e
-    Rails.logger.warn("Registration verification failed for token #{token.id}: #{e.message}")
-    redirect_to root_path, alert: "Could not complete registration. Please try the link again."
+    prepare_register_form(token, raw, username: username, name: name)
+    flash.now[:alert] = e.record.errors.full_messages.to_sentence.presence || "Could not complete registration."
+    render :register, status: :unprocessable_content
+  rescue ActiveRecord::RecordNotUnique => e
+    prepare_register_form(token, raw, username: username, name: name)
+    flash.now[:alert] = if e.message.include?("index_aliases_")
+      "Could not complete registration due to a concurrent update. Please try again."
+    else
+      "Username is already taken."
+    end
+    render :register, status: :unprocessable_content
+  rescue ActiveRecord::Deadlocked
+    Rails.logger.warn("Registration verification deadlocked for token #{token.id}")
+    prepare_register_form(token, raw, username: username, name: name)
+    flash.now[:alert] = "Could not complete registration due to a concurrent update. Please try again."
+    render :register, status: :unprocessable_content
   end
 
-  def handle_add_alias(token)
+  def complete_add_alias(token, raw)
     user = token.user
-    return redirect_to root_path, alert: "Invalid token user" unless user
-    person = user.person || Person.create!
-    user.update!(person_id: person.id) if user.person_id.nil?
-
-    if user_signed_in? && current_user.id != user.id
-      return redirect_to settings_account_path, alert: "This verification link belongs to a different user."
+    unless active_token_user?(user)
+      clear_pending_verification_session
+      return redirect_to root_path, alert: INVALID_LINK_ALERT
     end
 
-    email = token.email
-    if Alias.claimed_by_other?(email, user)
-      return redirect_to settings_account_path, alert: "Email is linked to another account. Delete that account first to release it."
+    unless user_signed_in?
+      session[PENDING_VERIFICATION_TOKEN_KEY] = raw
+      session[RETURN_TO_VERIFY_KEY] = true
+      return redirect_to new_session_path, notice: SIGN_IN_FOR_ADD_ALIAS_NOTICE
     end
 
-    metadata = JSON.parse(token.metadata || "{}") rescue {}
+    if current_user.id != user.id
+      clear_pending_verification_session
+      return redirect_to settings_account_path, alert: DIFFERENT_USER_ALERT
+    end
+
+    metadata = parse_metadata(token)
     name = metadata["name"].presence
 
-    ActiveRecord::Base.transaction do
+    outcome = nil
+    EmailClaimLock.with_lock(token.email, target_user: current_user) do |normalized_email|
+      unless active_token_user?(current_user)
+        outcome = :invalid
+        raise ActiveRecord::Rollback
+      end
+
+      if Alias.claimed_by_other?(normalized_email, current_user)
+        outcome = :claimed
+        raise ActiveRecord::Rollback
+      end
+
       token.consume!
-      aliases = Alias.by_email(email)
+      UserToken.consume_for_email!(normalized_email)
+
+      person = current_user.person || Person.create!
+      current_user.update!(person_id: person.id) if current_user.person_id.nil?
+
+      aliases = Alias.by_email(normalized_email)
       if aliases.exists?
-        # Associate all existing aliases with this email
         aliases.find_each do |al|
-          person.attach_alias!(al, user: user)
+          person.attach_alias!(al, user: current_user)
           al.update_columns(verified_at: Time.current)
         end
-        # If a name was provided and no existing alias has that name, create a new alias
         if name.present? && !aliases.where(name: name).exists?
-          Alias.create!(person: person, user: user, name: name, email: email, verified_at: Time.current)
+          Alias.create!(person: person, user: current_user, name: name, email: normalized_email, verified_at: Time.current)
         end
       else
-        # No existing aliases - create new one with provided name
-        al = Alias.create!(person: person, user: user, name: name, email: email, verified_at: Time.current)
+        al = Alias.create!(person: person, user: current_user, name: name, email: normalized_email, verified_at: Time.current)
         person.update!(default_alias_id: al.id) if person.default_alias_id.nil?
       end
+
+      outcome = :ok
     end
 
+    case outcome
+    when :invalid
+      clear_pending_verification_session
+      return redirect_to root_path, alert: INVALID_LINK_ALERT
+    when :claimed
+      clear_pending_verification_session
+      return redirect_to settings_account_path, alert: EMAIL_CLAIMED_ADD_ALIAS_ALERT
+    end
+
+    clear_pending_verification_session
     redirect_to settings_account_path, notice: "Email added and verified."
   rescue UserToken::AlreadyConsumed
-    redirect_to root_path, alert: "Invalid or expired token"
+    clear_pending_verification_session
+    redirect_to root_path, alert: INVALID_LINK_ALERT
   rescue ActiveRecord::RecordInvalid => e
     Rails.logger.warn("Email verification failed for token #{token.id}: #{e.message}")
     redirect_to settings_account_path, alert: "Could not add email: #{e.record.errors.full_messages.to_sentence}"
+  rescue ActiveRecord::RecordNotUnique
+    Rails.logger.warn("Email verification hit unique constraint for token #{token.id}")
+    prepare_add_alias_form(token, raw, name)
+    flash.now[:alert] = "Could not add email due to a concurrent update. Please try again."
+    render :add_alias, status: :unprocessable_content
+  rescue ActiveRecord::Deadlocked
+    Rails.logger.warn("Email verification deadlocked for token #{token.id}")
+    prepare_add_alias_form(token, raw, name)
+    flash.now[:alert] = "Could not add email due to a concurrent update. Please try again."
+    render :add_alias, status: :unprocessable_content
+  end
+
+  def cleanup_legacy_unverified_for_email!(email)
+    legacy_user_ids = UserToken.where(purpose: "register").for_email(email)
+                               .where.not(user_id: nil).distinct.pluck(:user_id)
+    return if legacy_user_ids.empty?
+
+    User.unverified.where(id: legacy_user_ids, deleted_at: nil).find_each do |old_user|
+      next if old_user.aliases.exists?
+
+      placeholder = old_user.person
+      UserToken.where(user_id: old_user.id).delete_all
+      old_user.destroy!
+      if placeholder && !placeholder.aliases.exists? && !User.where(person_id: placeholder.id).exists?
+        placeholder.destroy!
+      end
+    end
+  end
+
+  def prepare_add_alias_form(token, raw, display_name)
+    @raw = raw
+    @email = token.email
+    @display_name = display_name
+    @account_label = account_label_for(current_user)
+  end
+
+  def prepare_register_form(token, raw, username: nil, name: nil)
+    @raw = raw
+    @email = token.email
+    @needs_display_name = !Alias.by_email(token.email).exists?
+    @username = username
+    @name = name
+  end
+
+  def active_token_user?(user)
+    user.present? && user.verified? && user.deleted_at.nil?
+  end
+
+  def parse_metadata(token)
+    JSON.parse(token.metadata || "{}")
+  rescue JSON::ParserError
+    {}
+  end
+
+  def account_label_for(user)
+    user.username.presence || user.primary_alias&.email.presence || "account ##{user.id}"
   end
 end

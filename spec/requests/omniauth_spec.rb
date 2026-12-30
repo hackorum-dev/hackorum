@@ -200,4 +200,29 @@ RSpec.describe 'OmniAuth Google', type: :request do
     sign_in_with_google
     expect(response).to redirect_to(root_path)
   end
+
+  it 'consumes pending register and add_alias tokens on google signup and linking' do
+    other = create(:user, password: 'secret', password_confirmation: 'secret')
+    attach_verified_alias(other, email: 'other-tok@example.com')
+
+    reg_tok, = UserToken.issue!(purpose: 'register', email: ' GoogleNew@Example.com ', ttl: 24.hours)
+    add_tok, = UserToken.issue!(purpose: 'add_alias', user: other, email: 'googlenew@example.com', ttl: 1.hour)
+
+    mock_google_oauth(uid: 'uid-tok-signup', email: ' GOOGLENEW@example.com ')
+    sign_in_with_google
+    expect(response).to redirect_to(root_path)
+    expect(reg_tok.reload).to be_consumed
+    expect(add_tok.reload).to be_consumed
+
+    sign_out
+    sign_in_with_password(email: 'other-tok@example.com')
+    link_reg, = UserToken.issue!(purpose: 'register', email: 'linktok@example.com', ttl: 24.hours)
+    link_add, = UserToken.issue!(purpose: 'add_alias', user: other, email: ' LinkTok@Example.com ', ttl: 1.hour)
+
+    mock_google_oauth(uid: 'uid-tok-link', email: 'LINKTOK@example.com')
+    sign_in_with_google(link: true)
+    expect(response).to redirect_to(settings_account_path)
+    expect(link_reg.reload).to be_consumed
+    expect(link_add.reload).to be_consumed
+  end
 end

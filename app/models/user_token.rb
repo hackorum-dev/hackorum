@@ -2,6 +2,8 @@ class UserToken < ApplicationRecord
   class AlreadyConsumed < StandardError; end
 
   PURPOSES = %w[register add_alias reset_password].freeze
+  REGISTER_TTL = 24.hours
+  ADD_ALIAS_TTL = 1.hour
 
   belongs_to :user, optional: true
 
@@ -10,6 +12,7 @@ class UserToken < ApplicationRecord
   validates :expires_at, presence: true
 
   scope :unconsumed, -> { where(consumed_at: nil) }
+  scope :for_email, ->(email) { where("lower(trim(email)) = lower(trim(?))", email) }
 
   def consumed?
     consumed_at.present?
@@ -22,9 +25,16 @@ class UserToken < ApplicationRecord
   # Atomic; call inside the transaction doing the token's action so a failure keeps it usable.
   def consume!
     now = Time.current
-    claimed = self.class.unconsumed.where(id: id).update_all(consumed_at: now, updated_at: now)
+    claimed = self.class.unconsumed.where(id: id).where("expires_at > ?", now)
+                        .update_all(consumed_at: now, updated_at: now)
     raise AlreadyConsumed if claimed.zero?
     self.consumed_at = now
+  end
+
+  def self.consume_for_email!(email)
+    now = Time.current
+    unconsumed.where(purpose: %w[register add_alias]).for_email(email)
+              .update_all(consumed_at: now, updated_at: now)
   end
 
   def self.issue!(purpose:, email: nil, user: nil, ttl: 1.hour, metadata: nil)

@@ -41,22 +41,23 @@ class Admin::UsersController < Admin::BaseController
   end
 
   def add_email
-    email = params[:email].to_s.strip.downcase
+    email = EmailNormalizer.normalize(params[:email].is_a?(String) ? params[:email] : nil)
     if email.blank?
       return redirect_to admin_users_path, alert: "Email address is required."
     end
 
-    person = @user.person || Person.create!
-    @user.update!(person_id: person.id) if @user.person_id.nil?
+    outcome = nil
+    EmailClaimLock.with_lock(email, target_user: @user) do |normalized_email|
+      if Alias.claimed_by_other?(normalized_email, @user)
+        outcome = :claimed
+        raise ActiveRecord::Rollback
+      end
 
-    aliases = Alias.by_email(email)
+      person = @user.person || Person.create!
+      @user.update!(person_id: person.id) if @user.person_id.nil?
 
-    if Alias.claimed_by_other?(email, @user)
-      return redirect_to admin_users_path, alert: "Email is linked to another account. Cannot associate."
-    end
-
-    if aliases.exists?
-      ApplicationRecord.transaction do
+      aliases = Alias.by_email(normalized_email)
+      if aliases.exists?
         aliases.find_each do |al|
           person.attach_alias!(al, user: @user)
           al.update_columns(verified_at: Time.current)
@@ -65,22 +66,29 @@ class Admin::UsersController < Admin::BaseController
         AdminEmailChange.create!(
           performed_by: current_user,
           target_user: @user,
-          email: email,
+          email: normalized_email,
           aliases_attached: aliases.count,
           created_new_alias: false
         )
-      end
-    else
-      al = Alias.create!(person: person, user: @user, name: email, email: email, verified_at: Time.current)
-      person.update!(default_alias_id: al.id) if person.default_alias_id.nil?
+      else
+        al = Alias.create!(person: person, user: @user, name: normalized_email, email: normalized_email, verified_at: Time.current)
+        person.update!(default_alias_id: al.id) if person.default_alias_id.nil?
 
-      AdminEmailChange.create!(
-        performed_by: current_user,
-        target_user: @user,
-        email: email,
-        aliases_attached: 0,
-        created_new_alias: true
-      )
+        AdminEmailChange.create!(
+          performed_by: current_user,
+          target_user: @user,
+          email: normalized_email,
+          aliases_attached: 0,
+          created_new_alias: true
+        )
+      end
+
+      UserToken.consume_for_email!(normalized_email)
+      outcome = :ok
+    end
+
+    if outcome == :claimed
+      return redirect_to admin_users_path, alert: "Email is linked to another account. Cannot associate."
     end
 
     redirect_to admin_users_path, notice: "Email #{email} has been associated with #{@user.username || 'the user'}."

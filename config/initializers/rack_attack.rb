@@ -23,7 +23,7 @@ class Rack::Attack
     ip_bucket((req.env["action_dispatch.remote_ip"] || req.ip).to_s)
   end
 
-  LOGIN_POSTS = %w[/session /registration /registration/resend /password].freeze
+  LOGIN_POSTS = %w[/session /registration /verify /password].freeze
 
   throttle(ApiRateLimitHeaders::TOKEN_THROTTLE, limit: ->(_req) { Rails.configuration.x.api_rate_limit.token }, period: PERIOD) do |req|
     api_token(req)&.id

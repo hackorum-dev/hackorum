@@ -1,0 +1,9 @@
+Hackorum account <%= @account_label %> requested to add this email address (<%= @email %>) to their account.
+
+To confirm adding <%= @email %> to <%= @account_label %>, open the link below while signed in as <%= @account_label %> and confirm on the page:
+
+<%= @token_url %>
+
+This link expires in 1 hour.
+
+If you did not request this, you can ignore this email. No email address will be added unless you sign in as <%= @account_label %> and confirm.

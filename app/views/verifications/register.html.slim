@@ -1,0 +1,36 @@
+.session-page
+  .session-card
+    h1.session-title Complete your registration
+    p.session-text
+      | Creating a Hackorum account for
+      strong< = @email
+      | .
+
+    - if user_signed_in?
+      .session-notice
+        p
+          | You are currently signed in as
+          strong< = current_user.username.presence || current_user.primary_alias&.email
+          | . Creating a new account will not replace your current session.
+
+    = form_with url: verification_path, method: :post, data: { turbo: false }, class: 'session-form' do
+      = hidden_field_tag :token, @raw
+      .session-field
+        = label_tag :username, 'Username', class: 'visually-hidden'
+        = text_field_tag :username, @username, placeholder: 'username', pattern: '[A-Za-z0-9_.-]+', required: true, autocomplete: 'username', class: 'session-input'
+        small.session-hint Allowed: letters, numbers, _, -, .
+      - if @needs_display_name
+        .session-field
+          = label_tag :name, 'Display name (optional)', class: 'visually-hidden'
+          = text_field_tag :name, @name, placeholder: 'Your display name (optional)', autocomplete: 'name', class: 'session-input'
+      .session-field
+        = label_tag :password, 'Password', class: 'visually-hidden'
+        = password_field_tag :password, nil, placeholder: 'Password', required: true, autocomplete: 'new-password', class: 'session-input'
+      .session-field
+        = label_tag :password_confirmation, 'Confirm password', class: 'visually-hidden'
+        = password_field_tag :password_confirmation, nil, placeholder: 'Confirm password', required: true, autocomplete: 'new-password', class: 'session-input'
+      .session-actions
+        = submit_tag 'Create account', class: 'session-submit'
+
+    .session-links
+      = link_to 'Cancel', root_path, class: 'session-link'

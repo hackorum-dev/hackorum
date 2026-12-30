@@ -17,7 +17,7 @@ Use this when you want to connect multiple addresses to the same account (for ex
 1. (Optional) Go to **Settings → Password** and set a password.
 2. Go to **Settings → Account & Emails**.
 3. Under **Email addresses**, add your second email and click **Send verification**.
-4. Verify the email via the link you receive.
+4. Open the verification link you receive while signed in to this account and confirm adding the email address.
 5. Repeat for any additional addresses you have used.
 
 These options keep everything in one account and ensure your mailing list activity is correctly attributed, regardless of which address you used.

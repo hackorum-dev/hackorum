@@ -7,7 +7,6 @@ RSpec.describe 'Emails management', type: :request do
 
   def sign_in(email:, password: 'secret')
     post session_path, params: { email: email, password: password }
-    expect(response).to redirect_to(root_path)
   end
 
   def attach_verified_alias(user, email:, primary: true)
@@ -19,204 +18,509 @@ RSpec.describe 'Emails management', type: :request do
     al
   end
 
-  it 'sends verification for adding a new email and attaches on verify' do
-    user = create(:user, password: 'secret', password_confirmation: 'secret')
-    attach_verified_alias(user, email: 'me@example.com')
+  def extract_raw_token_from_mailer(mail = ActionMailer::Base.deliveries.last)
+    expect(mail).to be_present
+    url = mail.body.encoded[%r{https?://[^\s]+}]
+    Rack::Utils.parse_query(URI.parse(url).query)['token']
+  end
 
-    sign_in(email: 'me@example.com')
+  describe 'add_alias verification security' do
+    it 'names the action, email and requesting account in the verification mail (including primary email fallback)' do
+      user = create(:user, username: 'alice_dev', password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(user, email: 'alice@example.com')
+      sign_in(email: 'alice@example.com')
 
-    perform_enqueued_jobs do
+      post settings_emails_path, params: { email: 'alice-work@example.com', name: 'Alice Work' }
+      mail = ActionMailer::Base.deliveries.last
+      expect(mail.subject).to match(/adding this email/i)
+      expect(mail.body.encoded).to include('alice_dev')
+      expect(mail.body.encoded).to include('alice-work@example.com')
+      expect(mail.body.encoded).to match(/signed in as alice_dev/i)
+      expect(mail.body.encoded).to match(/1 hour/i)
+      expect(mail.body.encoded).to match(/ignore this email/i)
+
+      # Google-only user without username falls back to primary alias email
+      google_user = create(:user, username: nil)
+      attach_verified_alias(google_user, email: 'google-only@example.com')
+      token, raw = UserToken.issue!(purpose: 'add_alias', user: google_user, email: 'extra@example.com', ttl: 1.hour)
+      fallback_mail = UserMailer.verification_email(token, raw)
+      expect(fallback_mail.body.encoded).to include('google-only@example.com')
+      expect(fallback_mail.body.encoded).to include('extra@example.com')
+    end
+
+    it 'blocks anonymous GET and POST /verify from moving a victim alias to an attacker account' do
+      attacker = create(:user, username: 'attacker', password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(attacker, email: 'attacker@example.com')
+      victim_alias = create(:alias, email: 'victim@example.com', name: 'Victim Archive', user: nil)
+      victim_person_id = victim_alias.person_id
+
+      sign_in(email: 'attacker@example.com')
+      post settings_emails_path, params: { email: 'victim@example.com' }
+      raw = extract_raw_token_from_mailer
+
+      # Simulate logged-out victim or mail scanner opening the link
+      delete session_path
+
+      get verification_path(token: raw)
+      expect(response).to redirect_to(verification_path)
+      expect(response.headers['Cache-Control']).to eq('no-store')
+      expect(response.headers['Referrer-Policy']).to eq('no-referrer')
+
+      follow_redirect!
+      expect(response).to redirect_to(new_session_path)
+      expect(flash[:notice]).not_to include('attacker')
+      expect(flash[:notice]).not_to include('victim@example.com')
+
+      # Sign-in page shows neutral prompt without naming account or email
+      follow_redirect!
+      expect(response.body).to include('existing account')
+      expect(response.body).to include('Cancel pending verification')
+      expect(response.body).not_to include('attacker')
+      expect(response.body).not_to include('victim@example.com')
+
+      # Anonymous POST /verify also fails without mutating anything
+      post verification_path, params: { token: raw }
+      expect(response).to redirect_to(new_session_path)
+
+      victim_alias.reload
+      expect(victim_alias.user_id).to be_nil
+      expect(victim_alias.person_id).to eq(victim_person_id)
+      expect(victim_alias.verified_at).to be_nil
+      expect(UserToken.find_usable(raw)).to be_present
+    end
+
+    it 'rejects GET and POST /verify when logged in as a different user without consuming the token or leaking the owner' do
+      token_user = create(:user, username: 'secret_owner', password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(token_user, email: 'token-user@example.com')
+
+      other_user = create(:user, username: 'other_user', password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(other_user, email: 'other@example.com')
+
+      target_alias = create(:alias, email: 'target@example.com', user: nil)
+      token, raw = UserToken.issue!(purpose: 'add_alias', user: token_user, email: 'target@example.com', ttl: 1.hour)
+
+      sign_in(email: 'other@example.com')
+
+      get verification_path(token: raw)
+      follow_redirect!
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:alert]).to eq(VerificationsController::DIFFERENT_USER_ALERT)
+      expect(flash[:alert]).not_to include('secret_owner')
+      expect(session[:pending_verification_token]).to be_nil
+
+      post verification_path, params: { token: raw }
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:alert]).to eq(VerificationsController::DIFFERENT_USER_ALERT)
+
+      expect(target_alias.reload.user_id).to be_nil
+      expect(UserToken.find_usable(raw)).to eq(token)
+    end
+  end
+
+  describe 'signed-out add_alias sign-in bounce (password and Google OAuth)' do
+    it 'bounces signed-out owner through password sign-in and completes on POST /verify' do
+      user = create(:user, username: 'owner_pw', password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(user, email: 'me@example.com')
+
+      sign_in(email: 'me@example.com')
       post settings_emails_path, params: { email: 'new-address@example.com', name: 'My New Name' }
       expect(response).to redirect_to(settings_account_path)
+      raw = extract_raw_token_from_mailer
+
+      # Also issue a pending register token for the same address to verify cross-purpose invalidation
+      reg_tok, = UserToken.issue!(purpose: 'register', email: 'new-address@example.com', ttl: 24.hours)
+
+      delete session_path
+
+      get verification_path(token: raw)
+      follow_redirect!
+      expect(response).to redirect_to(new_session_path)
+
+      # Sign in as owner -> redirected back to GET /verify confirmation page
+      sign_in(email: 'me@example.com')
+      expect(response).to redirect_to(verification_path)
+
+      follow_redirect!
+      expect(response).to have_http_status(:ok)
+      expect(response.headers['Cache-Control']).to eq('no-store')
+      expect(response.headers['Referrer-Policy']).to eq('no-referrer')
+      expect(response.body).to include('new-address@example.com')
+      expect(response.body).to include('My New Name')
+      expect(response.body).to include('owner_pw')
+
+      # Alias is NOT added yet before POST
+      expect(Alias.by_email('new-address@example.com')).to be_empty
+
+      post verification_path, params: { token: raw }
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:notice]).to eq('Email added and verified.')
+
+      new_alias = Alias.by_email('new-address@example.com').where(user_id: user.id).first
+      expect(new_alias).to be_present
+      expect(new_alias.name).to eq('My New Name')
+      expect(new_alias.verified_at).to be_present
+      expect(reg_tok.reload).to be_consumed
+      expect(UserToken.find_usable(raw)).to be_nil
+
+      # Can now log in with the newly added email
+      delete session_path
+      sign_in(email: 'new-address@example.com')
+      expect(response).to redirect_to(root_path)
     end
 
-    raw = extract_raw_token_from_mailer
+    it 'bounces signed-out Google user through existing Google identity and blocks auto-signup for unlinked Google email' do
+      owner = create(:user, username: 'g_owner', password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(owner, email: 'owner@gmail.com')
+      Identity.create!(user: owner, provider: 'google_oauth2', uid: 'uid-owner', email: 'owner@gmail.com')
 
-    # Simulate user clicking verification link while logged out (no session).
-    delete session_path
+      token, raw = UserToken.issue!(
+        purpose: 'add_alias',
+        user: owner,
+        email: 'second@gmail.com',
+        ttl: 1.hour,
+        metadata: { name: 'Second Gmail' }.to_json
+      )
 
-    get verification_path(token: raw)
-    expect(response).to redirect_to(settings_account_path)
+      # Signed out: open add_alias link -> bounced to sign-in
+      get verification_path(token: raw)
+      follow_redirect!
+      expect(response).to redirect_to(new_session_path)
+      follow_redirect!
+      expect(response.body).to include('/auth/google_oauth2?existing_only=1')
 
-    new_alias = Alias.by_email('new-address@example.com').where(user_id: user.id).first
-    expect(new_alias).to be_present
-    expect(new_alias.name).to eq('My New Name')
+      # Visitor picks Continue with Google using the unclaimed email being added -> must NOT create a new account
+      mock_google_oauth(uid: 'uid-second', email: 'second@gmail.com')
+      expect {
+        post '/auth/google_oauth2?existing_only=1'
+        follow_redirect!
+      }.not_to change { [ User.count, Identity.count, Alias.count ] }
 
-    post session_path, params: { email: 'new-address@example.com', password: 'secret' }
-    expect(response).to redirect_to(root_path)
+      expect(response).to redirect_to(new_session_path)
+      expect(session[:user_id]).to be_nil
+      expect(token.reload).not_to be_consumed
+      expect(flash[:alert]).to match(/existing account/i)
+
+      # Now sign in with the existing linked Google account -> returns to GET /verify -> POST completes
+      mock_google_oauth(uid: 'uid-owner', email: 'owner@gmail.com')
+      post '/auth/google_oauth2?existing_only=1'
+      follow_redirect!
+      expect(response).to redirect_to(verification_path)
+
+      follow_redirect!
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('second@gmail.com')
+
+      post verification_path, params: { token: raw }
+      expect(response).to redirect_to(settings_account_path)
+      expect(Alias.by_email('second@gmail.com').where(user_id: owner.id)).to exist
+      expect(token.reload).to be_consumed
+    end
+
+    it 'rejects signed-out add_alias bounce when the visitor signs in as a different user' do
+      owner = create(:user, username: 'real_owner', password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(owner, email: 'real-owner@example.com')
+      other = create(:user, username: 'other_signer', password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(other, email: 'other-signer@example.com')
+
+      token, raw = UserToken.issue!(purpose: 'add_alias', user: owner, email: 'bounced@example.com', ttl: 1.hour)
+
+      get verification_path(token: raw)
+      follow_redirect!
+      expect(response).to redirect_to(new_session_path)
+
+      sign_in(email: 'other-signer@example.com')
+      expect(response).to redirect_to(verification_path)
+      follow_redirect!
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:alert]).to eq(VerificationsController::DIFFERENT_USER_ALERT)
+      expect(token.reload).not_to be_consumed
+      expect(Alias.by_email('bounced@example.com')).to be_empty
+    end
+
+    it 'does not create a new account when the add_alias token expires during Google OAuth (including after cross-tab session clear)' do
+      owner = create(:user, username: 'expiry_owner')
+      attach_verified_alias(owner, email: 'expiry-owner@example.com')
+      token, raw = UserToken.issue!(purpose: 'add_alias', user: owner, email: 'expiring@gmail.com', ttl: 1.hour)
+
+      get verification_path(token: raw)
+      follow_redirect!
+      expect(response).to redirect_to(new_session_path)
+
+      # Start Google OAuth while token is still valid, then advance time past expiry before callback returns
+      mock_google_oauth(uid: 'uid-expiring', email: 'expiring@gmail.com')
+      post '/auth/google_oauth2?existing_only=1'
+      callback = response.location
+
+      travel 2.hours do
+        expect {
+          get callback
+        }.not_to change { [ User.count, Identity.count, Alias.count ] }
+
+        expect(response).to redirect_to(new_session_path)
+        expect(session[:user_id]).to be_nil
+        expect(session[:pending_verification_token]).to be_nil
+        expect(session[:return_to_verify]).to be_nil
+      end
+
+      # Cross-tab case: start OAuth while valid, then after expiry another tab visits GET /session/new
+      # (clearing session keys) before the first tab's callback carrying existing_only=1 returns
+      token2, raw2 = UserToken.issue!(purpose: 'add_alias', user: owner, email: 'crosstab@gmail.com', ttl: 1.hour)
+      get verification_path(token: raw2)
+      follow_redirect!
+      expect(response).to redirect_to(new_session_path)
+
+      mock_google_oauth(uid: 'uid-crosstab', email: 'crosstab@gmail.com')
+      post '/auth/google_oauth2?existing_only=1'
+      callback2 = response.location
+
+      travel 2.hours do
+        # Tab 2 visits GET /session/new -> clears stale session keys
+        get new_session_path
+        expect(session[:pending_verification_token]).to be_nil
+        expect(session[:return_to_verify]).to be_nil
+
+        # Tab 1's OAuth callback returns -> STILL no signup
+        expect {
+          get callback2
+        }.not_to change { [ User.count, Identity.count, Alias.count ] }
+
+        expect(response).to redirect_to(new_session_path)
+        expect(session[:user_id]).to be_nil
+        expect(token2.reload).not_to be_consumed
+      end
+    end
+
+    it 'allows normal Google signup after explicit cancellation via DELETE /verify' do
+      owner = create(:user, username: 'cancel_owner')
+      attach_verified_alias(owner, email: 'cancel-owner@example.com')
+      token, raw = UserToken.issue!(purpose: 'add_alias', user: owner, email: 'brandnew@gmail.com', ttl: 1.hour)
+
+      get verification_path(token: raw)
+      follow_redirect!
+      expect(response).to redirect_to(new_session_path)
+
+      delete verification_path
+      expect(response).to redirect_to(new_session_path)
+      expect(session[:pending_verification_token]).to be_nil
+      expect(session[:return_to_verify]).to be_nil
+      expect(token.reload).not_to be_consumed
+
+      follow_redirect!
+      expect(response.body).not_to include('existing_only=1')
+
+      mock_google_oauth(uid: 'uid-fresh', email: 'brandnew@gmail.com')
+      expect {
+        post '/auth/google_oauth2'
+        follow_redirect!
+      }.to change(User, :count).by(1)
+        .and change(Identity, :count).by(1)
+
+      expect(response).to redirect_to(root_path)
+      # Consumed by Google signup
+      expect(token.reload).to be_consumed
+    end
   end
 
-  it 'rejects malformed emails' do
-    user = create(:user, password: 'secret', password_confirmation: 'secret')
-    attach_verified_alias(user, email: 'me@example.com')
-    sign_in(email: 'me@example.com')
+  describe 'existing settings/emails branches and alias verification' do
+    it 'rejects malformed emails' do
+      user = create(:user, password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(user, email: 'me@example.com')
+      sign_in(email: 'me@example.com')
 
-    expect {
-      post settings_emails_path, params: { email: 'not an email', name: 'X' }
-    }.not_to change(UserToken, :count)
-    expect(response).to redirect_to(settings_account_path)
-  end
+      expect {
+        post settings_emails_path, params: { email: 'not an email', name: 'X' }
+      }.not_to change(UserToken, :count)
+      expect(response).to redirect_to(settings_account_path)
+    end
 
-  it 'blocks adding an email owned by another user' do
-    other = create(:user)
-    attach_verified_alias(other, email: 'taken@example.com')
+    it 'blocks adding an email owned by another user' do
+      other = create(:user)
+      attach_verified_alias(other, email: 'taken@example.com')
 
-    user = create(:user, password: 'secret', password_confirmation: 'secret')
-    attach_verified_alias(user, email: 'me2@example.com')
+      user = create(:user, password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(user, email: 'me2@example.com')
 
-    sign_in(email: 'me2@example.com')
-    expect {
-      post settings_emails_path, params: { email: 'taken@example.com' }
-    }.not_to change { UserToken.count }
-    expect(response).to redirect_to(settings_account_path)
-  end
+      sign_in(email: 'me2@example.com')
+      expect {
+        post settings_emails_path, params: { email: 'taken@example.com' }
+      }.not_to change { UserToken.count }
+      expect(response).to redirect_to(settings_account_path)
+    end
 
-  it 'attaches all matching aliases when the email exists multiple times' do
-    user = create(:user, password: 'secret', password_confirmation: 'secret')
-    attach_verified_alias(user, email: 'me-multi@example.com')
+    it 'attaches all matching aliases when the email exists multiple times' do
+      user = create(:user, password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(user, email: 'me-multi@example.com')
 
-    # Legacy duplicates for the same email (different names)
-    create(:alias, email: 'multi@example.com', name: 'Old One')
-    create(:alias, email: 'multi@example.com', name: 'Older One')
+      create(:alias, email: 'multi@example.com', name: 'Old One')
+      create(:alias, email: 'multi@example.com', name: 'Older One')
 
-    sign_in(email: 'me-multi@example.com')
+      sign_in(email: 'me-multi@example.com')
 
-    perform_enqueued_jobs do
       post settings_emails_path, params: { email: 'multi@example.com' }
       expect(response).to redirect_to(settings_account_path)
+
+      raw = extract_raw_token_from_mailer
+      get verification_path(token: raw)
+      follow_redirect!
+      expect(response).to have_http_status(:ok)
+
+      post verification_path, params: { token: raw }
+      expect(response).to redirect_to(settings_account_path)
+
+      aliases = Alias.by_email('multi@example.com')
+      expect(aliases.count).to eq(2)
+      expect(aliases.pluck(:user_id).uniq).to eq([ user.id ])
+      expect(aliases.where(verified_at: nil)).to be_empty
     end
 
-    raw = extract_raw_token_from_mailer
-    get verification_path(token: raw)
-    expect(response).to redirect_to(settings_account_path)
+    it 'refuses GET and POST /verify for add_alias without consuming when email becomes claimed meanwhile' do
+      user = create(:user, password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(user, email: 'me-claim@example.com')
+      sign_in(email: 'me-claim@example.com')
 
-    aliases = Alias.by_email('multi@example.com')
-    expect(aliases.count).to eq(2)
-    expect(aliases.pluck(:user_id).uniq).to eq([ user.id ])
-    expect(aliases.where(verified_at: nil)).to be_empty
-  end
+      post settings_emails_path, params: { email: 'later-claimed@example.com', name: 'Later' }
+      raw = extract_raw_token_from_mailer
 
-  it 'rejects verification when logged in as a different user than the token user' do
-    token_user = create(:user, password: 'secret', password_confirmation: 'secret')
-    attach_verified_alias(token_user, email: 'token-user@example.com')
+      other = create(:user)
+      attach_verified_alias(other, email: 'later-claimed@example.com')
 
-    other_user = create(:user, password: 'secret', password_confirmation: 'secret')
-    attach_verified_alias(other_user, email: 'other@example.com')
+      get verification_path(token: raw)
+      follow_redirect!
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:alert]).to eq(VerificationsController::EMAIL_CLAIMED_ADD_ALIAS_ALERT)
+      expect(UserToken.find_usable(raw)).to be_present
 
-    # Simulate an existing verification token for token_user.
-    token, raw = UserToken.issue!(purpose: 'add_alias', user: token_user, email: 'token-user@example.com', ttl: 1.hour)
+      post verification_path, params: { token: raw }
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:alert]).to eq(VerificationsController::EMAIL_CLAIMED_ADD_ALIAS_ALERT)
+      expect(UserToken.find_usable(raw)).to be_present
+    end
 
-    sign_in(email: 'other@example.com')
+    it 'requires name when adding a completely new email' do
+      user = create(:user, password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(user, email: 'me@example.com')
 
-    get verification_path(token: raw)
+      sign_in(email: 'me@example.com')
 
-    expect(response).to redirect_to(settings_account_path)
-    expect(flash[:alert]).to match(/different user/)
-    expect(Alias.by_email('token-user@example.com').pluck(:user_id).uniq).to eq([ token_user.id ])
-    expect(UserToken.find_usable(raw)).to be_present
-  ensure
-    token&.destroy
-  end
+      expect {
+        post settings_emails_path, params: { email: 'brand-new@example.com' }
+      }.not_to change { UserToken.count }
 
-  it 'requires name when adding a completely new email' do
-    user = create(:user, password: 'secret', password_confirmation: 'secret')
-    attach_verified_alias(user, email: 'me@example.com')
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:alert]).to match(/provide a display name/)
+    end
 
-    sign_in(email: 'me@example.com')
+    it 'requires name when email is already verified by user' do
+      user = create(:user, password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(user, email: 'me@example.com')
 
-    expect {
-      post settings_emails_path, params: { email: 'brand-new@example.com' }
-    }.not_to change { UserToken.count }
+      sign_in(email: 'me@example.com')
 
-    expect(response).to redirect_to(settings_account_path)
-    expect(flash[:alert]).to match(/provide a display name/)
-  end
+      expect {
+        post settings_emails_path, params: { email: 'me@example.com' }
+      }.not_to change { UserToken.count }
 
-  it 'requires name when email is already verified by user' do
-    user = create(:user, password: 'secret', password_confirmation: 'secret')
-    attach_verified_alias(user, email: 'me@example.com')
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:alert]).to match(/already verified/)
+    end
 
-    sign_in(email: 'me@example.com')
+    it 'creates alias directly without verification when email is already verified by user' do
+      user = create(:user, password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(user, email: 'me@example.com')
 
-    expect {
-      post settings_emails_path, params: { email: 'me@example.com' }
-    }.not_to change { UserToken.count }
+      sign_in(email: 'me@example.com')
 
-    expect(response).to redirect_to(settings_account_path)
-    expect(flash[:alert]).to match(/already verified/)
-  end
+      expect {
+        post settings_emails_path, params: { email: 'me@example.com', name: 'Alternative Name' }
+      }.to change { Alias.by_email('me@example.com').count }.by(1)
 
-  it 'creates alias directly without verification when email is already verified by user' do
-    user = create(:user, password: 'secret', password_confirmation: 'secret')
-    attach_verified_alias(user, email: 'me@example.com')
+      expect(UserToken.count).to eq(0)
 
-    sign_in(email: 'me@example.com')
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:notice]).to eq('Alias added.')
 
-    expect {
-      post settings_emails_path, params: { email: 'me@example.com', name: 'Alternative Name' }
-    }.to change { Alias.by_email('me@example.com').count }.by(1)
+      new_alias = Alias.by_email('me@example.com').find_by(name: 'Alternative Name')
+      expect(new_alias).to be_present
+      expect(new_alias.user_id).to eq(user.id)
+      expect(new_alias.verified_at).to be_present
+    end
 
-    expect(UserToken.count).to eq(0) # No verification token created
+    it 'creates additional alias with new name when associating existing aliases' do
+      user = create(:user, password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(user, email: 'me@example.com')
 
-    expect(response).to redirect_to(settings_account_path)
-    expect(flash[:notice]).to eq('Alias added.')
+      create(:alias, email: 'legacy@example.com', name: 'Old Name')
 
-    new_alias = Alias.by_email('me@example.com').find_by(name: 'Alternative Name')
-    expect(new_alias).to be_present
-    expect(new_alias.user_id).to eq(user.id)
-    expect(new_alias.verified_at).to be_present
-  end
+      sign_in(email: 'me@example.com')
 
-  it 'creates additional alias with new name when associating existing aliases' do
-    user = create(:user, password: 'secret', password_confirmation: 'secret')
-    attach_verified_alias(user, email: 'me@example.com')
-
-    # Legacy alias for another email
-    create(:alias, email: 'legacy@example.com', name: 'Old Name')
-
-    sign_in(email: 'me@example.com')
-
-    perform_enqueued_jobs do
       post settings_emails_path, params: { email: 'legacy@example.com', name: 'New Name' }
       expect(response).to redirect_to(settings_account_path)
+
+      raw = extract_raw_token_from_mailer
+      post verification_path, params: { token: raw }
+      expect(response).to redirect_to(settings_account_path)
+
+      aliases = Alias.by_email('legacy@example.com').where(user_id: user.id)
+      expect(aliases.count).to eq(2)
+      expect(aliases.pluck(:name)).to contain_exactly('Old Name', 'New Name')
     end
 
-    raw = extract_raw_token_from_mailer
-    get verification_path(token: raw)
-    expect(response).to redirect_to(settings_account_path)
+    it 'does not create duplicate alias when name matches existing' do
+      user = create(:user, password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(user, email: 'me@example.com')
 
-    aliases = Alias.by_email('legacy@example.com').where(user_id: user.id)
-    expect(aliases.count).to eq(2)
-    expect(aliases.pluck(:name)).to contain_exactly('Old Name', 'New Name')
-  end
+      create(:alias, email: 'legacy2@example.com', name: 'Existing Name')
 
-  it 'does not create duplicate alias when name matches existing' do
-    user = create(:user, password: 'secret', password_confirmation: 'secret')
-    attach_verified_alias(user, email: 'me@example.com')
+      sign_in(email: 'me@example.com')
 
-    # Legacy alias for another email
-    create(:alias, email: 'legacy2@example.com', name: 'Existing Name')
-
-    sign_in(email: 'me@example.com')
-
-    perform_enqueued_jobs do
       post settings_emails_path, params: { email: 'legacy2@example.com', name: 'Existing Name' }
       expect(response).to redirect_to(settings_account_path)
+
+      raw = extract_raw_token_from_mailer
+      post verification_path, params: { token: raw }
+      expect(response).to redirect_to(settings_account_path)
+
+      aliases = Alias.by_email('legacy2@example.com').where(user_id: user.id)
+      expect(aliases.count).to eq(1)
+      expect(aliases.first.name).to eq('Existing Name')
     end
 
-    raw = extract_raw_token_from_mailer
-    get verification_path(token: raw)
-    expect(response).to redirect_to(settings_account_path)
+    it 're-renders the add_alias confirmation page on Deadlocked even when the session token is absent' do
+      user = create(:user, username: 'deadlock_user', password: 'secret', password_confirmation: 'secret')
+      attach_verified_alias(user, email: 'deadlock@example.com')
+      token, raw = UserToken.issue!(
+        purpose: 'add_alias',
+        user: user,
+        email: 'retry-alias@example.com',
+        ttl: 1.hour,
+        metadata: { name: 'Retry Name' }.to_json
+      )
 
-    aliases = Alias.by_email('legacy2@example.com').where(user_id: user.id)
-    expect(aliases.count).to eq(1)
-    expect(aliases.first.name).to eq('Existing Name')
+      sign_in(email: 'deadlock@example.com')
+      expect(session[:pending_verification_token]).to be_nil
+
+      allow(EmailClaimLock).to receive(:with_lock).and_raise(ActiveRecord::Deadlocked.new('deadlock'))
+      post verification_path, params: { token: raw }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.headers['Cache-Control']).to eq('no-store')
+      expect(response.headers['Referrer-Policy']).to eq('no-referrer')
+      expect(flash[:alert]).to match(/try again/i)
+      expect(response.body).to include('retry-alias@example.com')
+      expect(response.body).to include(raw)
+      expect(token.reload).not_to be_consumed
+
+      allow(EmailClaimLock).to receive(:with_lock).and_call_original
+      post verification_path, params: { token: raw }
+      expect(response).to redirect_to(settings_account_path)
+      expect(Alias.by_email('retry-alias@example.com').where(user_id: user.id)).to exist
+      expect(token.reload).to be_consumed
+    end
   end
 
   describe 'alias removal' do
     it 'allows removing alias with no messages' do
       user = create(:user, password: 'secret', password_confirmation: 'secret')
-      primary = attach_verified_alias(user, email: 'me@example.com')
+      attach_verified_alias(user, email: 'me@example.com')
       secondary = create(:alias, user: user, person: user.person, email: 'other@example.com', name: 'Other', verified_at: Time.current, sender_count: 0)
 
       sign_in(email: 'me@example.com')
@@ -232,7 +536,7 @@ RSpec.describe 'Emails management', type: :request do
 
     it 'blocks removing alias with sent messages' do
       user = create(:user, password: 'secret', password_confirmation: 'secret')
-      primary = attach_verified_alias(user, email: 'me@example.com')
+      attach_verified_alias(user, email: 'me@example.com')
       secondary = create(:alias, user: user, person: user.person, email: 'other@example.com', name: 'Other', verified_at: Time.current, sender_count: 5)
 
       sign_in(email: 'me@example.com')
@@ -247,10 +551,9 @@ RSpec.describe 'Emails management', type: :request do
 
     it 'blocks removing alias with CC mentions' do
       user = create(:user, password: 'secret', password_confirmation: 'secret')
-      primary = attach_verified_alias(user, email: 'me@example.com')
+      attach_verified_alias(user, email: 'me@example.com')
       secondary = create(:alias, user: user, person: user.person, email: 'other@example.com', name: 'Other', verified_at: Time.current, sender_count: 0)
 
-      # Create a mention for this alias
       topic = create(:topic)
       message = create(:message, topic: topic)
       create(:mention, message: message, alias: secondary, person: user.person)
@@ -278,12 +581,5 @@ RSpec.describe 'Emails management', type: :request do
       expect(response).to redirect_to(settings_account_path)
       expect(flash[:alert]).to match(/primary alias/)
     end
-  end
-
-  def extract_raw_token_from_mailer
-    mail = ActionMailer::Base.deliveries.last
-    expect(mail).to be_present
-    url = mail.body.encoded[%r{https?://[^\s]+}]
-    Rack::Utils.parse_query(URI.parse(url).query)['token']
   end
 end

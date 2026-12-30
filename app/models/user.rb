@@ -94,6 +94,7 @@ class User < ApplicationRecord
   MIN_PASSWORD_LENGTH = 8
   validates :password, presence: true, confirmation: true, length: { minimum: MIN_PASSWORD_LENGTH },
                        on: [ :registration, :password_change ]
+  validates :password_confirmation, presence: true, on: :registration
   validate :username_available_in_reservations
   validate :password_differs_from_mail_password, on: :password_change
 

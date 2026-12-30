@@ -8,6 +8,9 @@ class SessionsController < ApplicationController
   ).to_s
 
   def new
+    if session[RETURN_TO_VERIFY_KEY] && !pending_add_alias_verification?
+      clear_pending_verification_session
+    end
   end
 
   def create
@@ -32,8 +35,7 @@ class SessionsController < ApplicationController
       flash.now[:alert] = "Please verify your email before signing in."
       render :new, status: :forbidden
     else
-      sign_in(user)
-      redirect_to root_path, notice: "Signed in successfully"
+      sign_in_and_redirect(user, default_path: root_path, notice: "Signed in successfully")
     end
   end
 

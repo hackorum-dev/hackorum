@@ -387,9 +387,10 @@ Rails.application.routes.draw do
   # Authentication
   resource :session, only: [ :new, :create, :destroy ]
   resource :registration, only: [ :new, :create ]
-  get "/registration/resend", to: "registrations#resend_form", as: :resend_verification
-  post "/registration/resend", to: "registrations#resend"
+  get "/registration/resend", to: redirect("/registration/new")
   get "/verify", to: "verifications#show", as: :verification
+  post "/verify", to: "verifications#create"
+  delete "/verify", to: "verifications#destroy"
   resource :password, only: [ :new, :create, :edit, :update ]
 
   # OmniAuth callbacks

@@ -166,6 +166,17 @@ RSpec.describe "Admin::Users", type: :request do
 
       expect(response).to redirect_to(admin_users_path)
     end
+
+    it "consumes pending register and add_alias tokens for the normalized email" do
+      other = create(:user, username: "other_tok")
+      reg_tok, = UserToken.issue!(purpose: "register", email: " AdminClaim@Example.com ", ttl: 24.hours)
+      add_tok, = UserToken.issue!(purpose: "add_alias", user: other, email: "adminclaim@example.com", ttl: 1.hour)
+
+      post add_email_admin_user_path(regular_user), params: { email: "ADMINCLAIM@example.com" }
+      expect(response).to redirect_to(admin_users_path)
+      expect(reg_tok.reload).to be_consumed
+      expect(add_tok.reload).to be_consumed
+    end
   end
 
   describe "GET /admin/users search" do

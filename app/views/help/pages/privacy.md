@@ -92,7 +92,7 @@ Inside Hackorum, your account data is visible as follows: read state, stars, sav
 
 - **Public community data:** for as long as Hackorum runs, matching the official archives.
 - **Account data:** until you delete your account, see [Deleting your account](#deleting-your-account).
-- **Unverified registrations:** deleted after 3 days.
+- **Pending registration links:** only the verification token and email address are stored, and deleted within about a day after the 24-hour link lifetime expires.
 - **Verification and password reset tokens:** deleted shortly after they expire.
 - **Server logs:** at most 12 months.
 - **Backups and dumps:** kept for 12 months, then deleted. Data you delete stays in older backups until they expire.

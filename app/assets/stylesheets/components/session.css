@@ -180,6 +180,61 @@
   text-decoration: underline;
 }
 
+.session-notice {
+  margin: 0 0 var(--spacing-6);
+  padding: var(--spacing-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-bg-card);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-relaxed);
+}
+
+.session-notice p {
+  margin: 0;
+}
+
+.session-link-button {
+  margin-top: var(--spacing-2);
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text-link);
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.session-link-button:hover {
+  color: var(--color-text-link-hover);
+}
+
+.session-details {
+  margin: 0 0 var(--spacing-6);
+  padding: var(--spacing-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-md, 8px);
+  background: var(--color-bg-card);
+  font-size: var(--font-size-sm);
+}
+
+.session-detail-row + .session-detail-row {
+  margin-top: var(--spacing-3);
+}
+
+.session-details dt {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.session-details dd {
+  margin: var(--spacing-1) 0 0;
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-medium);
+  word-break: break-word;
+}
+
 @media (max-width: 480px) {
   .session-card {
     padding: var(--spacing-10) var(--spacing-2);

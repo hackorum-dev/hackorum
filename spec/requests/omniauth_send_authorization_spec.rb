@@ -77,4 +77,15 @@ RSpec.describe 'Send authorization callback', type: :request do
     expect(identity.raw_info).not_to include('a-tok')
     expect(identity.raw_info).to include('alice@gmail.com')  # info still preserved
   end
+
+  it 'consumes pending register and add_alias tokens for the normalized email' do
+    other = create(:user)
+    reg_tok, = UserToken.issue!(purpose: 'register', email: ' Alice@Gmail.com ', ttl: 24.hours)
+    add_tok, = UserToken.issue!(purpose: 'add_alias', user: other, email: 'ALICE@gmail.com', ttl: 1.hour)
+
+    trigger_callback
+    expect(response).to redirect_to(settings_account_path)
+    expect(reg_tok.reload).to be_consumed
+    expect(add_tok.reload).to be_consumed
+  end
 end
