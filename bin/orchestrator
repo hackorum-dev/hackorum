@@ -9,14 +9,13 @@ require "fileutils"
 
 # block buffering hides an hour of cycles behind nohup or tee
 $stdout.sync = true
+Regexp.timeout = 2.0 if Regexp.respond_to?(:timeout=)
 
 LOCK_KEY = "patch_ci_orchestrator"
 # a daemon must survive a timeout; a broken config must not spin on it forever
 MAX_CONSECUTIVE_FAILURES = 20
 
-# the container healthcheck reads this file's mtime. GitRepo#run has no
-# timeout, so a stalled fetch leaves a live process with a frozen cycle -
-# the one death a restart policy cannot see.
+# the container healthcheck reads this file's mtime.
 HEARTBEAT_PATH = ENV.fetch("HACKORUM_ORCHESTRATOR_HEARTBEAT", "/tmp/orchestrator.heartbeat")
 
 # the env defaults exist so an ad-hoc `docker compose run/exec ... bin/orchestrator`
@@ -60,12 +59,33 @@ require_relative "../config/environment"
 options[:budget] ||= PatchCi::Config::BUDGET
 options[:github_repo] ||= PatchCi::Config::GITHUB_REPO
 
-repo = PatchBranches::GitRepo.new(options[:repo])
+stop_requested = false
+%w[TERM INT].each do |sig|
+  Signal.trap(sig) { stop_requested = true }
+end
 
-# a worktree left half-created by a killed process must not read as healthy
-# for the rest of this process's life; see GitRepo#ensure_worktree!
-repo.ensure_worktree!(options[:worktree])
-worktree = PatchBranches::GitRepo.new(options[:worktree])
+def touch_heartbeat
+  FileUtils.touch(HEARTBEAT_PATH)
+rescue SystemCallError => e
+  warn "heartbeat touch failed: #{e.message}"
+end
+
+def sleep_until_stopped(seconds)
+  deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + seconds
+  loop do
+    return if yield
+    remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
+    return if remaining <= 0
+    sleep([ remaining, 0.5 ].min)
+  end
+end
+
+on_kill = lambda do |_git_repo, _result|
+  PatchCi::RepoRecovery.clean!(repo_dir: options[:repo], worktree_dir: options[:worktree])
+end
+
+repo = PatchBranches::GitRepo.new(options[:repo], on_kill: on_kill)
+worktree = PatchBranches::GitRepo.new(options[:worktree], on_kill: on_kill)
 
 orchestrator = PatchCi::Orchestrator.new(
   client: PatchCi::GithubClient.new(repo: options[:github_repo]),
@@ -82,21 +102,18 @@ orchestrator = PatchCi::Orchestrator.new(
   slug_sync: PatchCi::SlugSync.new(repo: repo, remote: options[:remote]),
   budget: options[:budget],
   max_pushes: options[:max_pushes],
-  dry_run: options[:dry_run]
+  dry_run: options[:dry_run],
+  heartbeat: method(:touch_heartbeat),
+  stop_requested: -> { stop_requested }
 )
-
-def touch_heartbeat
-  FileUtils.touch(HEARTBEAT_PATH)
-rescue SystemCallError => e
-  warn "heartbeat touch failed: #{e.message}"
-end
 
 # hourly, and never on a dry run: the import writes rows, which is exactly what
 # --dry-run promises not to do. on_progress: the pass spans a fetch plus a
 # full commit import - both slower than the healthcheck's stale window - so
 # the heartbeat needs a touch mid-pass, not just at the start and end of a cycle.
 maintenance = PatchCi::RepoMaintenance.new(repo: repo, upstream_remote: options[:upstream_remote],
-                                            on_progress: method(:touch_heartbeat))
+                                            on_progress: method(:touch_heartbeat),
+                                            stop_requested: -> { stop_requested })
 
 def summary_line(result)
   ingested = result[:ingested].to_a.map { |status, count| "#{status}:#{count}" }.join(",")
@@ -111,11 +128,18 @@ end
 
 # same key as script/patch_apply.rb: both write branch refs in the same repo
 ran = AdvisoryLock.with_lock(LOCK_KEY) do
+  # Under the exclusive advisory lock, clear stale locks and leftover temporary
+  # pack files from any earlier crashed run before touching the repo/worktree.
+  PatchCi::RepoRecovery.clean!(repo_dir: options[:repo], worktree_dir: options[:worktree])
+  repo.ensure_worktree!(options[:worktree])
+
   # before the first cycle: the healthcheck reads a missing file as unhealthy,
   # and the first cycle can take a minute
   touch_heartbeat
   failures = 0
   loop do
+    break if stop_requested
+
     begin
       # the outer lock lives on one AR session and an auto-reconnect drops it
       # without a word. The nested try answers the question with teeth - has
@@ -134,6 +158,8 @@ ran = AdvisoryLock.with_lock(LOCK_KEY) do
         puts maintenance_line(maint) if maint.ran
       end
 
+      break if stop_requested
+
       result = orchestrator.cycle
       puts summary_line(result)
       # a cycle that caught its own error still made no progress, so it feeds
@@ -145,8 +171,7 @@ ran = AdvisoryLock.with_lock(LOCK_KEY) do
       failures = 0
     rescue StandardError => e
       # transport timeouts, a dropped DB connection, an unresolvable master:
-      # one of those must not end a 24h backfill. Interrupt is not a
-      # StandardError, so ctrl-c still stops the loop.
+      # one of those must not end a 24h backfill.
       failures += 1
       warn "cycle failed (#{failures} in a row): #{e.class}: #{e.message}"
       raise if options[:once] || failures >= MAX_CONSECUTIVE_FAILURES
@@ -154,8 +179,8 @@ ran = AdvisoryLock.with_lock(LOCK_KEY) do
     # liveness is "the loop is turning", success or not: a failed cycle warns
     # for itself and counts toward MAX_CONSECUTIVE_FAILURES
     touch_heartbeat
-    break if options[:once]
-    sleep options[:interval]
+    break if options[:once] || stop_requested
+    sleep_until_stopped(options[:interval]) { stop_requested }
   end
   :done
 end

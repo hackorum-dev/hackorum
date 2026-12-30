@@ -495,4 +495,176 @@ RSpec.describe PatchBranches::ApplyOne do
       expect(Rails.logger).to have_received(:warn).with(/branch\.created/)
     end
   end
+
+  describe "interrupted attempts, resource errors, and metadata timeouts" do
+    it "commits provisional interrupted_attempts before loading attachments and resets to 0 on completion" do
+      base, patch = patched(date: Time.current.iso8601)
+      message = message_with_patch(patch)
+      observed_during_extract = nil
+
+      allow_any_instance_of(PatchBranches::PatchsetExtractor).to receive(:extract).and_wrap_original do |orig, dir|
+        row = PatchBranch.find_by(message_id: message.id)
+        observed_during_extract = row&.attributes&.slice("status", "failure_stage", "interrupted_attempts", "lineage_only")
+        expect(FeedEvent.where(event_type: "branch.created", message_id: message.id).count).to eq(0)
+        orig.call(dir)
+      end
+
+      outcome, record = apply_one.call(message.id, master_sha: base)
+
+      expect(observed_during_extract).to eq(
+        "status" => "failed",
+        "failure_stage" => "error",
+        "interrupted_attempts" => 1,
+        "lineage_only" => false
+      )
+      expect(outcome).to eq(:applied_on_master)
+      expect(record.reload.interrupted_attempts).to eq(0)
+      expect(FeedEvent.where(event_type: "branch.created", message_id: message.id).count).to eq(1)
+    end
+
+    it "restores a pre-existing lineage_only row on clean infra refusal" do
+      base, patch = patched
+      message = message_with_patch(patch)
+      row = create(:patch_branch, message: message, topic: message.topic, lineage_only: true,
+                                  status: "applied", branch_name: "t#{message.topic_id}_1")
+      before = row.reload.attributes
+      allow_any_instance_of(PatchBranches::Applier).to receive(:apply)
+        .and_return(PatchBranches::Applier::Result.new(success: false, infra: true, conflict_files: [], output: "lock"))
+
+      outcome, = apply_one.call(message.id, master_sha: base)
+
+      expect(outcome).to eq(:infra_failed)
+      expect(row.reload.attributes).to eq(before)
+      expect(FeedEvent.where(event_type: "branch.created").count).to eq(0)
+    end
+
+    it "treats lock contention on the detected-base apply as an infra refusal and reverts provisional write" do
+      old, patch = patched(change: { "a.c" => "patched\n" }, date: "2026-01-01T00:00:00+00:00")
+      master_sha = fixture.commit(subject: "newer", files: { "a.c" => "v2\n" }, date: "2026-01-05T00:00:00+00:00")
+      message = message_with_patch(patch)
+      message.update_column(:created_at, Time.zone.parse("2026-01-10T00:00:00+00:00"))
+
+      calls = 0
+      allow_any_instance_of(PatchBranches::Applier).to receive(:apply).and_wrap_original do |orig, *args, **kw|
+        calls += 1
+        if calls == 2
+          PatchBranches::Applier::Result.new(success: false, infra: true, conflict_files: [],
+                                             output: "fatal: Unable to create 'index.lock': File exists.")
+        else
+          orig.call(*args, **kw)
+        end
+      end
+
+      outcome, = apply_one.call(message.id, master_sha: master_sha)
+
+      expect(old).to be_present
+      expect(outcome).to eq(:infra_failed)
+      expect(PatchBranch.find_by(message_id: message.id)).to be_nil
+    end
+
+    it "records terminal stage error without falling back to base detection on resource_error" do
+      base, patch = patched
+      message = message_with_patch(patch)
+      allow_any_instance_of(PatchBranches::Applier).to receive(:apply)
+        .and_return(PatchBranches::Applier::Result.new(
+          success: false, resource_error: true, conflict_files: [], output: "written output limit exceeded"
+        ))
+      expect(PatchBranches::BaseCommitDetector).not_to receive(:new)
+
+      outcome, record = apply_one.call(message.id, master_sha: base)
+
+      expect(outcome).to eq(:apply_error)
+      expect(record.reload).to have_attributes(
+        status: "failed", failure_stage: "error", interrupted_attempts: 0,
+        failure_reason: a_string_including("written output limit exceeded")
+      )
+    end
+
+    it "keeps probe row intact when a metadata timeout occurs inside save" do
+      old, patch = patched(files: { "a.c" => "v1\n" }, change: { "a.c" => "patched\n" },
+                           date: "2026-01-01T00:00:00+00:00")
+      message = message_with_patch(patch)
+      expect(apply_one.call(message.id, master_sha: old).first).to eq(:applied_on_master)
+      row = PatchBranch.find_by(message_id: message.id)
+      row.update_columns(master_apply_error: "old error", master_apply_sha: "1" * 40)
+      before = row.reload.attributes
+
+      new_master = fixture.commit(subject: "unrelated", files: { "b.c" => "x\n" },
+                                  date: "2026-02-01T00:00:00+00:00")
+      allow(repo).to receive(:commit_time).with(new_master)
+                                          .and_raise(PatchBranches::GitRepo::TimeoutError, "commit_time timed out")
+
+      outcome, = apply_one.call(message.id, master_sha: new_master, master_only: true)
+
+      expect(outcome).to eq(:master_apply_error)
+      row.reload
+      expect(row.attributes.except("last_master_apply_at", "updated_at"))
+        .to eq(before.except("last_master_apply_at", "updated_at"))
+      expect(row.interrupted_attempts).to eq(0)
+      expect(row.last_master_apply_at).to be_within(1.minute).of(Time.current)
+    end
+
+    it "uses one cumulative binary total across bare diffs and MIME-encoded mail patches" do
+      stub_const("PatchBranches::PatchsetExtractor::MAX_BINARY_PAYLOAD_BYTES", 500)
+      base = fixture.commit(subject: "base", files: { "a.bin" => "", "b.bin" => "" })
+      a, b = %w[a.bin b.bin].map { |f| generate_patch(fixture.path, base, f, "\0" * 300, @patch_dir, subject: f) }
+      bare = "diff --git " + File.binread(a).split("diff --git ", 2).last
+      headers, body = File.binread(b).split("\n\n", 2)
+      mail = headers + "\nMIME-Version: 1.0\nContent-Transfer-Encoding: base64\n\n" + Base64.encode64(body)
+      msg = message_with_patch(a, name: "0001-first.diff", body: bare)
+      create(:attachment, message: msg, file_name: "0002-next.patch", body: Base64.encode64(mail))
+
+      expect(apply_one.call(msg.id, master_sha: base).first).to eq(:apply_error)
+    end
+
+    it "marks worktree_unhealthy after the 180s message budget expires" do
+      base, patch = patched
+      msg = message_with_patch(patch)
+      one = apply_one
+      clock = 0.0
+      allow(PatchBranches::GitRepo).to receive(:monotonic_now) { clock }
+      allow(repo).to receive(:commit_time).and_wrap_original do |orig, sha|
+        clock = 181.0
+        orig.call(sha)
+      end
+
+      expect(one.call(msg.id, master_sha: base).first).to eq(:apply_error)
+      expect(one.worktree_unhealthy?).to be(true)
+    end
+
+    it "does not let commit subjects mentioning out of memory or cannot lock ref spoof errors or infra refusals" do
+      [ "Handle out of memory in libpq", "Document cannot lock ref errors" ].each do |subject|
+        base = fixture.commit(subject: "base", files: { "a.c" => "v1\n" }, date: 3.days.ago.iso8601)
+        patch = generate_patch(fixture.path, base, "a.c", "v2\n", @patch_dir, subject: subject)
+        master = fixture.commit(subject: "moved", files: { "a.c" => "other\n" }, date: 1.hour.ago.iso8601)
+        msg = message_with_patch(patch)
+        msg.update_columns(created_at: 2.days.ago)
+
+        outcome, = apply_one.call(msg.id, master_sha: master)
+        expect(outcome).to eq(:applied_on_base), "unexpected outcome #{outcome} for subject #{subject.inspect}"
+      end
+    end
+
+    it "does not loop at the head of the queue when a quoted path contains a newline spoofing lock stderr" do
+      [ false, true ].each do |mail|
+        path = 'x\nAnother git process seems to be running in this repository'
+        master = fixture.commit(subject: "base #{mail}", files: { "a.c" => "v1\n" }, date: 3.days.ago.iso8601)
+        body = "diff --git \"a/#{path}\" \"b/#{path}\"\nindex 1111111..2222222 100644\n" \
+               "--- \"a/#{path}\"\n+++ \"b/#{path}\"\n@@ -1 +1 @@\n-one\n+two\n"
+        if mail
+          body = "From #{'a' * 40} Mon Sep 17 00:00:00 2001\nFrom: A <a@b.c>\n" \
+                 "Date: Mon, 1 Dec 2025 00:00:00 +0000\nSubject: [PATCH] Fix\n\n---\n#{body}-- \n2.40\n"
+        end
+        msg = message_with_patch("unused", name: "nl_#{mail}.patch", body: body)
+        msg.update_columns(is_patch_submission: true, created_at: 1.minute.ago)
+        PatchCiRepoState.refresh!(master_sha: master, master_committed_at: 1.hour.ago, master_commit_height: 1)
+
+        seen = 3.times.map do
+          item = PatchCi::Planner.new.plan(limit: 5).find { |i| i.kind == :new_version && i.message.id == msg.id }
+          item && apply_one.call(item.message.id, master_sha: master).first
+        end
+        expect(seen.compact.size).to eq(1), "mail=#{mail} looped with outcomes #{seen.inspect}"
+      end
+    end
+  end
 end

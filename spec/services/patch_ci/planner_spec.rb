@@ -88,6 +88,27 @@ RSpec.describe PatchCi::Planner do
 
       expect(items_of(:new_version).map(&:message)).to eq([ newer, older ])
     end
+
+    it "schedules unattempted messages before interrupted retries (ordered by attempted_at asc) and stops at 2 interruptions" do
+      unattempted = patch_message(create(:topic), created_at: 5.days.ago)
+
+      retry_older_topic = create(:topic)
+      retry_older_msg = patch_message(retry_older_topic, created_at: 1.day.ago)
+      create(:patch_branch, topic: retry_older_topic, message: retry_older_msg, status: "failed",
+                            failure_stage: "error", interrupted_attempts: 1, attempted_at: 2.hours.ago)
+
+      retry_newer_topic = create(:topic)
+      retry_newer_msg = patch_message(retry_newer_topic, created_at: 1.hour.ago)
+      create(:patch_branch, topic: retry_newer_topic, message: retry_newer_msg, status: "failed",
+                            failure_stage: "error", interrupted_attempts: 1, attempted_at: 1.hour.ago)
+
+      exhausted_topic = create(:topic)
+      exhausted_msg = patch_message(exhausted_topic, created_at: 30.minutes.ago)
+      create(:patch_branch, topic: exhausted_topic, message: exhausted_msg, status: "failed",
+                            failure_stage: "error", interrupted_attempts: 2, attempted_at: 3.hours.ago)
+
+      expect(items_of(:new_version).map(&:message)).to eq([ unattempted, retry_older_msg, retry_newer_msg ])
+    end
   end
 
   describe "tier 2 backfill" do
@@ -345,6 +366,13 @@ RSpec.describe PatchCi::Planner do
                             failure_stage: "extract", pushed_at: nil)
 
       expect(items_of(:rebase)).to be_empty
+    end
+
+    it "excludes rows with interrupted_attempts >= 2" do
+      once = pushed_row(create(:topic), interrupted_attempts: 1)
+      pushed_row(create(:topic), interrupted_attempts: 2)
+
+      expect(items_of(:rebase).map(&:patch_branch)).to eq([ once ])
     end
   end
 

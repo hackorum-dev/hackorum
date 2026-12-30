@@ -6,6 +6,9 @@ module PatchBranches
   # The single writer of patch_branches rows (Runner fans out over this).
   class ApplyOne
     PROBE_PREFIX = "rebase_probe_".freeze
+    MESSAGE_BUDGET = 180
+    REBASE_BUDGET = 150
+    IN_PROGRESS_REASON = "apply in progress or did not finish".freeze
 
     # exposed for callers that need the partial context of a failed call
     # (Runner turns it into an "error" row + counters)
@@ -16,6 +19,11 @@ module PatchBranches
       @worktree = worktree
       @force = force
       @era = PatchCi::EraDetector.new(repo)
+      @worktree_unhealthy = false
+    end
+
+    def worktree_unhealthy?
+      !!@worktree_unhealthy
     end
 
     # -> [ outcome_symbol, PatchBranch or nil ]
@@ -27,7 +35,7 @@ module PatchBranches
     def call(message_id, master_sha:, master_only: false)
       reset_state
       @master_only = master_only
-      @message = Message.includes(:attachments, :topic).find(message_id)
+      @message = Message.includes(:topic).find(message_id)
       @branch_name = "t#{@message.topic_id}_#{@message.topic.chronological_index_of(@message)}"
       @record = PatchBranch.find_or_initialize_by(message_id: @message.id)
 
@@ -43,22 +51,34 @@ module PatchBranches
         end
       end
 
-      Dir.mktmpdir("patchset") do |dir|
-        files = PatchsetExtractor.new(@message).extract(dir)
-        content_hash = Digest::SHA256.hexdigest(files.map { |f| File.binread(f) }.join)
+      record_provisional_attempt!
 
-        # a master probe is an explicit "try it again now", and its input
-        # always looks skippable (applied row, unchanged patchset)
-        return [ :skipped, @record ] if !master_only && skippable?(content_hash)
+      budget = master_only ? REBASE_BUDGET : MESSAGE_BUDGET
+      @attempt_deadline = GitRepo.monotonic_now + budget
+      GitRepo.with_deadline_at(@attempt_deadline) do
+        Dir.mktmpdir("patchset") do |dir|
+          files = PatchsetExtractor.new(@message).extract(dir)
+          content_hash = stream_content_hash(files)
 
-        applier = Applier.new(@worktree)
-        return apply_master_only(applier, files, master_sha, content_hash) if master_only
+          # a master probe is an explicit "try it again now", and its input
+          # always looks skippable (applied row, unchanged patchset)
+          return [ :skipped, @record ] if !master_only && skippable?(content_hash)
 
-        apply_with_base_detection(applier, files, master_sha, content_hash)
+          applier = Applier.new(@worktree, repo: @repo)
+          return apply_master_only(applier, files, master_sha, content_hash) if master_only
+
+          apply_with_base_detection(applier, files, master_sha, content_hash)
+        end
       end
     rescue PatchsetExtractor::Error => e
+      @worktree_unhealthy = true if attempt_budget_exhausted?
       save_failure(failure_stage: "extract", failure_reason: e.message)
       [ :extract_failed, @record ]
+    rescue GitRepo::TimeoutError => e
+      @worktree_unhealthy = true if attempt_budget_exhausted?
+      @worktree_unhealthy = true unless Applier.new(@worktree, repo: @repo).cleanup
+      save_failure(failure_stage: "error", failure_reason: clip("timeout: #{e.message}"))
+      [ @master_only ? :master_apply_error : :apply_error, @record ]
     end
 
     # Writes the "error" row for an exception raised out of #call (a probe only
@@ -80,11 +100,96 @@ module PatchBranches
       @record = nil
       @save_error = nil
       @master_only = false
+      @provisional_revert = nil
+      @first_real_write = false
+      @worktree_unhealthy = false
+      @attempt_deadline = nil
+    end
+
+    def attempt_budget_exhausted?
+      !@attempt_deadline.nil? && GitRepo.monotonic_now >= @attempt_deadline
+    end
+
+    def stream_content_hash(files)
+      digest = Digest::SHA256.new
+      files.each { |f| digest.file(f) }
+      digest.hexdigest
+    end
+
+    def interrupted_first_apply_retry?
+      @record.persisted? && !@record.lineage_only &&
+        @record.status == "failed" && @record.failure_stage == "error" &&
+        @record.pushed_at.nil? && @record.interrupted_attempts.to_i.positive?
+    end
+
+    def record_provisional_attempt!
+      if @master_only
+        @provisional_revert = {
+          mode: :probe,
+          last_master_apply_at: @record.last_master_apply_at,
+          interrupted_attempts: @record.interrupted_attempts,
+          updated_at: @record.updated_at
+        }
+        @record.update!(last_master_apply_at: Time.current,
+                        interrupted_attempts: @record.interrupted_attempts + 1)
+        return
+      end
+
+      return unless @record.new_record? || @record.lineage_only || interrupted_first_apply_retry?
+
+      @first_real_write = true
+      if @record.new_record?
+        @provisional_revert = { mode: :destroy }
+      else
+        @provisional_revert = {
+          mode: :restore,
+          attrs: @record.attributes.slice(
+            "topic_id", "branch_name", "status", "failure_stage", "failure_reason",
+            "conflict_files", "attempted_at", "lineage_only", "interrupted_attempts", "updated_at"
+          )
+        }
+      end
+
+      @record.assign_attributes(
+        topic_id: @message.topic_id,
+        branch_name: @branch_name,
+        status: "failed",
+        failure_stage: "error",
+        failure_reason: IN_PROGRESS_REASON,
+        conflict_files: [],
+        attempted_at: Time.current,
+        lineage_only: false,
+        interrupted_attempts: @record.interrupted_attempts + 1
+      )
+      @record.save!
+    end
+
+    def revert_provisional!
+      return unless @provisional_revert
+
+      case @provisional_revert[:mode]
+      when :destroy
+        @record.destroy! if @record.persisted?
+        @record = PatchBranch.new(message_id: @message.id)
+      when :restore
+        @record.update_columns(@provisional_revert[:attrs])
+        @record.reload
+      when :probe
+        @record.update_columns(
+          last_master_apply_at: @provisional_revert[:last_master_apply_at],
+          interrupted_attempts: @provisional_revert[:interrupted_attempts],
+          updated_at: @provisional_revert[:updated_at]
+        )
+        @record.reload
+      end
+      @provisional_revert = nil
     end
 
     def apply_with_base_detection(applier, files, master_sha, content_hash)
       master_result = applier.apply(master_sha, files, @branch_name,
-                                    committed_at: @message.created_at)
+                                    committed_at: @message.created_at, initial_prep: true)
+      @worktree_unhealthy = true if master_result.worktree_dirty?
+
       if master_result.success?
         save(status: "applied", base_sha: master_sha, on_master: true,
              base_source: "master", content_hash: content_hash,
@@ -92,16 +197,23 @@ module PatchBranches
         return [ :applied_on_master, @record ]
       end
 
-      # git never looked at the patch, so master did not fail - handing that to
-      # base detection would build the row on an older base, or fail it at
-      # "apply", over a problem the patchset has no part in. Nothing is written:
-      # the next cycle finds the row exactly as it was.
-      return [ :infra_failed, @record ] if master_result.infra?
+      # git never looked at the patch (or hit lock contention), so master did
+      # not fail - revert the provisional write so the next cycle sees the row
+      # exactly as it was.
+      if master_result.infra?
+        revert_provisional!
+        return [ :infra_failed, @record ]
+      end
+
+      if master_result.resource_error?
+        @worktree_unhealthy = true if attempt_budget_exhausted?
+        save_failure(failure_stage: "error", failure_reason: clip(master_result.output),
+                     content_hash: content_hash)
+        return [ :apply_error, @record ]
+      end
 
       # applied and changed nothing: not a conflict, so base detection has no
-      # part to play - and an older base is not the answer either. On the base
-      # where it was submitted an upstreamed patch does still apply, and testing
-      # that tells us nothing about the patch we were asked about.
+      # part to play - and an older base is not the answer either.
       return save_empty(master_result) if master_result.empty_result?
 
       detection = BaseCommitDetector
@@ -117,15 +229,27 @@ module PatchBranches
         return [ :no_base, @record ]
       end
 
-      result = detection.sha == master_sha ? master_result
-                                           : applier.apply(detection.sha, files, @branch_name,
-                                                           committed_at: @message.created_at)
+      result = if detection.sha == master_sha
+                 master_result
+      else
+                 applier.apply(detection.sha, files, @branch_name,
+                               committed_at: @message.created_at, initial_prep: false)
+      end
+      @worktree_unhealthy = true if result.worktree_dirty?
 
       if result.success?
         save(status: "applied", base_sha: detection.sha, on_master: false,
              base_source: detection.source, content_hash: content_hash,
              master_attempt: failed_attempt(master_sha, master_result))
         [ :applied_on_base, @record ]
+      elsif result.infra?
+        revert_provisional!
+        [ :infra_failed, @record ]
+      elsif result.resource_error?
+        @worktree_unhealthy = true if attempt_budget_exhausted?
+        save_failure(failure_stage: "error", failure_reason: clip(result.output),
+                     content_hash: content_hash)
+        [ :apply_error, @record ]
       elsif result.empty_result?
         save_empty(result)
       else
@@ -142,19 +266,21 @@ module PatchBranches
     # probe gets a scratch name and the real branch only moves on success.
     def apply_master_only(applier, files, master_sha, content_hash)
       probe = "#{PROBE_PREFIX}#{@branch_name}"
-      result = applier.apply(master_sha, files, probe, committed_at: @message.created_at)
+      result = applier.apply(master_sha, files, probe, committed_at: @message.created_at, initial_prep: true)
+      @worktree_unhealthy = true if result.worktree_dirty?
 
       unless result.success?
-        # not even the probe timestamp: it is the rebase tier's throttle, so
-        # bumping it for a failure that never tested the patch parks a healthy
-        # row for a day and records a conflict it never had
-        return [ :infra_failed, @record ] if result.infra?
+        if result.infra?
+          revert_provisional!
+          return [ :infra_failed, @record ]
+        end
 
-        # The one failure a probe does write status for. The rule it breaks -
-        # never retire a healthy pushed branch from a probe - is there because a
-        # conflict is transient and a rebase can undo it. An empty result is not:
-        # the branch out there holds an empty commit, and leaving the row applied
-        # keeps a CI verdict on the page that is about nothing.
+        if result.resource_error?
+          @worktree_unhealthy = true if attempt_budget_exhausted?
+          touch_probe_stamp_only
+          return [ :master_apply_error, @record ]
+        end
+
         return save_empty(result) if result.empty_result?
 
         # no attempted_at bump on purpose: the row's own base was not retried,
@@ -184,28 +310,15 @@ module PatchBranches
         @record.base_committed_at.present?
     end
 
-    # A probe never writes status/failure_*: those move the row out of every
-    # planner tier, so a failed probe would retire a healthy pushed branch.
-    # What keeps it in the rebase tier is its base_sha still differing from
-    # master; the master_apply_* columns only record what the last probe found.
-    # keep_base: extract and error fire before anything looks at a base, so
-    # save's nil defaults would destroy columns the failure has no bearing on -
-    # and a row that once applied would become indistinguishable from one that
-    # never had a base. base_detection is different: it did look, and found
-    # nothing for this patchset, so there the nils are the answer.
-    def save_failure(failure_stage:, failure_reason:)
+    def save_failure(failure_stage:, failure_reason:, content_hash: nil)
       return touch_probe_stamp_only if @master_only
 
       tolerantly do
         save(status: "failed", failure_stage: failure_stage, failure_reason: failure_reason,
-             keep_base: true)
+             content_hash: content_hash, keep_base: true)
       end
     end
 
-    # keep_base: the branch that is already out there was built on that base, and
-    # the row is the only record of it. No master_attempt either - the apply did
-    # reach master, but "changed nothing" is a verdict on the patchset, not on
-    # whether it conflicts, and master_apply_error is read as the latter.
     def save_empty(result)
       tolerantly do
         save(status: "failed", failure_stage: "empty", failure_reason: clip(result.output),
@@ -217,25 +330,22 @@ module PatchBranches
     def touch_master_apply_only(attempt)
       tolerantly do
         touch_master_apply(attempt)
+        @record.interrupted_attempts = 0
         @record.save!
       end
     end
 
-    # A probe that died before it got to master - extraction failed, or the call
-    # blew up - found out nothing about master, so the verdict columns keep the
-    # answer the last real attempt gave. The stamp still moves: it is the
-    # throttle, and a patchset that cannot be extracted would otherwise be
-    # retried every cycle forever.
+    # A probe that died before reaching a verdict keeps its status, base
+    # metadata, and master verdict columns intact; reload ensures no mutated
+    # attributes from a mid-save timeout can leak into the update.
     def touch_probe_stamp_only
       tolerantly do
-        @record.assign_attributes(last_master_apply_at: Time.current)
+        @record.reload if @record.persisted?
+        @record.assign_attributes(last_master_apply_at: Time.current, interrupted_attempts: 0)
         @record.save!
       end
     end
 
-    # a save on a rescue path (e.g. branch_name unique collision, or a row that
-    # never made it to valid) must not kill the caller; the exception is
-    # reported through save_error instead
     def tolerantly
       yield
       nil
@@ -246,6 +356,10 @@ module PatchBranches
     def save(status:, base_sha: nil, on_master: false, base_source: nil,
              failure_stage: nil, failure_reason: nil, conflict_files: [],
              content_hash: nil, master_attempt: :unset, keep_base: false)
+      # Compute base metadata before mutating @record so a timeout during
+      # commit_time/commit_height/major_for never leaves mutated status/failure
+      # columns on @record.
+      base_attrs = keep_base ? nil : base_columns(base_sha, on_master, base_source)
       now = Time.current
       @record.assign_attributes(
         topic_id: @message.topic_id,
@@ -256,35 +370,26 @@ module PatchBranches
         conflict_files: conflict_files || [],
         patch_content_hash: content_hash,
         attempted_at: now,
-        lineage_only: false
+        lineage_only: false,
+        interrupted_attempts: 0
       )
-      @record.assign_attributes(base_columns(base_sha, on_master, base_source)) unless keep_base
+      @record.assign_attributes(base_attrs) if base_attrs
       touch_master_apply(master_attempt, now: now) unless master_attempt == :unset
-      first_real_write = @record.new_record? || @record.lineage_only_was
+      emit_created = @first_real_write || @record.new_record? || @record.lineage_only_was
       @record.save!
-      FeedEvents::Recorder.branch_created(@record) if first_real_write
+      @first_real_write = false
+      FeedEvents::Recorder.branch_created(@record) if emit_created
     end
 
-    # the six columns that only mean anything together: all derived from
-    # base_sha, so they are written as one group or not at all
     def base_columns(base_sha, on_master, base_source)
       committed_at = base_sha && @repo.commit_time(base_sha)
       Rails.logger.warn("patch_branches meta lookup failed for #{@branch_name} base #{base_sha}") if base_sha && !committed_at
       { base_sha: base_sha, on_master: on_master, base_source: base_source,
         base_committed_at: committed_at,
         base_commit_height: base_sha && @repo.commit_height(base_sha),
-        # the major the base commit itself belongs to, not the newest one that
-        # could build the patch. PgMajorBackfill reads the same number back off
-        # patch_ci_runs, which agrees only because CI builds the base's own era.
         pg_major: base_sha && @era.major_for(base_sha) }
     end
 
-    # The four columns that only mean anything together: when we tried master,
-    # which master, and what it said. Written on every real attempt and never on
-    # an infra failure, so a set master_apply_error is always a verdict on the
-    # patchset - and master_apply_sha names the commit it was reached against,
-    # which is the only way to tell "conflicts with the master we have" from
-    # "conflicted with some master last week". master moves several times a day.
     def touch_master_apply(attempt, now: Time.current)
       @record.assign_attributes(last_master_apply_at: now, master_apply_sha: attempt[:sha],
                                 master_apply_error: attempt[:error],

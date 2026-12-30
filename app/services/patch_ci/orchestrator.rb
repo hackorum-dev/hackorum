@@ -2,10 +2,14 @@ module PatchCi
   # The whole pipeline, one cycle at a time. Every collaborator is injected;
   # bin/orchestrator does the wiring.
   class Orchestrator
+    GUARD_AND_PUSH_BUDGET = 150
+    GUARD_PREP_BUDGET = 30
+
     def initialize(client:, pusher:, guard:, apply_one:, result_refs:, pruner:,
                    repo:, master_sync:, slug_sync: nil,
                    budget: Config::BUDGET, max_pushes: nil, dry_run: false,
-                   planner_factory: ->(state) { Planner.new(repo_state: state) })
+                   planner_factory: ->(state) { Planner.new(repo_state: state) },
+                   heartbeat: -> { }, stop_requested: -> { false })
       @client = client
       @pusher = pusher
       @guard = guard
@@ -19,28 +23,42 @@ module PatchCi
       @max_pushes = max_pushes
       @dry_run = dry_run
       @planner_factory = planner_factory
+      @heartbeat = heartbeat
+      @stop_requested = stop_requested
       @total_pushed = 0
       @failed = 0
       @fetch_failed = false
       @mirror_error = nil
+      @skip_applies = false
     end
 
     def cycle
       @failed = 0
       @first_error = nil
+      @skip_applies = false
       # before anything that can fail on the network: an era image landing must
       # unstrand its rows even on a cycle where GitHub is down
       @era_skips_cleared = @dry_run ? 0 : EraSkipReset.new.call
       state = refresh_repo_state!
+      @heartbeat.call
+
       runs = unrecorded(@client.runs)
-      refs_ok = @result_refs.fetch!.success?
+      wanted_ids = runs.select { |r| r.completed? && r.conclusion != "cancelled" }
+                       .map { |r| r.id.to_i }.uniq
+
+      refs_ok, skipped_ids, absent_ids, terminal_errors, stale_reason = fetch_result_refs(wanted_ids)
       ingested = {}
-      stale_reason = "ref fetch failed"
       if refs_ok
         begin
-          # payloads bounded by the current runs window, not by ref retention -
-          # at 256KB/payload an unbounded read is a memory problem
-          ingested = Ingestor.new(payloads: @result_refs.payloads(only: runs.map(&:id))).ingest(runs)
+          read_ids = wanted_ids.reject do |id|
+            skipped_ids.include?(id) || absent_ids.include?(id) || terminal_errors.key?(id)
+          end
+          payloads = read_ids.empty? ? {} : @result_refs.payloads(only: read_ids)
+          terminal_errors.each do |run_id, msg|
+            payloads[run_id] = ResultRefs::TerminalError.new(message: msg)
+          end
+          ingest_runs = runs.reject { |r| skipped_ids.include?(r.id.to_i) }
+          ingested = Ingestor.new(payloads: payloads).ingest(ingest_runs)
         rescue ResultRefs::ReadError => e
           # abnormal batch output is a failed read, not "no payloads": ingesting
           # then records infra_error for runs that reported fine
@@ -53,24 +71,36 @@ module PatchCi
       # same guard as ingest: a broken ref fetch for 48h+ must not mass-mark
       # every waiting branch as infra_error; and a dry run must not write
       StuckRunMarker.new.call if refs_ok && !@dry_run
-      pruned = (refs_ok && !@dry_run) ? @pruner.prune! : 0
+      protected_ids = pruner_protected_ids(runs, skipped_ids)
+      pruned = (refs_ok && !@dry_run) ? prune_refs(protected_ids) : 0
+      @heartbeat.call
 
       unseen = unseen_pushes
       in_flight = @client.in_flight_count + unseen
       free = [ [ @budget - in_flight, 0 ].max, remaining_pushes ].min
 
       pushed = 0
-      if free.positive?
+      if free.positive? && !@stop_requested.call
         # headroom: guard rejections and failed master probes consume items
         # without consuming slots
         items = @planner_factory.call(state).plan(limit: free * Config::PLAN_HEADROOM)
         items.each do |item|
-          break if pushed >= free
-          pushed += 1 if execute(item, state.master_sha)
+          break if pushed >= free || @stop_requested.call
+          if @skip_applies && (item.kind == :new_version || item.kind == :rebase)
+            next
+          end
+          begin
+            pushed += 1 if execute(item, state.master_sha)
+            if @apply_one.respond_to?(:worktree_unhealthy?) && @apply_one.worktree_unhealthy?
+              @skip_applies = true
+            end
+          ensure
+            @heartbeat.call
+          end
         end
       end
       @total_pushed += pushed
-      slugs_synced = sync_slugs
+      slugs_synced = @stop_requested.call ? false : sync_slugs
       warn "#{@failed} item(s) failed this cycle, first: #{@first_error}" if @failed.positive?
 
       DashboardBroadcast.refresh! unless @dry_run
@@ -89,6 +119,45 @@ module PatchCi
     end
 
     private
+
+    def fetch_result_refs(wanted_ids)
+      if @result_refs.respond_to?(:fetch_for!)
+        res = @result_refs.fetch_for!(wanted_ids)
+        return [
+          res.success?,
+          res.skipped_ids || Set.new,
+          res.absent_ids || Set.new,
+          res.terminal_errors || {},
+          res.error || "ref fetch failed"
+        ]
+      end
+
+      ok = @result_refs.fetch!.success?
+      [ ok, Set.new, Set.new, {}, "ref fetch failed" ]
+    end
+
+    def pruner_protected_ids(runs, skipped_ids)
+      protected = skipped_ids.dup
+      return protected.to_a if runs.empty?
+
+      run_ids = runs.map { |r| r.id.to_i }.uniq
+      settled = PatchCiRun.settled_keys(run_ids)
+      cancelled = PatchCiRun.where(github_run_id: run_ids, status: "cancelled")
+                            .pluck(:github_run_id, :run_attempt).to_set
+
+      runs.each do |run|
+        key = [ run.id.to_i, run.attempt.to_i ]
+        next if settled.include?(key)
+        next if run.completed? && run.conclusion == "cancelled" && cancelled.include?(key)
+
+        protected << run.id.to_i
+      end
+      protected.to_a
+    end
+
+    def prune_refs(protected_ids)
+      @pruner.prune!(exclude_run_ids: protected_ids)
+    end
 
     # without this the whole runs window gets cat-filed and re-parsed every 60s forever
     def unrecorded(runs)
@@ -167,6 +236,8 @@ module PatchCi
       outcome, row = apply(item.message.id, master_sha: master_sha)
       return count_infra_failure(item.kind) if outcome == :infra_failed
       return false unless row&.persisted? && row.status == "applied"
+      @heartbeat.call
+      return false if @stop_requested.call
       guard_and_push(row)
     end
 
@@ -176,14 +247,15 @@ module PatchCi
       outcome, _row = apply(row.message_id, master_sha: master_sha, master_only: true)
       return count_infra_failure(:rebase) if outcome == :infra_failed
       return false unless outcome == :applied_on_master
+      @heartbeat.call
       guard_and_push(row)
     end
 
     # An infra failure writes nothing to the row on purpose, so the cycle line is
-    # the only place it can surface. Counted with the exceptions: a worktree that
-    # has stopped applying anything must not read as a quiet cycle - unnoticed is
-    # how one wedges for days.
+    # the only place it can surface. Also skip remaining apply items this cycle
+    # so the next cycle's ensure_worktree! and lock cleanup can repair it.
     def count_infra_failure(kind)
+      @skip_applies = true
       @failed += 1
       @first_error ||= "#{kind}: infra failure, nothing recorded on the row"
       false
@@ -200,24 +272,30 @@ module PatchCi
     end
 
     def guard_and_push(row)
-      # the row was read when the cycle planned, and an earlier item in the
-      # same cycle may have superseded it since (or a probe moved its base).
-      # The guard is only the last line of defense if it reads current columns.
-      row.reload
-      reason = @guard.check(row)
-      if reason
-        # a post-probe rejection still records ci_none: visible in wont_retry
-        # beats silently stranded
-        @pusher.skip(row, reason)
-        return false
-      end
-      return false unless @pusher.push(row)
+      PatchBranches::GitRepo.with_deadline(GUARD_AND_PUSH_BUDGET) do
+        PatchBranches::GitRepo.with_prep_deadline(GUARD_PREP_BUDGET) do
+          # the row was read when the cycle planned, and an earlier item in the
+          # same cycle may have superseded it since (or a probe moved its base).
+          # The guard is only the last line of defense if it reads current columns.
+          row.reload
+          reason = PatchBranches::GitRepo.with_deadline_at(PatchBranches::GitRepo.current_prep_deadline) do
+            @guard.check(row)
+          end
+          if reason
+            # a post-probe rejection still records ci_none: visible in wont_retry
+            # beats silently stranded
+            @pusher.skip(row, reason)
+            return false
+          end
+          return false unless @pusher.push(row)
 
-      # tied to the push, not to the tier that produced it: a new_version whose
-      # push failed comes back through backfill later, and that retry has to
-      # retire the old row too or the topic keeps two current rows forever
-      PatchBranch.retire_older!(row.topic_id)
-      true
+          # tied to the push, not to the tier that produced it: a new_version whose
+          # push failed comes back through backfill later, and that retry has to
+          # retire the old row too or the topic keeps two current rows forever
+          PatchBranch.retire_older!(row.topic_id)
+          true
+        end
+      end
     end
   end
 end

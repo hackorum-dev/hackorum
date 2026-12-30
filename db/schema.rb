@@ -839,6 +839,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_30_150100) do
     t.string "master_apply_sha"
     t.string "master_conflict_files", default: [], null: false, array: true
     t.boolean "lineage_only", default: false, null: false
+    t.integer "interrupted_attempts", default: 0, null: false
     t.index ["attempted_at"], name: "index_patch_branches_on_attempted_at", order: :desc
     t.index ["branch_name"], name: "index_patch_branches_on_branch_name", unique: true
     t.index ["ci_status"], name: "index_patch_branches_on_ci_status"

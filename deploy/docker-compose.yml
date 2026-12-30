@@ -240,9 +240,11 @@ services:
       timeout: 10s
       retries: 3
       start_period: 300s
+    stop_grace_period: 6m
     restart: unless-stopped
     labels:
       autoheal: "true"
+      autoheal.stop.timeout: "360"
 
   caddy:
     image: caddy:latest

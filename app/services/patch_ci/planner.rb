@@ -86,12 +86,8 @@ module PatchCi
       CommitCutoff.live(relation.joins(:topic).where(topics: { merged_into_topic_id: nil }))
     end
 
-    # latest patch message per topic with no row of its own yet.
-    # The subquery selects sort keys only so it stays an index only scan -
-    # DISTINCT ON over full rows sorts bodies and tsvectors to disk. The
-    # WORK_FROM floor sits inside it because the DISTINCT ON row is the topic's
-    # newest patch message: if that one is under the floor, none in the topic
-    # is above it, so filtering early cannot hide a later message.
+    # latest patch message per topic with no row of its own yet, plus at most
+    # one retry for an interrupted first-apply row behind all unattempted ones.
     def new_version_scope
       latest = Message
         .select("DISTINCT ON (topic_id) id")
@@ -99,14 +95,23 @@ module PatchCi
         .where("created_at >= ?", Config::WORK_FROM)
         .order(:topic_id, created_at: :desc, id: :desc)
 
+      interrupted_retry = <<~SQL.squish
+        pb.status = 'failed' AND pb.failure_stage = 'error'
+        AND pb.interrupted_attempts = 1 AND pb.pushed_at IS NULL
+      SQL
+
       # IN + NOT EXISTS, never JOIN + LEFT JOIN IS NULL: with COUNT(*) the join
       # form loses the row fetch that made a hash join look cheap and collapses
       # into a nested loop rescanning every message (60s+ on dev). Semi and anti
       # joins keep their shape whether the outer select is rows or a count.
       eligible(Message.where(id: latest))
         .where("NOT EXISTS (SELECT 1 FROM patch_branches pb WHERE pb.message_id = messages.id" \
-               " AND NOT pb.lineage_only)")
-        .order(created_at: :desc, id: :desc)
+               " AND NOT pb.lineage_only AND NOT (#{interrupted_retry}))")
+        .order(Arel.sql(
+          "(SELECT pb.attempted_at FROM patch_branches pb" \
+          " WHERE pb.message_id = messages.id AND NOT pb.lineage_only AND #{interrupted_retry}" \
+          " LIMIT 1) ASC NULLS FIRST, messages.created_at DESC, messages.id DESC"
+        ))
     end
 
     def backfill_scope
@@ -162,6 +167,7 @@ module PatchCi
         # freezes the first and not the second
         .where(candidates, stale_cutoff: stale_cutoff, master_sha: @repo_state.master_sha,
                            submission_cutoff: Config::REBASE_AFTER_DAYS.days.ago)
+        .where("patch_branches.interrupted_attempts < 2")
         # a force-push would burn the running slot and void the verdict, so leave
         # in-flight rows alone. StuckRunMarker flips silent ones to infra_error
         # after 48h, which re-enters them here - no permanent wedge.

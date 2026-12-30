@@ -498,6 +498,7 @@ table patch_branches
   master_apply_sha
   master_conflict_files
   lineage_only
+  interrupted_attempts private
 
 table patch_ci_repo_states
   id

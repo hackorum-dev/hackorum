@@ -6,8 +6,10 @@ RSpec.describe PatchCi::Orchestrator do
   let(:pusher) { instance_double(PatchCi::Pusher) }
   let(:guard) { instance_double(PatchCi::PushGuard, check: nil) }
   let(:apply_one) { instance_double(PatchBranches::ApplyOne) }
-  let(:fetch_result) { instance_double(PatchBranches::GitRepo::Result, success?: true) }
-  let(:refs) { instance_double(PatchCi::ResultRefs, fetch!: fetch_result, payloads: {}) }
+  let(:fetch_result) do
+    PatchCi::ResultRefs::FetchResult.new(ok: true, skipped_ids: Set.new, terminal_errors: {})
+  end
+  let(:refs) { instance_double(PatchCi::ResultRefs, fetch_for!: fetch_result, payloads: {}) }
   let(:pruner) { instance_double(PatchCi::ResultRefPruner, prune!: 0) }
   let(:planner) { instance_double(PatchCi::Planner, plan: []) }
   let(:repo) do
@@ -122,7 +124,9 @@ RSpec.describe PatchCi::Orchestrator do
   end
 
   it "skips ingestion, marking and pruning when the ref fetch fails" do
-    allow(fetch_result).to receive(:success?).and_return(false)
+    allow(refs).to receive(:fetch_for!)
+      .and_return(PatchCi::ResultRefs::FetchResult.new(ok: false, skipped_ids: Set.new,
+                                                       terminal_errors: {}, error: "ref fetch failed"))
     expect(refs).not_to receive(:payloads)
     expect(PatchCi::StuckRunMarker).not_to receive(:new)
     expect(pruner).not_to receive(:prune!)
@@ -139,6 +143,7 @@ RSpec.describe PatchCi::Orchestrator do
   it "skips ingestion, marking and pruning when the payload read signals trouble" do
     row = create(:patch_branch)
     plans(backfill_item(row))
+    allow(client).to receive(:runs).and_return([ github_run(9) ])
     allow(refs).to receive(:payloads).and_raise(PatchCi::ResultRefs::ReadError, "truncated")
     expect(PatchCi::StuckRunMarker).not_to receive(:new)
     expect(pruner).not_to receive(:prune!)
@@ -400,7 +405,7 @@ RSpec.describe PatchCi::Orchestrator do
     it "ingests but executes, prunes, marks and broadcasts nothing" do
       row = create(:patch_branch)
       plans(backfill_item(row))
-      expect(refs).to receive(:payloads).with(only: []).and_return({})
+      expect(refs).not_to receive(:payloads)
       expect(apply_one).not_to receive(:call)
       expect(pusher).not_to receive(:push)
       expect(pusher).not_to receive(:skip)
@@ -464,7 +469,9 @@ RSpec.describe PatchCi::Orchestrator do
         stub_request(:get, url).with(query: query)
           .to_return(status: 200, body: { total_count: rows.size, workflow_runs: rows }.to_json)
       end
-      expect(refs).to receive(:payloads).with(only: [ 1 ]).and_return({})
+      # run 1 is queued (in-flight), so targeted fetching does not read its result ref
+      expect(refs).to receive(:fetch_for!).with([]).and_return(fetch_result)
+      expect(refs).not_to receive(:payloads)
 
       result = orchestrator(budget: 5).cycle
 
@@ -481,6 +488,156 @@ RSpec.describe PatchCi::Orchestrator do
       result = orchestrator(budget: 5).cycle
 
       expect(result).to include(in_flight: 2, free_slots: 3, pushed: 0, error: nil)
+    end
+  end
+
+  describe "orchestrator limits, heartbeats, shutdown, and worktree isolation" do
+    it "only fetches result refs for unrecorded completed non-cancelled runs and excludes skipped runs from ingest and prune" do
+      branch = create(:patch_branch, branch_name: "t1_1", pushed_head_sha: "a" * 40)
+      queued = PatchCi::GithubClient::Run.new(id: 1, attempt: 1, branch: "t1_1", status: "queued", head_sha: "a" * 40)
+      cancelled = PatchCi::GithubClient::Run.new(id: 2, attempt: 1, branch: "t1_1", status: "completed",
+                                                 conclusion: "cancelled", head_sha: "a" * 40)
+      done_ok = github_run(3)
+      done_skipped = github_run(4)
+      done_terminal = github_run(5)
+
+      allow(client).to receive(:runs).and_return([ queued, cancelled, done_ok, done_skipped, done_terminal ])
+      expect(refs).to receive(:fetch_for!).with([ 3, 4, 5 ]).and_return(
+        PatchCi::ResultRefs::FetchResult.new(
+          ok: true,
+          skipped_ids: Set[4],
+          terminal_errors: { 5 => "result ref fetch timed out 5 times" }
+        )
+      )
+      expect(refs).to receive(:payloads).with(only: [ 3 ]).and_return({})
+      expect(pruner).to receive(:prune!).with(exclude_run_ids: contain_exactly(1, 3, 4)).and_return(0)
+
+      orchestrator.cycle
+
+      expect(PatchCiRun.find_by(github_run_id: 4)).to be_nil
+      term = PatchCiRun.find_by(github_run_id: 5)
+      expect(term).to have_attributes(status: "infra_error")
+      expect(term.payload).to include("terminal_ingest_error" => true, "ingest_error" => /timed out 5 times/)
+      expect(PatchCiRun.find_by(github_run_id: 2).status).to eq("cancelled")
+      expect(PatchCiRun.find_by(github_run_id: 1).status).to eq("queued")
+      expect(branch.reload.latest_ci_run_id).to eq(term.id)
+    end
+
+    it "invokes heartbeat after repo refresh, after ingest/prune, between apply and guard_and_push, and after each item" do
+      events = []
+      topic = create(:topic)
+      msg = create(:message, topic: topic, is_patch_submission: true)
+      new_row = create(:patch_branch, topic: topic, message: msg)
+      plans(PatchCi::Planner::WorkItem.new(kind: :new_version, message: msg))
+
+      allow(master_sync).to receive(:call) do
+        events << :refresh
+        PatchCi::MasterSync::Result.new(sha: master_sha, fetch_failed: false, mirror_error: nil)
+      end
+      allow(pruner).to receive(:prune!) do
+        events << :prune
+        0
+      end
+      allow(apply_one).to receive(:call) do
+        events << :apply
+        [ :applied_on_master, new_row ]
+      end
+      allow(pusher).to receive(:push) do
+        events << :push
+        true
+      end
+
+      orchestrator(heartbeat: -> { events << :heartbeat }).cycle
+
+      expect(events).to eq([ :refresh, :heartbeat, :prune, :heartbeat, :apply, :heartbeat, :push, :heartbeat ])
+    end
+
+    it "skips guard_and_push after new_version apply succeeds and skips slug sync when stop is requested" do
+      topic = create(:topic)
+      msg1 = create(:message, topic: topic, is_patch_submission: true)
+      msg2 = create(:message, topic: create(:topic), is_patch_submission: true)
+      row1 = create(:patch_branch, topic: topic, message: msg1)
+      slug_sync = instance_double(PatchCi::SlugSync)
+      stopped = [ false ]
+
+      plans(
+        PatchCi::Planner::WorkItem.new(kind: :new_version, message: msg1),
+        PatchCi::Planner::WorkItem.new(kind: :new_version, message: msg2)
+      )
+      allow(apply_one).to receive(:call).with(msg1.id, master_sha: master_sha) do
+        stopped[0] = true
+        [ :applied_on_master, row1 ]
+      end
+      expect(pusher).not_to receive(:push)
+      expect(slug_sync).not_to receive(:call)
+
+      result = orchestrator(slug_sync: slug_sync, stop_requested: -> { stopped[0] }).cycle
+
+      expect(result[:pushed]).to eq(0)
+      expect(result[:slugs_synced]).to be(false)
+      expect(apply_one).not_to have_received(:call).with(msg2.id, any_args)
+    end
+
+    it "skips remaining apply items in the cycle after an infra failure or unhealthy worktree" do
+      msg1 = create(:message, topic: create(:topic), is_patch_submission: true)
+      msg2 = create(:message, topic: create(:topic), is_patch_submission: true)
+      rebase_row = create(:patch_branch, pushed_at: 1.day.ago)
+      backfill_row = create(:patch_branch, pushed_at: nil)
+
+      plans(
+        PatchCi::Planner::WorkItem.new(kind: :new_version, message: msg1),
+        PatchCi::Planner::WorkItem.new(kind: :new_version, message: msg2),
+        PatchCi::Planner::WorkItem.new(kind: :rebase, patch_branch: rebase_row, message: rebase_row.message),
+        backfill_item(backfill_row)
+      )
+      allow(apply_one).to receive(:call).with(msg1.id, master_sha: master_sha).and_return([ :infra_failed, nil ])
+      expect(pusher).to receive(:push).with(backfill_row).and_return(true)
+
+      result = nil
+      expect { result = orchestrator.cycle }.to output(/infra failure/).to_stderr
+
+      expect(result[:pushed]).to eq(1)
+      expect(apply_one).to have_received(:call).once
+    end
+
+    it "propagates PushGuard timeout without calling Pusher#skip so the row does not become ci_none" do
+      row = create(:patch_branch, pushed_at: nil, ci_status: nil)
+      plans(backfill_item(row))
+      allow(guard).to receive(:check).with(row).and_raise(PatchBranches::GitRepo::TimeoutError, "git diff timed out")
+      expect(pusher).not_to receive(:skip)
+      expect(pusher).not_to receive(:push)
+
+      result = nil
+      expect { result = orchestrator.cycle }.to output(/1 item\(s\) failed/).to_stderr
+
+      expect(result[:failed]).to eq(1)
+      expect(row.reload.ci_status).to be_nil
+    end
+
+    it "does not settle attempt 2 from an attempt 1 payload" do
+      create(:patch_branch, branch_name: "t1_1", pushed_head_sha: "a" * 40)
+      r = github_run(7)
+      r.attempt = 2
+      r.conclusion = "failure"
+      allow(client).to receive(:runs).and_return([ r ])
+      allow(refs).to receive(:payloads).and_return(7 => { schema: 1, run_id: 7, run_attempt: 1, status: "success" }.to_json)
+
+      orchestrator.cycle
+      expect(PatchCiRun.settled_keys([ 7 ])).not_to include([ 7, 2 ])
+    end
+
+    it "allows pruning an old cancellation still listed in the runs window" do
+      create(:patch_branch, branch_name: "t1_1", pushed_head_sha: "a" * 40)
+      r = github_run(7)
+      r.attempt = 2
+      r.conclusion = "cancelled"
+      r.completed_at = (PatchCi::Config::RESULT_REF_KEEP_DAYS + 2).days.ago
+      allow(client).to receive(:runs).and_return([ r ])
+
+      o = orchestrator
+      o.cycle
+      expect(pruner).to receive(:prune!).with(exclude_run_ids: [])
+      o.cycle
     end
   end
 end

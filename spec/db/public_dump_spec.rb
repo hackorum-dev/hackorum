@@ -191,7 +191,8 @@ RSpec.describe "db/public_dump/dump.sh" do
     add(:patch_ci_runs, id: 1, patch_branch_id: 1, github_run_id: 1, payload: payload)
     add(:patch_ci_runs, id: 2, patch_branch_id: 2, github_run_id: 2, payload: { ingest_error: "hidden" })
     add(:patch_ci_runs, id: 3, patch_branch_id: 1, github_run_id: 3)
-    add(:patch_ci_runs, id: 4, patch_branch_id: 1, github_run_id: 4, payload: { ingest_error: "too large", build: { ok: "hidden" } })
+    add(:patch_ci_runs, id: 4, patch_branch_id: 1, github_run_id: 4,
+                        payload: { ingest_error: "too large", terminal_ingest_error: true, ref_pruned: true, build: { ok: "hidden" } })
     [ [ nil, nil ], [ 1, nil ], [ 1, 1 ], [ 2, nil ], [ 2, 2 ], [ nil, 2 ] ].each.with_index(1) do |(branch, run), id|
       add(:feed_events, id: id, event_type: "e#{id}", message_id: 1, patch_branch_id: branch, patch_ci_run_id: run, author_person_id: id > 3 ? 7 : 1)
     end
@@ -248,7 +249,7 @@ RSpec.describe "db/public_dump/dump.sh" do
   end
 
   it "has no lineage-only branches and only the shown CI values" do
-    expect(rows(public_only, "SELECT id, length(failure_reason), superseded_by_id, latest_ci_run_id FROM patch_branches")).to eq([ "1|2000||1" ])
+    expect(rows(public_only, "SELECT id, length(failure_reason), superseded_by_id, latest_ci_run_id, interrupted_attempts FROM patch_branches")).to eq([ "1|2000||1|0" ])
     expect(rows(public_only, "SELECT id FROM feed_events ORDER BY id")).to eq(%w[1 2 3])
     expect(rows(public_only, "SELECT id, coalesce(payload::text, 'null') FROM patch_ci_runs ORDER BY id"))
       .to eq([ '1|{"build": {"ok": true}, "ccache": {"hit": 5}}', "3|null", '4|{"ingest_error": "too large"}' ])

@@ -92,6 +92,10 @@ services:
       timeout: 10s
       retries: 3
       start_period: 300s
+    stop_grace_period: 6m
+    labels:
+      autoheal: "true"
+      autoheal.stop.timeout: "360"
 {% endif %}
 
   db:
