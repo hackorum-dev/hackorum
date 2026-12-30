@@ -455,6 +455,9 @@ Timers exist on both envs but are enabled only if `backup_enabled` (staging fals
 - `hackorum-monthly-dumps.timer`: daily 05:00, public/private SQL dumps into `<dumps root>/public` and
   `<dumps root>/private` (public is served on `dumps_host`). One set per month, each run replaces the current one.
   The nightly restic backup skips the set of the current month, it is added once the month is over.
+  What is public is listed in `db/public_dump/list.txt` (see `deploy/README.md`), the script reads it from the image
+  that is deployed. A migration that changes a table waits for the running dump, or makes it fail,
+  and queries of the site on this table wait behind it: do not deploy one around 05:00.
 
 Manual run and inspection:
 
@@ -1227,9 +1230,7 @@ Unseeded: step 12, then step 11.
         ssh $BOX sudo systemctl start hackorum-backup.service
 
     On the box, `restic snapshots --host hackorum.dev` lists it.
-    Old public monthly dumps to `/srv/bulk/hackorum/dumps/public/` (volume name: `docker volume ls | grep pgdumps` on the old box):
-
-        ssh $OLD 'docker run --rm -v deploy_pgdumps:/d:ro alpine tar cf - -C /d public' | ssh $BOX 'sudo tar xf - -C /srv/bulk/hackorum/dumps'
+    The old public monthly dumps stay behind, `hackorum-monthly-dumps.service` writes new ones.
 
 16. Old box end state: only Caddy and autoheal run (`docker compose ps`).
     No `docker compose up -d` there any more.

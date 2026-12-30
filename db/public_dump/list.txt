@@ -1,0 +1,918 @@
+# What the public database dump contains, read by dump.sh and by the specs.
+#
+# Every table is in here, and every column of the public tables that is not
+# generated. Private is what no visitor can see on the site or in the API.
+# What is missing goes to the private file until it is listed as public.
+#
+#   private TABLE             all of its columns are private, also later ones
+#   table TABLE               a table with public columns
+#     rows: CONDITION         only these rows are public
+#     COLUMN                  public
+#     COLUMN: SQL             public with this value instead of the real one
+#     COLUMN private          empty in the public file, or the default of the column
+#     COLUMN private: SQL     same, for one that allows neither
+#   set NAME: QUERY           helper table for the SQL below it
+#
+# Four spaces or more continue the line above. The private file restores
+# everything that is left out or replaced.
+#
+# When the new list does not have all entries of an old one, the public files
+# made with the old one are deleted. Raise the version to delete them when the
+# data was wrong and not the list.
+version 1
+
+set public_aliases:
+    SELECT sender_id AS id FROM messages
+    UNION SELECT alias_id FROM mentions
+    UNION SELECT creator_id FROM topics
+
+set best_public_aliases:
+    SELECT DISTINCT ON (person_id) person_id, id FROM aliases
+    WHERE id IN (SELECT id FROM public_aliases)
+    ORDER BY person_id, name = 'Noname', sender_count DESC, id
+
+set public_classification_runs:
+    SELECT id FROM classification_runs
+    WHERE status = 'done' AND id IN (SELECT classification_run_id FROM classification_states)
+
+set public_patchset_runs:
+    SELECT DISTINCT ON (topic_id) id FROM patchset_runs WHERE status = 'done'
+    ORDER BY topic_id, created_at DESC, id DESC
+
+set linked_verdicts:
+    SELECT v.id FROM commit_verdicts v
+    WHERE EXISTS (SELECT 1 FROM commit_topics t WHERE t.commit_id = v.commit_id AND t.topic_id = v.topic_id)
+
+set public_branches:
+    SELECT id FROM patch_branches WHERE NOT lineage_only
+
+set public_ci_runs:
+    SELECT id FROM patch_ci_runs WHERE patch_branch_id IN (SELECT id FROM public_branches)
+
+set public_people:
+    SELECT person_id AS id FROM aliases WHERE id IN (SELECT id FROM public_aliases)
+    UNION SELECT person_id FROM commit_people
+    UNION SELECT person_id FROM contributor_memberships
+    UNION SELECT person_id FROM feature_thread_cycle_people
+    UNION SELECT author_person_id FROM feed_events
+      WHERE (patch_branch_id IS NULL OR patch_branch_id IN (SELECT id FROM public_branches))
+      AND (patch_ci_run_id IS NULL OR patch_ci_run_id IN (SELECT id FROM public_ci_runs))
+    UNION SELECT sender_person_id FROM messages
+    UNION SELECT person_id FROM person_affiliations
+    UNION SELECT person_id FROM stats_newcomers
+    UNION SELECT person_id FROM stats_person_firsts
+    UNION SELECT person_id FROM stats_person_weeks
+    UNION SELECT person_id FROM stats_regulars_monthly
+    UNION SELECT person_id FROM topic_participants
+    UNION SELECT creator_person_id FROM topics
+    UNION SELECT last_sender_person_id FROM topics
+
+private activities
+private admin_email_changes
+private agentic_review_findings
+private agentic_reviewers
+private agentic_reviews
+private api_tokens
+private ar_internal_metadata
+private bug_states
+private bug_threads
+private draft_attachments
+private feature_group_dismissed_pairs
+private global_tags
+private identities
+private imap_sync_states
+private lineage_rechecks
+private mailbox_addresses
+private mailboxes
+private mentions
+private message_moves
+private message_read_ranges
+private name_reservations
+private note_edits
+private note_mentions
+private note_tags
+private notes
+private outgoing_drafts
+private page_load_stats
+private patchset_pairs
+private person_merges
+private saved_search_preferences
+private saved_searches
+private team_features
+private team_members
+private teams
+private thread_awarenesses
+private topic_ignores
+private topic_merges
+private topic_stars
+private triage_checks
+private triage_commits
+private triage_dismissals
+private triage_files
+private triage_holds
+private triage_links
+private triage_requests
+private triage_runs
+private user_features
+private user_tokens
+private users
+private wiki_edits
+
+table aliases
+  rows: id IN (SELECT id FROM public_aliases)
+  id
+  user_id private
+  name
+  email
+  primary_alias private
+  created_at: timestamp '2000-01-01'
+  updated_at: timestamp '2000-01-01'
+  verified_at private
+  person_id
+  sender_count
+
+table attachments
+  id
+  message_id
+  file_name
+  content_type
+  body
+  created_at
+  updated_at
+  byte_size
+
+table classification_runs
+  rows: id IN (SELECT id FROM public_classification_runs)
+  id
+  topic_id
+  status
+  phase private
+  worker private
+  claimed_at private
+  started_at private
+  finished_at
+  duration_s private
+  message_count private
+  through_message_id private
+  model private
+  effort private
+  prompt_version private
+  input_tokens private
+  cached_input_tokens private
+  output_tokens private
+  result private
+  kind: CASE WHEN EXISTS (SELECT 1 FROM classification_states s
+      WHERE s.classification_run_id = classification_runs.id AND s.llm_differs) THEN kind END
+  size: CASE WHEN EXISTS (SELECT 1 FROM classification_states s
+      WHERE s.classification_run_id = classification_runs.id AND s.llm_differs) THEN size END
+  not_a_bug: CASE WHEN EXISTS (SELECT 1 FROM classification_states s
+      WHERE s.classification_run_id = classification_runs.id AND s.llm_differs) THEN not_a_bug END
+  feature_group_id private
+  error private
+  failure_kind private
+  created_at: coalesce(finished_at, timestamp '2000-01-01')
+  updated_at: coalesce(finished_at, timestamp '2000-01-01')
+  enhancement: CASE WHEN EXISTS (SELECT 1 FROM classification_states s
+      WHERE s.classification_run_id = classification_runs.id AND s.llm_differs) THEN enhancement END
+
+table classification_states
+  id
+  topic_id
+  classification_run_id: CASE WHEN classification_run_id IN (SELECT id FROM public_classification_runs)
+      THEN classification_run_id END
+  kind
+  size
+  enhancement
+  not_a_bug
+  human
+  llm_differs
+  edited_at
+  reviewed_at
+  endorsement_count
+  lock_version
+  created_at
+  updated_at
+
+table commit_files
+  id
+  commit_id
+  path
+
+table commit_people
+  id
+  commit_id
+  role
+  raw_name: CASE WHEN source <> 'llm' OR (person_id IS NULL AND raw_name NOT LIKE '%@%') THEN raw_name END
+  raw_email: CASE WHEN source <> 'llm' THEN raw_email END
+  person_id
+  source
+  confidence
+  topic_id
+
+table commit_topics
+  id
+  commit_id
+  topic_id
+  external_message_id
+  source
+  confidence
+
+table commit_verdicts
+  rows: patchset_run_id IN (SELECT id FROM public_patchset_runs)
+      AND (verdict IN ('as_is', 'modified', 'partial', 'from_discussion', 'other_thread')
+        OR verdict = 'undecided' AND origin = 'trailer')
+  id
+  topic_id
+  patchset_run_id
+  commit_id
+  verdict
+  source_message_id
+  confidence
+  evidence: CASE WHEN id IN (SELECT id FROM linked_verdicts) THEN evidence END
+  extra
+  origin
+  change_level
+  reviews: CASE WHEN jsonb_typeof(reviews) = 'array' THEN (
+        SELECT coalesce(jsonb_agg(
+          CASE WHEN linked THEN r - '{reviewed_message_ids,reviewer_message_id}'::text[]
+          ELSE (SELECT coalesce(jsonb_object_agg(key, value), '{}') FROM jsonb_each(r)
+            WHERE key IN ('source', 'coverage') OR (key = 'note' AND value = '"not assessed"')) END
+          ORDER BY n), '[]')
+        FROM jsonb_array_elements(reviews) WITH ORDINALITY AS x(r, n),
+          LATERAL (SELECT commit_verdicts.id IN (SELECT id FROM linked_verdicts) AS linked) l
+        WHERE jsonb_typeof(r) = 'object' AND (linked OR coalesce(r ->> 'source', 'trailer') = 'trailer')) END
+  reviewers_final
+  reviewers_earlier
+  reviewers_none
+  author_name private
+  author_message_id private
+  co_authors private
+
+table commitfest_patch_commitfests
+  id
+  commitfest_id
+  commitfest_patch_id
+  status
+  ci_status
+  ci_score
+  last_synced_at
+  created_at
+  updated_at
+
+table commitfest_patch_messages
+  id
+  commitfest_patch_id
+  message_id
+  message_record_id
+  last_synced_at
+  created_at
+  updated_at
+
+table commitfest_patch_tags
+  id
+  commitfest_patch_id
+  commitfest_tag_id
+  created_at
+  updated_at
+
+table commitfest_patch_topics
+  id
+  commitfest_patch_id
+  topic_id
+  last_synced_at
+  created_at
+  updated_at
+
+table commitfest_patches
+  id
+  external_id
+  title
+  topic
+  target_version
+  wikilink
+  gitlink
+  reviewers
+  committer
+  last_synced_at
+  created_at
+  updated_at
+
+table commitfest_tags
+  id
+  name
+  color
+  description
+  created_at
+  updated_at
+
+table commitfests
+  id
+  external_id
+  name
+  status
+  start_date
+  end_date
+  last_synced_at
+  created_at
+  updated_at
+
+table commits
+  id
+  sha
+  subject
+  body
+  authored_at
+  committed_at
+  author_name
+  author_email
+  committer_name
+  committer_email
+  branches
+  released_in
+  released_at
+  cherry_picked_from_sha
+  unresolved_message_ids
+  created_at
+  updated_at
+  lines_added
+  lines_removed
+
+table contributor_memberships
+  id
+  person_id
+  contributor_type
+  description
+  created_at
+  updated_at
+  name
+  email
+  company
+
+table feature_group_topics
+  id
+  feature_group_id
+  topic_id
+  source
+  classification_run_id private
+  created_at
+  updated_at
+
+table feature_group_versions
+  id
+  feature_group_id
+  major
+  status
+  source
+  details
+  created_at
+  updated_at
+  role
+
+table feature_groups
+  id
+  name
+  slug
+  summary
+  source
+  merged_into_id
+  created_by_run_id private
+  created_at
+  updated_at
+  parent_id
+  area
+  category
+  human
+  edited_at
+  reviewed_at
+  endorsement_count
+  lock_version
+
+table feature_thread_cycle_people
+  id
+  topic_id
+  cycle
+  person_id
+  messages
+  committer
+
+table feature_thread_cycles
+  id
+  topic_id
+  cycle
+  messages
+  people
+  committer_messages
+  patch_messages
+  commits
+  started_in_cycle
+  first_message_at
+  last_message_at
+  commitfest_status
+  refreshed_at
+
+table feed_events
+  rows: (patch_branch_id IS NULL OR patch_branch_id IN (SELECT id FROM public_branches))
+      AND (patch_ci_run_id IS NULL OR patch_ci_run_id IN (SELECT id FROM public_ci_runs))
+  id
+  event_type
+  occurred_at
+  message_id
+  patch_branch_id
+  patch_ci_run_id
+  author_person_id
+  first_run
+  previous_status
+  verdict_changed
+  created_at
+
+table mailing_lists
+  id
+  identifier
+  display_name
+  email
+  description
+  created_at
+  updated_at
+  alternate_emails
+  post_address
+  hidden_by_default
+  stats_bit
+  archived
+
+table message_mailing_lists
+  id
+  message_id
+  mailing_list_id
+  created_at
+  updated_at
+
+table messages
+  id
+  topic_id
+  sender_id
+  reply_to_id
+  subject
+  message_id
+  body
+  import_log
+  created_at
+  updated_at
+  sender_person_id
+  reply_to_message_id
+  state
+  sent_at private
+  sent_via_identity_id private
+  sent_to_address private
+  is_patch_submission
+  trusted_author private
+
+table patch_branches
+  rows: NOT lineage_only
+  id
+  topic_id
+  message_id
+  branch_name
+  base_sha
+  on_master
+  status
+  failure_stage
+  failure_reason: left(failure_reason, 2000)
+  conflict_files
+  patch_content_hash
+  attempted_at
+  pushed_at
+  created_at
+  updated_at
+  base_source
+  pushed_head_sha
+  latest_ci_run_id: CASE WHEN latest_ci_run_id IN (SELECT id FROM public_ci_runs) THEN latest_ci_run_id END
+  ci_status
+  ci_skip_reason
+  base_committed_at
+  base_commit_height
+  superseded_by_id: CASE WHEN superseded_by_id IN (SELECT id FROM public_branches) THEN superseded_by_id END
+  last_master_apply_at
+  master_apply_error
+  pg_major
+  master_apply_sha
+  master_conflict_files
+  lineage_only
+
+table patch_ci_repo_states
+  id
+  master_sha
+  master_committed_at
+  master_commit_height
+  fetched_at
+  created_at
+  updated_at
+  slug_sync_digest private
+  slug_sync_pushed_at private
+
+table patch_ci_runs
+  rows: id IN (SELECT id FROM public_ci_runs)
+  id
+  patch_branch_id
+  github_run_id
+  run_attempt
+  head_sha
+  pg_major
+  status
+  conclusion
+  queued_at
+  started_at
+  completed_at
+  build_seconds
+  test_seconds
+  failed_tests
+  image_ref
+  image_digest
+  payload: CASE WHEN payload IS NOT NULL THEN (
+      SELECT jsonb_strip_nulls(jsonb_build_object(
+        'build', CASE WHEN jsonb_typeof(ok) = 'boolean' THEN jsonb_build_object('ok', ok) END,
+        'ccache', nullif(jsonb_strip_nulls(jsonb_build_object(
+          'hit', CASE WHEN jsonb_typeof(ccache -> 'hit') = 'number' THEN ccache -> 'hit' END,
+          'miss', CASE WHEN jsonb_typeof(ccache -> 'miss') = 'number' THEN ccache -> 'miss' END)), '{}'),
+        'ingest_error', CASE WHEN jsonb_typeof(error) = 'string' THEN error END))
+      FROM (SELECT payload -> 'build' -> 'ok' AS ok, payload -> 'ccache' AS ccache,
+        payload -> 'ingest_error' AS error OFFSET 0) p) END
+  created_at
+  updated_at
+  tests_total
+
+table patch_submission_files
+  id
+  message_id
+  path
+
+table patchset_lineages
+  rows: patchset_run_id IN (SELECT id FROM public_patchset_runs)
+  id
+  topic_id
+  patchset_run_id
+  message_id
+  parent_message_id
+  step_kind
+  confidence
+  reason
+
+table patchset_runs
+  rows: id IN (SELECT id FROM public_patchset_runs)
+  id
+  topic_id
+  status
+  model
+  effort private
+  prompt_version private
+  started_at private
+  finished_at
+  duration_s private
+  input_tokens private
+  cached_input_tokens private
+  output_tokens private
+  exit_code private
+  through_message_id private
+  job_dir private
+  story
+  raw_result private
+  error private
+  created_at: coalesce(finished_at, timestamp '2000-01-01')
+  updated_at: coalesce(finished_at, timestamp '2000-01-01')
+  failure_kind private
+  mode private
+  worker private
+  claimed_at private
+  bundle_index private
+  rerun_requested_at private
+
+table people
+  rows: id IN (SELECT id FROM public_people)
+  id
+  default_alias_id: CASE WHEN default_alias_id IS NULL OR default_alias_id IN (SELECT id FROM public_aliases)
+      THEN default_alias_id
+      ELSE (SELECT b.id FROM best_public_aliases b WHERE b.person_id = people.id) END
+  created_at: timestamp '2000-01-01'
+  updated_at: timestamp '2000-01-01'
+
+table person_affiliations
+  id
+  person_id
+  company
+  since
+  until
+  source
+  note private
+  created_at
+  updated_at
+
+table release_tags
+  id
+  name
+  version
+  released_at
+  commit_sha
+
+table schema_migrations
+  version
+
+table stats_daily
+  id
+  interval_start
+  interval_end
+  participants_active
+  participants_active_committers
+  participants_active_contributors
+  participants_new
+  new_participants_lifetime_avg_days
+  new_participants_lifetime_median_days
+  new_participants_lifetime_max_days
+  new_participants_daily_avg_messages
+  retained_365_participants
+  retained_365_lifetime_avg_days
+  retained_365_lifetime_median_days
+  retained_365_daily_avg_messages
+  topics_new
+  topics_active
+  topics_new_by_new_participants
+  topics_new_by_new_users
+  topics_new_with_attachments_by_new_users
+  topics_new_with_contributor_activity
+  topics_new_without_contributor_activity
+  topics_new_no_attachments
+  topics_new_with_attachments_no_commitfest
+  topics_new_commitfest_abandoned
+  topics_new_commitfest_committed
+  topics_new_commitfest_in_progress
+  messages_total
+  messages_committers
+  messages_contributors
+  messages_new_participants
+  new_users_replied_to_others
+  topics_messages_avg
+  topics_messages_median
+  topics_messages_max
+  topics_created_messages_avg
+  topics_created_messages_median
+  topics_created_messages_max
+  topic_longevity_avg_days
+  topic_longevity_median_days
+  topic_longevity_max_days
+  created_at
+  updated_at
+
+table stats_list_messages_by_list
+  gran
+  period_start
+  list_bit
+  messages
+
+table stats_list_volume
+  gran
+  period_start
+  list_mask
+  messages
+  messages_committer
+  messages_contributor
+  threads_new
+  threads_active
+  people
+  people_committer
+  people_contributor
+  newcomers_community
+  newcomers_selection
+
+table stats_longevity_daily
+  id
+  interval_start
+  interval_end
+  bucket
+  count
+  created_at
+  updated_at
+
+table stats_longevity_monthly
+  id
+  interval_start
+  interval_end
+  bucket
+  count
+  created_at
+  updated_at
+
+table stats_longevity_weekly
+  id
+  interval_start
+  interval_end
+  bucket
+  count
+  created_at
+  updated_at
+
+table stats_monthly
+  id
+  interval_start
+  interval_end
+  participants_active
+  participants_active_committers
+  participants_active_contributors
+  participants_new
+  new_participants_lifetime_avg_days
+  new_participants_lifetime_median_days
+  new_participants_lifetime_max_days
+  new_participants_daily_avg_messages
+  retained_365_participants
+  retained_365_lifetime_avg_days
+  retained_365_lifetime_median_days
+  retained_365_daily_avg_messages
+  topics_new
+  topics_active
+  topics_new_by_new_participants
+  topics_new_by_new_users
+  topics_new_with_attachments_by_new_users
+  topics_new_with_contributor_activity
+  topics_new_without_contributor_activity
+  topics_new_no_attachments
+  topics_new_with_attachments_no_commitfest
+  topics_new_commitfest_abandoned
+  topics_new_commitfest_committed
+  topics_new_commitfest_in_progress
+  messages_total
+  messages_committers
+  messages_contributors
+  messages_new_participants
+  new_users_replied_to_others
+  topics_messages_avg
+  topics_messages_median
+  topics_messages_max
+  topics_created_messages_avg
+  topics_created_messages_median
+  topics_created_messages_max
+  topic_longevity_avg_days
+  topic_longevity_median_days
+  topic_longevity_max_days
+  created_at
+  updated_at
+
+table stats_newcomers
+  person_id
+  first_at
+  first_list_mask
+  path
+  came_back
+  active_month_offsets
+  active_months_2y
+  reached_top50_at
+  contributor
+  committer_at
+  second_at
+
+table stats_person_firsts
+  person_id
+  list_bit
+  first_at
+  first_message_id
+
+table stats_person_weeks
+  week
+  person_id
+  list_bit
+  messages
+  threads
+  active_days
+  patch_mails
+  threads_started
+
+table stats_regulars_monthly
+  month
+  list_mask
+  person_id
+  score_messages
+  score_threads
+  score_days
+  rank_messages
+  rank_threads
+  rank_days
+
+table stats_regulars_totals
+  month
+  list_mask
+  total_messages
+  total_threads
+  total_days
+
+table stats_retention_milestones
+  id
+  cohort_start
+  horizon_months
+  period_months
+  segment
+  cohort_size
+  retained_users
+  created_at
+  updated_at
+
+table stats_retention_monthly
+  id
+  cohort_start
+  months_since
+  period_months
+  segment
+  cohort_size
+  active_users
+  avg_messages_per_active_user
+  created_at
+  updated_at
+
+table stats_weekly
+  id
+  interval_start
+  interval_end
+  participants_active
+  participants_active_committers
+  participants_active_contributors
+  participants_new
+  new_participants_lifetime_avg_days
+  new_participants_lifetime_median_days
+  new_participants_lifetime_max_days
+  new_participants_daily_avg_messages
+  retained_365_participants
+  retained_365_lifetime_avg_days
+  retained_365_lifetime_median_days
+  retained_365_daily_avg_messages
+  topics_new
+  topics_active
+  topics_new_by_new_participants
+  topics_new_by_new_users
+  topics_new_with_attachments_by_new_users
+  topics_new_with_contributor_activity
+  topics_new_without_contributor_activity
+  topics_new_no_attachments
+  topics_new_with_attachments_no_commitfest
+  topics_new_commitfest_abandoned
+  topics_new_commitfest_committed
+  topics_new_commitfest_in_progress
+  messages_total
+  messages_committers
+  messages_contributors
+  messages_new_participants
+  new_users_replied_to_others
+  topics_messages_avg
+  topics_messages_median
+  topics_messages_max
+  topics_created_messages_avg
+  topics_created_messages_median
+  topics_created_messages_max
+  topic_longevity_avg_days
+  topic_longevity_median_days
+  topic_longevity_max_days
+  created_at
+  updated_at
+
+table topic_links
+  id
+  topic_id
+  other_topic_id
+  kind
+  direction
+  ref_type
+  ref_id
+  created_at
+
+table topic_mailing_lists
+  id
+  topic_id
+  mailing_list_id
+  created_at
+  updated_at
+
+table topic_participants
+  id
+  topic_id
+  person_id
+  message_count
+  first_message_at
+  last_message_at
+  is_contributor
+  created_at
+  updated_at
+
+table topics
+  id
+  title
+  creator_id
+  created_at
+  updated_at
+  creator_person_id
+  participant_count
+  contributor_participant_count
+  highest_contributor_type
+  last_message_at
+  last_sender_person_id
+  message_count
+  has_attachments
+  last_message_id
+  merged_into_topic_id
+  commit_count
+  last_commit_at
+  slug
+  hidden_by_default

@@ -235,13 +235,17 @@ can send. In the Google Cloud Console for the OAuth client referenced by
 ## Backups (SQL dumps)
 The database dumps are split into public and private data, written to a Docker volume mounted at `/dumps` inside the Postgres container:
 - `public/schema-YYYY-MM.sql.gz` (full schema, no data)
-- `public/public-data-YYYY-MM.sql.gz` (data, excluding private tables)
-- `private/private-data-YYYY-MM.sql.gz` (data for private tables only)
+- `public/public-data-YYYY-MM.sql.gz` (what visitors can see on the site)
+- `private/private-data-YYYY-MM.sql.gz` (everything else, restores the full database on top of the public data)
+- `private/public-data-YYYY-MM.list` (the list that the public data was made with)
 
 There is one set per month, each run replaces the set of the current month.
 
-The table list lives in `deploy/backup/private_tables.txt` and is used for both dumps.
-`aliases` is split by row: the public dump only gets addresses seen in the archive, without the account link, the private dump adds the rest.
+`db/public_dump/list.txt` says which tables, columns and rows are public, both deployments use it.
+Whatever is not in it goes to the private data. `spec/db/public_dump_list_spec.rb` fails until a new table, or a new column of a public table, is listed.
+The dump fails if the list has a table or column that the database does not have (any more), or if a new column that is not listed can be neither empty nor a default. The files of the last run stay in place then.
+Public files of earlier months are deleted once the list has changed in more than new tables and columns.
+If only the data was wrong and not the list, raise its `version` to get rid of them.
 Dumps older than `RETENTION_DAYS` (default 365, as promised in the privacy policy) are deleted on each run.
 If you enable the `dumps.hackorum.dev` site in Caddy, only `/dumps/public` is mounted read-only in the Caddy container, so private dumps remain inaccessible.
 

@@ -47,13 +47,10 @@
     mode: "0755"
   loop: [backup.sh, mail_backup.sh, monthly_dumps.sh, restore.sh, restic_check.sh]
 
-- name: Private tables list
-  ansible.builtin.copy:
-    src: private_tables.txt
-    dest: "{{ platform_root }}/restic/private_tables.txt"
-    owner: root
-    group: root
-    mode: "0644"
+- name: Old private tables list gone
+  ansible.builtin.file:
+    path: "{{ platform_root }}/restic/private_tables.txt"
+    state: absent
 
 - name: Restic repo initialized?
   ansible.builtin.shell: set -a && . {{ platform_root }}/restic/restic.env && restic cat config{{ ' --no-lock' if restic_read_only | bool else '' }}
