@@ -20,6 +20,8 @@ class PatchCiRun < ApplicationRecord
   validates :github_run_id, presence: true
   validates :status, inclusion: { in: STATUSES }
 
+  after_save :store_payload_stats, if: -> { saved_change_to_id? || saved_change_to_payload? }
+
   scope :terminal, -> { where(status: TERMINAL_STATUSES) }
 
   # [github_run_id, run_attempt] of the runs whose verdict is stored together
@@ -55,7 +57,28 @@ class PatchCiRun < ApplicationRecord
     @list_columns ||= (column_names - %w[payload]).map(&:to_sym).freeze
   end
 
+  # Use the stored jsonb text for both ingest and backfill. NULL has_ingest_error
+  # marks an old row, including when both counts legitimately stay NULL.
+  PAYLOAD_STATS = <<~SQL.freeze
+    ccache_hit = CASE WHEN payload #>> '{ccache,hit}' ~ '^[0-9]{1,15}$'
+                      THEN (payload #>> '{ccache,hit}')::bigint END,
+    ccache_miss = CASE WHEN payload #>> '{ccache,miss}' ~ '^[0-9]{1,15}$'
+                       THEN (payload #>> '{ccache,miss}')::bigint END,
+    build_ok = COALESCE(payload -> 'build' ->> 'ok' = 'true', false),
+    has_ingest_error = payload ->> 'ingest_error' IS NOT NULL
+  SQL
+
+  def self.backfill_payload_stats
+    where(has_ingest_error: nil).in_batches(order: :desc).update_all(PAYLOAD_STATS)
+  end
+
   def terminal?
     TERMINAL_STATUSES.include?(status)
+  end
+
+  private
+
+  def store_payload_stats
+    self.class.where(id: id).update_all(PAYLOAD_STATS)
   end
 end

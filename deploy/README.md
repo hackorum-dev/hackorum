@@ -391,6 +391,22 @@ good": `docker compose stop orchestrator`, then `docker compose start
 orchestrator` (or `up -d`) when done - `restart: unless-stopped` will not
 bring it back on its own while it is stopped like this.
 
+### CI run stats backfill
+
+Stop the old orchestrator before deploying migration 20261231220000. It can
+replace a run payload without updating the new counters. After migration,
+start the new orchestrator and run this once from the new web container:
+
+```sh
+docker compose exec web bin/rails runner 'puts PatchCiRun.backfill_payload_stats'
+```
+
+It fills missing rows in batches, newest ids first. It can run alongside
+ingest and can be restarted. A second run should print 0. Until it finishes,
+long ranges on /ci/stats can still time out. If an old orchestrator ran after
+the backfill started, stop it and clear all four derived columns on affected
+rows before repeating the backfill.
+
 ### Health: heartbeat and autoheal
 Every cycle touches `/tmp/orchestrator.heartbeat`, and the healthcheck fails
 once that file's mtime is more than 10 minutes old; `autoheal` then restarts

@@ -544,6 +544,12 @@ table patch_ci_runs
   created_at
   updated_at
   tests_total
+  ccache_hit: CASE WHEN jsonb_typeof(payload #> '{ccache,hit}') = 'number'
+    AND payload #>> '{ccache,hit}' ~ '^[0-9]{1,15}$' THEN (payload #>> '{ccache,hit}')::bigint END
+  ccache_miss: CASE WHEN jsonb_typeof(payload #> '{ccache,miss}') = 'number'
+    AND payload #>> '{ccache,miss}' ~ '^[0-9]{1,15}$' THEN (payload #>> '{ccache,miss}')::bigint END
+  build_ok: COALESCE(payload -> 'build' -> 'ok' = 'true'::jsonb, false)
+  has_ingest_error: COALESCE(jsonb_typeof(payload -> 'ingest_error') = 'string', false)
 
 table patch_submission_files
   id

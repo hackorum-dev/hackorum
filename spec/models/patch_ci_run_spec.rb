@@ -16,6 +16,18 @@ RSpec.describe PatchCiRun do
     expect(second.save).to be(true)
   end
 
+  it "refreshes stats on payload replacement and removal" do
+    run = create(:patch_ci_run, payload: { ccache: { hit: "999999999999999", miss: "0002" },
+                                           build: { ok: "true" }, ingest_error: false })
+    expect(run.reload).to have_attributes(ccache_hit: 999_999_999_999_999, ccache_miss: 2,
+                                          build_ok: true, has_ingest_error: true)
+
+    run.update!(payload: { ccache: { hit: "9999999999999999", miss: 0 }, ingest_error: nil })
+    expect(run.reload).to have_attributes(ccache_hit: nil, ccache_miss: 0, build_ok: false, has_ingest_error: false)
+    run.update!(payload: nil)
+    expect(run.reload).to have_attributes(ccache_hit: nil, ccache_miss: nil, build_ok: false, has_ingest_error: false)
+  end
+
   describe ".settled_keys" do
     let(:branch) { create(:patch_branch, pushed_head_sha: "a" * 40) }
 

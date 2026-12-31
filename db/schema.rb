@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_31_210000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_31_220000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -915,6 +915,10 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_31_210000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.integer "tests_total"
+    t.bigint "ccache_hit"
+    t.bigint "ccache_miss"
+    t.boolean "build_ok"
+    t.boolean "has_ingest_error"
     t.index ["completed_at"], name: "index_patch_ci_runs_on_completed_at", order: :desc
     t.index ["created_at", "id"], name: "index_patch_ci_runs_on_created_at_and_id", order: :desc
     t.index ["github_run_id", "run_attempt"], name: "index_patch_ci_runs_on_github_run_id_and_run_attempt", unique: true

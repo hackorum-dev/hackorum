@@ -189,12 +189,12 @@ RSpec.describe "db/public_dump/dump.sh" do
     add(:patch_branches, id: 1, topic_id: 1, message_id: 1, branch_name: "b1", superseded_by_id: 2, latest_ci_run_id: 1,
                          failure_reason: "#{'f' * 2000}hidden")
     add(:patch_branches, id: 2, topic_id: 1, message_id: 2, branch_name: "hidden", lineage_only: true, latest_ci_run_id: 2)
-    payload = { build: { ok: true, log: "hidden" }, ccache: { hit: 5, miss: "hidden" }, tests: [ "hidden" ], ingest_error: { a: "hidden" } }
-    add(:patch_ci_runs, id: 1, patch_branch_id: 1, github_run_id: 1, payload: payload)
+    payload = { build: { ok: true, log: "hidden" }, ccache: { hit: 5, miss: "777777" }, tests: [ "hidden" ], ingest_error: { a: "hidden" } }
+    add(:patch_ci_runs, id: 1, patch_branch_id: 1, github_run_id: 1, payload: payload, ccache_miss: 777_777, has_ingest_error: true)
     add(:patch_ci_runs, id: 2, patch_branch_id: 2, github_run_id: 2, payload: { ingest_error: "hidden" })
     add(:patch_ci_runs, id: 3, patch_branch_id: 1, github_run_id: 3)
     add(:patch_ci_runs, id: 4, patch_branch_id: 1, github_run_id: 4,
-                        payload: { ingest_error: "too large", terminal_ingest_error: true, ref_pruned: true, build: { ok: "hidden" } })
+                        payload: { ingest_error: "too large", terminal_ingest_error: true, ref_pruned: true, build: { ok: "true" } })
     [ [ nil, nil ], [ 1, nil ], [ 1, 1 ], [ 2, nil ], [ 2, 2 ], [ nil, 2 ] ].each.with_index(1) do |(branch, run), id|
       add(:feed_events, id: id, event_type: "e#{id}", message_id: 1, patch_branch_id: branch, patch_ci_run_id: run, author_person_id: id > 3 ? 7 : 1)
     end
@@ -255,6 +255,11 @@ RSpec.describe "db/public_dump/dump.sh" do
     expect(rows(public_only, "SELECT id FROM feed_events ORDER BY id")).to eq(%w[1 2 3])
     expect(rows(public_only, "SELECT id, coalesce(payload::text, 'null') FROM patch_ci_runs ORDER BY id"))
       .to eq([ '1|{"build": {"ok": true}, "ccache": {"hit": 5}}', "3|null", '4|{"ingest_error": "too large"}' ])
+  end
+
+  it "derives run stats only from fields kept in the public payload" do
+    expect(rows(public_only, "SELECT id, ccache_hit, ccache_miss, build_ok, has_ingest_error FROM patch_ci_runs ORDER BY id"))
+      .to eq([ "1|5||t|f", "3|||f|f", "4|||f|t" ])
   end
 
   it "has no reference to a missing row" do

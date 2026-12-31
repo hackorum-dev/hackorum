@@ -229,7 +229,7 @@ module PatchCi
                          .where("patch_ci_runs.queued_at < ?", @now - Config::STUCK_RUN_HOURS.hours)
                          .count,
         push_failed: PatchBranch.where(ci_status: "push_failed").count,
-        ingest_error: terminal_scope.where("patch_ci_runs.payload ->> 'ingest_error' IS NOT NULL").count,
+        ingest_error: terminal_scope.where("COALESCE(has_ingest_error, payload ->> 'ingest_error' IS NOT NULL)").count,
         no_payload: terminal_scope.where(payload: nil).count,
         # publish only gates on build_ok, so a built run with no image is a
         # publish that failed - not a patch that failed to compile. Neither
@@ -237,7 +237,7 @@ module PatchCi
         # build_seconds is recorded for a failed build too, and image_ref is a
         # tag the publish job emits even when it never reached the push, so
         # only the digest proves an image exists.
-        no_image: terminal_scope.where("patch_ci_runs.payload -> 'build' ->> 'ok' = 'true'")
+        no_image: terminal_scope.where("COALESCE(build_ok, payload -> 'build' ->> 'ok' = 'true')")
                                 .where(image_digest: nil).count }
     end
 
@@ -309,18 +309,20 @@ module PatchCi
       end
     end
 
-    # Materialize before extracting counts so each large payload is unpacked once.
-    # Keep casts behind the digit and length checks, before filtering zero totals.
+    # Only unfilled rows need the payload. Materialize before reading the two
+    # counters so those rows still unpack it just once during backfill.
     def ccache_sql
-      source = success_scope.select(bucket_sql.as("bucket"), :build_seconds,
-                                    Arel.sql("patch_ci_runs.payload -> 'ccache' AS ccache"))
+      source = success_scope.select(bucket_sql.as("bucket"), :build_seconds, :ccache_hit, :ccache_miss,
+                                    Arel.sql("CASE WHEN has_ingest_error IS NULL THEN payload -> 'ccache' END AS ccache"))
       <<~SQL
         WITH source AS MATERIALIZED (#{source.to_sql}),
         counts AS MATERIALIZED (
           SELECT bucket, build_seconds,
-                 (ccache ->> 'hit')::bigint AS hit, (ccache ->> 'miss')::bigint AS miss
+                 COALESCE(ccache_hit, CASE WHEN ccache ->> 'hit' ~ '^[0-9]{1,15}$'
+                                           THEN (ccache ->> 'hit')::bigint END) AS hit,
+                 COALESCE(ccache_miss, CASE WHEN ccache ->> 'miss' ~ '^[0-9]{1,15}$'
+                                            THEN (ccache ->> 'miss')::bigint END) AS miss
           FROM source
-          WHERE ccache ->> 'hit' ~ '^[0-9]{1,15}$' AND ccache ->> 'miss' ~ '^[0-9]{1,15}$'
         ), rates AS MATERIALIZED (
           SELECT bucket, build_seconds, hit::numeric / (hit + miss) AS rate
           FROM counts WHERE hit + miss > 0

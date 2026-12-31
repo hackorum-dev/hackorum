@@ -447,12 +447,12 @@ RSpec.describe CiHelper, type: :helper do
   end
 
   describe "#ci_ccache_line" do
-    # ccache_hit/miss are payload select aliases rather than columns, so a
+    # raw_ccache_hit/miss are payload select aliases rather than columns, so a
     # built run cannot carry them as attributes
     def ccache_run(hit, miss)
       run = build(:patch_ci_run)
-      run.define_singleton_method(:ccache_hit) { hit }
-      run.define_singleton_method(:ccache_miss) { miss }
+      run.define_singleton_method(:raw_ccache_hit) { hit }
+      run.define_singleton_method(:raw_ccache_miss) { miss }
       run
     end
 

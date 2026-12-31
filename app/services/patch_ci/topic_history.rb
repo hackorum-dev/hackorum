@@ -77,15 +77,15 @@ module PatchCi
     end
 
     # payload is up to 256KB of json per row and never belongs in a list, but
-    # ccache and the ingest error live nowhere else - so extract those three
+    # the display needs the original text - so extract those three
     # scalars server-side. As text, never cast: payload is hostile input and a
     # non-numeric ccache would take the whole query down as a cast error.
     def load_runs(ids)
       return {} if ids.empty?
       PatchCiRun.where(patch_branch_id: ids)
                 .select(*PatchCiRun.list_columns,
-                        Arel.sql("patch_ci_runs.payload #>> '{ccache,hit}' AS ccache_hit"),
-                        Arel.sql("patch_ci_runs.payload #>> '{ccache,miss}' AS ccache_miss"),
+                        Arel.sql("patch_ci_runs.payload #>> '{ccache,hit}' AS raw_ccache_hit"),
+                        Arel.sql("patch_ci_runs.payload #>> '{ccache,miss}' AS raw_ccache_miss"),
                         Arel.sql("patch_ci_runs.payload ->> 'ingest_error' AS ingest_error"))
                 .order(Arel.sql("COALESCE(completed_at, started_at, queued_at, created_at) DESC, github_run_id DESC, run_attempt DESC"))
                 .readonly

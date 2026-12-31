@@ -108,14 +108,14 @@ RSpec.describe PatchCi::TopicHistory do
   it "reads ccache and the ingest error out of the payload without hauling it" do
     row = patchset(1, created_at: 1.hour.ago)
     create(:patch_ci_run, patch_branch: row, github_run_id: 100, completed_at: 1.hour.ago,
-           payload: { "ccache" => { "hit" => 8412, "miss" => 213 } })
+           payload: { "ccache" => { "hit" => "008412", "miss" => 213 } })
     create(:patch_ci_run, patch_branch: row, github_run_id: 200, completed_at: 1.minute.ago,
            status: "infra_error", payload: { "ingest_error" => "malformed json: unexpected token" })
 
     rejected, run = history.runs_for(row)
 
-    expect(run.ccache_hit).to eq("8412")
-    expect(run.ccache_miss).to eq("213")
+    expect(run.raw_ccache_hit).to eq("008412")
+    expect(run.raw_ccache_miss).to eq("213")
     expect(run.ingest_error).to be_nil
     expect(rejected.ingest_error).to eq("malformed json: unexpected token")
   end

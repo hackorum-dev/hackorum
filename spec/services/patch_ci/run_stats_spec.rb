@@ -85,6 +85,27 @@ RSpec.describe PatchCi::RunStats do
       expect(queries.grep(/ccache/i).sole.scan(/\bpayload\b/i).size).to eq(1)
     end
 
+    it "keeps both charts and health counts through a partial backfill" do
+      old = ccache_run(hit: "8", miss: 2, build_seconds: 90, image_digest: nil)
+      old.update_columns(payload: old.payload.merge("build" => { "ok" => true }, "ingest_error" => ""),
+                         ccache_hit: nil, ccache_miss: nil, build_ok: nil, has_ingest_error: nil)
+      bad = run(payload: { ccache: { hit: "x", miss: 1 } })
+      bad.update_columns(has_ingest_error: nil, build_ok: nil, ccache_miss: nil)
+      ccache_run(hit: 2, miss: 8, build_seconds: nil)
+
+      check = lambda do
+        result = stats.all
+        expect(result[:ccache_hit_rate].sole).to include(runs: 2, rate: 0.5)
+        expect(result[:build_vs_ccache]).to eq([ { build_seconds: 90, rate: 0.8 } ])
+        expect(result[:infra_health]).to include(ingest_error: 1, no_image: 1)
+      end
+      check.call
+      expect { expect(PatchCiRun.backfill_payload_stats).to eq(2) }.not_to change { old.reload.updated_at }
+      expect(old).to have_attributes(ccache_hit: 8, ccache_miss: 2, build_ok: true, has_ingest_error: true)
+      expect(PatchCiRun.backfill_payload_stats).to eq(0)
+      check.call
+    end
+
     it "computes the median hit rate per bucket and pairs it with build seconds" do
       ccache_run(hit: 1, miss: 9, build_seconds: 120)
       ccache_run(hit: 3, miss: 7, build_seconds: 120)

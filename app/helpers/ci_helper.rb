@@ -453,8 +453,8 @@ module CiHelper
   # the aliases are raw json text out of a hostile payload, so a nested object
   # would otherwise render as json on the page
   def ci_ccache_line(run)
-    return nil unless run.ccache_hit.to_s.match?(/\A\d+\z/) && run.ccache_miss.to_s.match?(/\A\d+\z/)
-    "ccache #{run.ccache_hit} hit / #{run.ccache_miss} miss"
+    return nil unless run.raw_ccache_hit.to_s.match?(/\A\d+\z/) && run.raw_ccache_miss.to_s.match?(/\A\d+\z/)
+    "ccache #{run.raw_ccache_hit} hit / #{run.raw_ccache_miss} miss"
   end
 
   def ci_facet_label(facet)
