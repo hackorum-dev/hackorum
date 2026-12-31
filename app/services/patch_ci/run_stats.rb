@@ -1,5 +1,5 @@
 module PatchCi
-  # Every pipeline-panel aggregate, one query per public method. Takes resolved
+  # Every pipeline-panel aggregate. Takes resolved
   # values (a window, a date_trunc unit) and never params - see StatsParams.
   # Returns plain hashes and arrays; nothing here knows what a chart is.
   class RunStats
@@ -71,22 +71,11 @@ module PatchCi
     end
 
     def ccache_hit_rate
-      select_rows(<<~SQL).map { |row| { bucket: row["bucket"], runs: row["runs"].to_i, rate: row["rate"].to_f } }
-        SELECT bucket, count(*) AS runs,
-               percentile_cont(0.5) WITHIN GROUP (ORDER BY hit::numeric / (hit + miss)) AS rate
-        FROM (#{ccache_source}) t
-        WHERE hit + miss > 0
-        GROUP BY bucket
-        ORDER BY bucket
-      SQL
+      ccache_charts[:rates]
     end
 
     def build_vs_ccache
-      select_rows(<<~SQL).map { |row| { build_seconds: row["build_seconds"].to_i, rate: row["rate"].to_f } }
-        SELECT build_seconds, hit::numeric / (hit + miss) AS rate
-        FROM (#{ccache_source}) t
-        WHERE hit + miss > 0 AND build_seconds IS NOT NULL
-      SQL
+      ccache_charts[:points]
     end
 
     # two medians, both in seconds, on one axis: "GitHub picked it up slowly" and
@@ -299,34 +288,43 @@ module PatchCi
       terminal_scope.where(status: %w[tests_failed tests_timeout])
     end
 
-    # payload is hostile input: a non-numeric ccache value would take the whole
-    # query down as a cast error, so the values are read as text, filtered by
-    # regex, and only then cast. The regex guard lives in WHERE and the cast
-    # lives in SELECT - safe because SQL evaluates FROM -> WHERE -> SELECT, so
-    # the cast only ever sees rows the regex already passed. Do not "simplify"
-    # by moving the cast into WHERE alongside the regex - Postgres does not
-    # guarantee AND operands run left to right, so a cast there could still
-    # fire on a row the regex was meant to reject. Same guard ci_ccache_line
-    # applies for display.
-    # digit count is bounded, not just character class: an all-digit value
-    # with enough digits still overflows ::bigint and raises rather than
-    # skipping the row - same failure mode the regex exists to prevent. 15
-    # digits is far above any real ccache count and safely inside bigint range.
-    # inner query is derived from success_scope itself, not a hand-copied
-    # predicate, so PatchCiRun.terminal stays the one place the status list lives.
-    # build_seconds is only used by build_vs_ccache, not ccache_hit_rate - one
-    # shared source beats two near-identical queries, projecting one unused
-    # column is the trade.
-    def ccache_source
-      success_scope
-        .where("patch_ci_runs.payload #>> '{ccache,hit}' ~ '^[0-9]{1,15}$'")
-        .where("patch_ci_runs.payload #>> '{ccache,miss}' ~ '^[0-9]{1,15}$'")
-        .select(Arel.sql(<<~COLS)).to_sql
-          #{bucket_sql} AS bucket,
-          patch_ci_runs.build_seconds,
-          (patch_ci_runs.payload #>> '{ccache,hit}')::bigint AS hit,
-          (patch_ci_runs.payload #>> '{ccache,miss}')::bigint AS miss
-        COLS
+    def ccache_charts
+      @ccache_charts ||= begin
+        rates = []
+        points = []
+        select_rows(ccache_sql).each do |row|
+          if row["bucket"]
+            rates << { bucket: row["bucket"], runs: row["runs"].to_i, rate: row["rate"].to_f }
+          else
+            points << { build_seconds: row["build_seconds"].to_i, rate: row["rate"].to_f }
+          end
+        end
+        { rates: rates.sort_by { |row| row[:bucket] }, points: points }
+      end
+    end
+
+    # Materialize before extracting counts so each large payload is unpacked once.
+    # Keep casts behind the digit and length checks, before filtering zero totals.
+    def ccache_sql
+      source = success_scope.select(bucket_sql.as("bucket"), :build_seconds,
+                                    Arel.sql("patch_ci_runs.payload -> 'ccache' AS ccache"))
+      <<~SQL
+        WITH source AS MATERIALIZED (#{source.to_sql}),
+        counts AS MATERIALIZED (
+          SELECT bucket, build_seconds,
+                 (ccache ->> 'hit')::bigint AS hit, (ccache ->> 'miss')::bigint AS miss
+          FROM source
+          WHERE ccache ->> 'hit' ~ '^[0-9]{1,15}$' AND ccache ->> 'miss' ~ '^[0-9]{1,15}$'
+        ), rates AS MATERIALIZED (
+          SELECT bucket, build_seconds, hit::numeric / (hit + miss) AS rate
+          FROM counts WHERE hit + miss > 0
+        )
+        SELECT bucket, count(*) AS runs, NULL AS build_seconds,
+               percentile_cont(0.5) WITHIN GROUP (ORDER BY rate) AS rate
+        FROM rates GROUP BY bucket
+        UNION ALL
+        SELECT NULL, NULL, build_seconds, rate FROM rates WHERE build_seconds IS NOT NULL
+      SQL
     end
 
     def select_rows(sql)

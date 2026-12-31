@@ -73,6 +73,18 @@ RSpec.describe PatchCi::RunStats do
       run(payload: { "ccache" => { "hit" => hit, "miss" => miss } }, **attrs)
     end
 
+    it "reads the payload once for both charts, including runs without build times in the median" do
+      ccache_run(hit: "1", miss: 3, build_seconds: nil)
+      ccache_run(hit: 3, miss: 1, build_seconds: 90)
+
+      queries = captured_queries do
+        charts = stats.all
+        expect(charts[:ccache_hit_rate].sole).to include(runs: 2, rate: 0.5)
+        expect(charts[:build_vs_ccache]).to eq([ { build_seconds: 90, rate: 0.75 } ])
+      end
+      expect(queries.grep(/ccache/i).sole.scan(/\bpayload\b/i).size).to eq(1)
+    end
+
     it "computes the median hit rate per bucket and pairs it with build seconds" do
       ccache_run(hit: 1, miss: 9, build_seconds: 120)
       ccache_run(hit: 3, miss: 7, build_seconds: 120)
@@ -92,6 +104,8 @@ RSpec.describe PatchCi::RunStats do
       ccache_run(hit: -3, miss: 5)
       ccache_run(hit: ("9" * 28).to_i, miss: 5)
       ccache_run(hit: 0, miss: 0)
+      run(payload: { "ccache" => [ "hit", "miss" ] })
+      run(payload: { "ccache" => "unknown" })
       run(payload: { "ingest_error" => "boom" })
 
       expect(stats.ccache_hit_rate.sole[:runs]).to eq(1)
