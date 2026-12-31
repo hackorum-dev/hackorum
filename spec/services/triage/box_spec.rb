@@ -1,7 +1,7 @@
 require "rails_helper"
 require "tmpdir"
 
-RSpec.describe Triage::Box do
+RSpec.describe Triage::Box, :triage_user do
   def sh(*cmd)
     out = IO.popen(cmd, err: [ :child, :out ], &:read)
     raise out unless $?.success?

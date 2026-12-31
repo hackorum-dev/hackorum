@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe Triage::Box::Container do
+RSpec.describe Triage::Box::Container, :triage_user do
   around do |example|
     Dir.mktmpdir("triage") do |dir|
       @root = File.realpath(dir)

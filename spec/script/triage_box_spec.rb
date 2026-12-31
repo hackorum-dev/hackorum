@@ -19,6 +19,8 @@ RSpec.describe "script/triage_box.rb" do
 
   # an engine that only writes down its arguments
   def recording_engine
+    skip "triage does not run as root" if Process.uid.zero?
+
     dir = File.join(root, "engine")
     FileUtils.mkdir_p(dir)
     FileUtils.rm_f(File.join(dir, "argv"))

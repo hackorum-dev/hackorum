@@ -1,6 +1,6 @@
 require "rails_helper"
 
-RSpec.describe Triage::Processor::ContainerBox do
+RSpec.describe Triage::Processor::ContainerBox, :triage_user do
   let(:log) { [] }
   let(:root) { Dir.mktmpdir }
   let(:config) { Triage::Processor::Config.load }
