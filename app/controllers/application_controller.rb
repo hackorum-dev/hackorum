@@ -10,6 +10,7 @@ class ApplicationController < ActionController::Base
   before_action :authorize_mini_profiler
 
   PENDING_VERIFICATION_TOKEN_KEY = :pending_verification_token
+  PENDING_PASSWORD_RESET_TOKEN_KEY = :pending_password_reset_token
   RETURN_TO_VERIFY_KEY = :return_to_verify
 
   private
@@ -52,6 +53,14 @@ class ApplicationController < ActionController::Base
   def clear_pending_verification_session
     session.delete(PENDING_VERIFICATION_TOKEN_KEY)
     session.delete(RETURN_TO_VERIFY_KEY)
+  end
+
+  def clear_pending_password_reset_session
+    session.delete(PENDING_PASSWORD_RESET_TOKEN_KEY)
+  end
+
+  def active_token_user?(user)
+    user.present? && user.verified? && user.deleted_at.nil?
   end
 
   def pending_add_alias_token

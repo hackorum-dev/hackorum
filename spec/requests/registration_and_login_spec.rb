@@ -372,12 +372,14 @@ RSpec.describe 'Registration and Login', type: :request do
       expect(flash[:alert]).to eq(VerificationsController::INVALID_LINK_ALERT)
     end
 
-    it 'keeps redirecting reset_password tokens to edit_password_path without changing state' do
+    it 'redirects reset_password tokens to clean edit_password_path via session without changing state' do
       user = create(:user, password: 'secret123', password_confirmation: 'secret123')
+      create(:alias, user: user, person: user.person, email: 'reset@example.com', verified_at: Time.current)
       token, raw = UserToken.issue!(purpose: 'reset_password', user: user, email: 'reset@example.com', ttl: 30.minutes)
 
       get verification_path(token: raw)
-      expect(response).to redirect_to(edit_password_path(token: raw))
+      expect(response).to redirect_to(edit_password_path)
+      expect(session[ApplicationController::PENDING_PASSWORD_RESET_TOKEN_KEY]).to eq(raw)
       expect(token.reload).not_to be_consumed
     end
   end

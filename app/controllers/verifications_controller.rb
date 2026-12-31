@@ -88,7 +88,11 @@ class VerificationsController < ApplicationController
     case token.purpose
     when "reset_password"
       clear_pending_verification_session
-      redirect_to edit_password_path(token: raw)
+      unless token.password_reset_allowed?
+        return redirect_to root_path, alert: INVALID_LINK_ALERT
+      end
+      session[PENDING_PASSWORD_RESET_TOKEN_KEY] = raw
+      redirect_to edit_password_path
     when "register"
       clear_pending_verification_session
       if token.user_id.present?
@@ -400,10 +404,6 @@ class VerificationsController < ApplicationController
     @needs_display_name = !Alias.by_email(token.email).exists?
     @username = username
     @name = name
-  end
-
-  def active_token_user?(user)
-    user.present? && user.verified? && user.deleted_at.nil?
   end
 
   def parse_metadata(token)

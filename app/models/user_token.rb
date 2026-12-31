@@ -94,7 +94,7 @@ class UserToken < ApplicationRecord
   end
 
   def self.find_usable(raw, purpose: nil)
-    return nil if raw.blank?
+    return nil unless raw.is_a?(String) && raw.present?
     record = find_by(token_digest: digest(raw))
     return nil unless record
     return nil if purpose && record.purpose != purpose

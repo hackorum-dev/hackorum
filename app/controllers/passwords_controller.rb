@@ -1,4 +1,7 @@
 class PasswordsController < ApplicationController
+  INVALID_TOKEN_ALERT = "Invalid or expired token"
+
+  before_action :set_password_reset_security_headers, only: [ :edit, :update ]
   # against asking for many addresses, UserToken limits the links of one address
   rate_limit to: 20, within: 1.hour, only: :create, name: "create", by: -> { BotGuard.ip_bucket(request.remote_ip) },
     with: -> { redirect_to new_password_path, alert: "Too many requests. Try again later." }
@@ -19,16 +22,35 @@ class PasswordsController < ApplicationController
   end
 
   def edit
-    @raw = params[:token].to_s
+    if request.query_string.present?
+      if params.key?(:token)
+        raw = params[:token]
+        if UserToken.find_password_reset(raw)
+          session[PENDING_PASSWORD_RESET_TOKEN_KEY] = raw
+          return redirect_to edit_password_path
+        end
+      elsif UserToken.find_password_reset(session[PENDING_PASSWORD_RESET_TOKEN_KEY])
+        return redirect_to edit_password_path
+      end
+
+      clear_pending_password_reset_session
+      return redirect_to new_password_path, alert: INVALID_TOKEN_ALERT
+    end
+
+    @raw = session[PENDING_PASSWORD_RESET_TOKEN_KEY]
     unless UserToken.find_password_reset(@raw)
-      redirect_to new_password_path, alert: "Invalid or expired token"
+      clear_pending_password_reset_session
+      redirect_to new_password_path, alert: INVALID_TOKEN_ALERT
     end
   end
 
   def update
-    @raw = params[:token].to_s
+    @raw = request.request_parameters[:token]
     token = UserToken.find_password_reset(@raw)
-    return redirect_to new_password_path, alert: "Invalid or expired token" unless token
+    unless token
+      clear_pending_password_reset_session
+      return redirect_to new_password_path, alert: INVALID_TOKEN_ALERT
+    end
 
     user = token.user
     updated = false
@@ -47,16 +69,27 @@ class PasswordsController < ApplicationController
     end
 
     if updated
+      clear_pending_password_reset_session
       redirect_to new_session_path, notice: UPDATED
     else
       flash.now[:alert] = user.errors.full_messages.to_sentence.presence || "Could not update password."
       render :edit, status: :unprocessable_content
     end
   rescue UserToken::AlreadyConsumed
-    redirect_to new_password_path, alert: "Invalid or expired token"
+    clear_pending_password_reset_session
+    redirect_to new_password_path, alert: INVALID_TOKEN_ALERT
   end
 
   private
+
+  def set_password_reset_security_headers
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = if action_name == "edit"
+      VerificationSecurityHeaders.referrer_policy(request.query_string)
+    else
+      "same-origin"
+    end
+  end
 
   # the answer is the same when the mail fails
   def send_link(token, raw)
