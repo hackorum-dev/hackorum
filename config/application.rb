@@ -30,6 +30,8 @@ module Hackorum
 
     require_relative "../app/middleware/bot_guard"
     config.middleware.insert_after ActionDispatch::Session::CookieStore, BotGuard
+    require_relative "../app/middleware/web_database_budget"
+    config.middleware.insert_before BotGuard, WebDatabaseBudget
 
     # Rack::Attack is only in the stack once its railtie initializer ran
     initializer "bot_guard.check_endpoint", after: "rack-attack.middleware" do |app|

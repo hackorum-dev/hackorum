@@ -18,11 +18,16 @@ class AccountDeletionService
   end
 
   def call
+    WebDatabaseBudget.write_scope { |authorized| execute(authorized) }
+  end
+
+  private def execute(authorized)
     identities = Identity.where(user_id: user.id).to_a
     person = user.person
 
     ActiveRecord::Base.transaction do
       lock_account
+      authorized.call
       disable_mailbox
       delete_account_data
       delete_notes

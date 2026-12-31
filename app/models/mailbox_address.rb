@@ -16,7 +16,7 @@ class MailboxAddress < ApplicationRecord
   after_commit { MailConfigRenderJob.perform_later }
   after_create :reserve_name
   after_destroy { NameReservation.release_for(self) }
-  before_destroy :protect_login
+  before_destroy { WebDatabaseBudget.limited { protect_login } }
 
   def self.normalize(str)
     str.to_s.strip.downcase

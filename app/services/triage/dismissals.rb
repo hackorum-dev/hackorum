@@ -7,7 +7,7 @@ module Triage
 
       low, high = TriageLink.pair(topic_id, other_topic_id)
       TriageDismissal.transaction do
-        deleted = TriageLink.unlink!(low, high)
+        deleted = WebDatabaseBudget.authorized { TriageLink.unlink!(low, high) }
         recorded = record!(topic_id: low, other_topic_id: high, by: by, reason: reason)
         deleted || recorded
       end
@@ -18,7 +18,7 @@ module Triage
 
       TriageDismissal.transaction do
         record!(topic_id: topic.id, commit_id: commit.id, by: by, reason: reason)
-        drop_commit_links!(topic.id, [ commit.id ])
+        WebDatabaseBudget.authorized { drop_commit_links!(topic.id, [ commit.id ]) }
       end
       true
     end

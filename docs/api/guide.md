@@ -37,7 +37,7 @@ A token that is invalid, expired or revoked is answered with 401 `invalid_token`
 
 - Codes worth handling:
   - 429 `rate_limited`: wait the seconds in the `Retry-After` header, then repeat.
-  - 400 `query_too_expensive`: a database statement ran longer than 5 seconds. Narrow the search, a date selector helps.
+  - 400 `query_too_expensive`: a database statement ran longer than 5 seconds or anonymous database time exceeded 8 seconds. Narrow the search.
   - 400 `invalid_cursor`: the cursor is malformed or from another request. Start that list again.
   - 410 `cursor_expired`: on `/events` only, see "Following changes".
   - 401 `token_required`: this request needs a token.
@@ -55,7 +55,7 @@ Lists answer `{"data": [...], "next_cursor": ...}`. `limit` sets the page size: 
 
 ## Reading a thread economically
 
-Without a token, searches allow 32 terms including dependent conditions. A quoted phrase counts as one term. Longer queries return 400 `invalid_query`.
+Without a token, exceeding 32 terms (including dependent conditions) returns 400 `invalid_query`.
 
 1. Find the thread: `GET /topics?q=...`. Without `q` it lists threads by last activity. `q` is the search language of the site, at most 500 characters:
    - Bare words match titles and message bodies, `"two words"` is a phrase.

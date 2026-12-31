@@ -6,7 +6,7 @@ class GlobalTag < ApplicationRecord
   attr_readonly :name
 
   before_validation :normalize_name, on: :create
-  before_destroy :ensure_unused
+  before_destroy { WebDatabaseBudget.limited { ensure_unused } }
 
   validates :name, presence: true, format: { with: NoteTag::TAG_FORMAT }, uniqueness: true
   validates :description, length: { maximum: 200 }

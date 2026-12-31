@@ -15,14 +15,14 @@ class ActivitiesController < ApplicationController
   end
 
   def mark_all_read
-    base_scope.unread.update_all(read_at: Time.current)
+    WebDatabaseBudget.authorized { base_scope.unread.update_all(read_at: Time.current) }
     redirect_to activities_path, notice: "Marked all as read"
   end
 
   def read
     activity = base_scope.find(params[:id])
     related_activities = base_scope.where(subject: activity.subject)
-    related_activities.mark_all_as_read!
+    WebDatabaseBudget.authorized { related_activities.mark_all_as_read! }
     subject = activity.subject
     if subject.is_a?(Note) && !Note.active.visible_to(current_user).exists?(id: subject.id)
       return redirect_to activities_path, notice: "This note is no longer available."

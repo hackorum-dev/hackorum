@@ -180,7 +180,7 @@ class VerificationsController < ApplicationController
     password_confirmation = string_param(:password_confirmation).to_s
 
     outcome = nil
-    EmailClaimLock.with_lock(token.email) do |normalized_email|
+    EmailClaimLock.with_lock(token.email) do |normalized_email, authorized|
       if Alias.claimed_by_other?(normalized_email, nil)
         outcome = :claimed
         raise ActiveRecord::Rollback
@@ -193,6 +193,7 @@ class VerificationsController < ApplicationController
       end
 
       token.consume!
+      authorized.call
       cleanup_legacy_unverified_for_email!(normalized_email)
       UserToken.consume_for_email!(normalized_email)
 
@@ -286,7 +287,7 @@ class VerificationsController < ApplicationController
     name = metadata["name"].presence
 
     outcome = nil
-    EmailClaimLock.with_lock(token.email, target_user: current_user) do |normalized_email|
+    EmailClaimLock.with_lock(token.email, target_user: current_user) do |normalized_email, authorized|
       unless active_token_user?(current_user)
         outcome = :invalid
         raise ActiveRecord::Rollback
@@ -307,6 +308,7 @@ class VerificationsController < ApplicationController
       end
 
       token.consume!
+      authorized.call
       UserToken.consume_for_email!(normalized_email)
 
       person = current_user.person || Person.create!

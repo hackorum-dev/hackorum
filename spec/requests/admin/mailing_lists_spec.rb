@@ -57,6 +57,10 @@ RSpec.describe "Admin::MailingLists", type: :request do
     it "saves the hidden by default flag" do
       ml = create(:mailing_list)
 
+      allow(Topic).to receive(:refresh_hidden_by_default!).and_wrap_original do |original, *args|
+        expect(WebDatabaseBudget.current.paused).to be(true)
+        original.call(*args)
+      end
       patch admin_mailing_list_path(ml), params: { mailing_list: { hidden_by_default: "1" } }
 
       expect(ml.reload.hidden_by_default).to be(true)
@@ -74,6 +78,10 @@ RSpec.describe "Admin::MailingLists", type: :request do
 
     it "re-renders form on validation error" do
       ml = create(:mailing_list)
+      allow(Topic).to receive(:refresh_hidden_by_default!).and_wrap_original do |original, *args|
+        expect(WebDatabaseBudget.current.paused).to be(true)
+        original.call(*args)
+      end
       patch admin_mailing_list_path(ml), params: { mailing_list: { identifier: "" } }
       expect(response).to have_http_status(:unprocessable_entity)
       expect(response.body).to include("Edit Mailing List")

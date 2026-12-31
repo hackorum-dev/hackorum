@@ -31,7 +31,7 @@ class DraftAttachmentsController < ApplicationController
   def destroy
     idle = with_idle_draft do
       @draft.draft_attachments.find(params[:id]).destroy!
-      @draft.touch
+      WebDatabaseBudget.authorized { @draft.touch }
     end
     return render_busy unless idle
 

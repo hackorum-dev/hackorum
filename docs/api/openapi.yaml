@@ -183,6 +183,8 @@ info:
     `RateLimit-Remaining` and `RateLimit-Reset` (seconds). Over the limit
     you get 429 `rate_limited` with `Retry-After`.
 
+    Anonymous requests also have 8 seconds of total database time (400 `query_too_expensive`).
+
     Time limit: a database statement that runs longer than 5 seconds
     (the default, a site can set another limit) is stopped and the answer
     is 400 `query_too_expensive`. Any operation can

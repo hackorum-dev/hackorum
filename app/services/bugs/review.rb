@@ -155,9 +155,11 @@ module Bugs
       low, high = TriageLink.pair(topic.id, other.id)
       raise Invalid, "The threads are already linked" if TriageLink.exists?(topic_id: low, other_topic_id: high)
 
-      TriageDismissal.where(topic_id: low, other_topic_id: high).delete_all
-      TriageLink.upsert_pair!(topic.id, other.id, evidence: "human", source: "human").update!(relation:)
-      mirrored("link_add", other, reverted:, extra: { "relation" => relation })
+      WebDatabaseBudget.authorized do
+        TriageDismissal.where(topic_id: low, other_topic_id: high).delete_all
+        TriageLink.upsert_pair!(topic.id, other.id, evidence: "human", source: "human").update!(relation:)
+        mirrored("link_add", other, reverted:, extra: { "relation" => relation })
+      end
     end
 
     def remove_link(other, reverted: nil)

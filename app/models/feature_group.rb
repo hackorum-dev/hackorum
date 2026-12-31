@@ -83,20 +83,22 @@ class FeatureGroup < ApplicationRecord
     raise ArgumentError, "a category can only merge into a category" if category? != other.category?
     raise ArgumentError, "an area can only merge into an area" if area? && !other.area?
 
-    transaction do
-      moved = FeatureGroupTopic.where(feature_group_id: id).pluck(:topic_id)
-      FeatureGroupTopic.where(feature_group_id: id).update_all(feature_group_id: other.id)
-      FeatureGroup.where(merged_into_id: id).update_all(merged_into_id: other.id)
-      FeatureGroup.where(parent_id: id).update_all(parent_id: other.id) if area? || category?
-      update!(merged_into: other)
-      moved.each do |topic_id|
-        Wiki::Log.record!(domain: "classification", topic_id: topic_id, kind: "group_merge",
-                          diff: { "feature_group_id" => [ id, other.id ] }, endorses: false)
+    WebDatabaseBudget.authorized do
+      transaction do
+        moved = FeatureGroupTopic.where(feature_group_id: id).pluck(:topic_id)
+        FeatureGroupTopic.where(feature_group_id: id).update_all(feature_group_id: other.id)
+        FeatureGroup.where(merged_into_id: id).update_all(merged_into_id: other.id)
+        FeatureGroup.where(parent_id: id).update_all(parent_id: other.id) if area? || category?
+        update!(merged_into: other)
+        moved.each do |topic_id|
+          Wiki::Log.record!(domain: "classification", topic_id: topic_id, kind: "group_merge",
+                            diff: { "feature_group_id" => [ id, other.id ] }, endorses: false)
+        end
+        Wiki::Log.record!(domain: "tree", feature_group_id: id, kind: "merge",
+                          diff: { "merged_into_id" => [ nil, other.id ] }, endorses: false)
+        Wiki::Log.record!(domain: "tree", feature_group_id: other.id, kind: "merge",
+                          diff: { "merged_from_id" => id }, endorses: false)
       end
-      Wiki::Log.record!(domain: "tree", feature_group_id: id, kind: "merge",
-                        diff: { "merged_into_id" => [ nil, other.id ] }, endorses: false)
-      Wiki::Log.record!(domain: "tree", feature_group_id: other.id, kind: "merge",
-                        diff: { "merged_from_id" => id }, endorses: false)
     end
   end
 

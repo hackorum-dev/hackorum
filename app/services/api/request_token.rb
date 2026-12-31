@@ -5,7 +5,9 @@ module Api
     Result = Struct.new(:state, :token)
 
     def self.resolve(env)
-      env[ENV_KEY] ||= lookup(env["HTTP_AUTHORIZATION"])
+      result = env[ENV_KEY] ||= lookup(env["HTTP_AUTHORIZATION"])
+      WebDatabaseBudget.current&.authenticated_api = true if result.token
+      result
     end
 
     def self.lookup(header)

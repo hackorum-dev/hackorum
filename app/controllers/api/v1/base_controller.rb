@@ -149,8 +149,10 @@ module Api
 
       def with_statement_timeout
         ActiveRecord::Base.transaction(requires_new: true) do
-          timeout = Integer(Rails.configuration.x.api_statement_timeout_ms)
-          ActiveRecord::Base.lease_connection.execute("SET LOCAL statement_timeout = #{timeout}")
+          if current_token || !WebDatabaseBudget.current
+            timeout = Integer(Rails.configuration.x.api_statement_timeout_ms)
+            ActiveRecord::Base.lease_connection.execute("SET LOCAL statement_timeout = #{timeout}")
+          end
           yield
           # an error answer keeps nothing of what the action wrote
           raise ActiveRecord::Rollback if response.status >= 400

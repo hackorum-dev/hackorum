@@ -51,7 +51,9 @@ class FeatureGroupReviewsController < ApplicationController
   private
 
   def require_user
-    head :unauthorized unless user_signed_in?
+    return head :unauthorized unless user_signed_in?
+
+    allow_model_writes
   end
 
   def set_group

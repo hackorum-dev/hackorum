@@ -43,8 +43,10 @@ module Triage
         hold = active(topic.id) or raise ArgumentError, "no active hold"
         now = Time.current
         hold.update!(decision:, decided_at: now, decided_by: by)
-        current = yield(now)
-        Bugs::BotTags.publish!(current.reload) if current
+        WebDatabaseBudget.authorized do
+          current = yield(now)
+          Bugs::BotTags.publish!(current.reload) if current
+        end
       end
     end
     private_class_method :decide_hold!

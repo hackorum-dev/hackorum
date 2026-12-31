@@ -14,9 +14,7 @@ class NoteBuilder
 
     ActiveRecord::Base.transaction do
       note = Note.new(topic:, message:, author:, last_editor: author, body: body_text)
-      note.save!
-      mentionables, tags = rebuild_mentions_and_tags!(note, body_text)
-      fan_out!(note:, mentionables:, mark_author_read: true)
+      apply_note!(note, body_text, mark_author_read: true) { note.save! }
       note
     end
   end
@@ -27,11 +25,10 @@ class NoteBuilder
     raise Error, "Note cannot be blank" if body_text.blank?
 
     ActiveRecord::Base.transaction do
-      note.note_edits.create!(editor: author, body: note.body) if note.body != body_text
-      note.update!(body: body_text, last_editor: author)
-
-      mentionables, _tags = rebuild_mentions_and_tags!(note, body_text)
-      fan_out!(note:, mentionables:, mark_author_read: false)
+      apply_note!(note, body_text, mark_author_read: false) do
+        note.note_edits.create!(editor: author, body: note.body) if note.body != body_text
+        note.update!(body: body_text, last_editor: author)
+      end
       note
     end
   end
@@ -48,7 +45,7 @@ class NoteBuilder
     author.bot? && note.author_id == author.id
   end
 
-  def rebuild_mentions_and_tags!(note, body_text)
+  def apply_note!(note, body_text, mark_author_read:)
     mention_names = extract_mentions(body_text)
     global = mention_names.delete(Note::GLOBAL_MENTION).present?
     mentionables = resolve_mentions(mention_names, owner: note.author)
@@ -58,19 +55,21 @@ class NoteBuilder
       previous = note.global? ? note.note_tags.pluck(:tag) : []
       validate_global_tags!(tags, previous:)
     end
+    yield
     note.update!(global:) if note.global != global
 
-    note.note_mentions.delete_all
-    mentionables.each do |mentionable|
-      note.note_mentions.create!(mentionable:)
-    end
+    WebDatabaseBudget.authorized do
+      note.note_mentions.delete_all
+      mentionables.each do |mentionable|
+        note.note_mentions.create!(mentionable:)
+      end
 
-    note.note_tags.delete_all
-    tags.each do |tag|
-      note.note_tags.create!(tag:)
+      note.note_tags.delete_all
+      tags.each do |tag|
+        note.note_tags.create!(tag:)
+      end
+      fan_out!(note:, mentionables:, mark_author_read:)
     end
-
-    [ mentionables, tags ]
   end
 
   def extract_mentions(text)

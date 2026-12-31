@@ -381,7 +381,10 @@ RSpec.describe DraftsController, type: :request do
         subject: "Re: hi", recipient: "to@x")
       allow(OAuth::TokenRefresher).to receive(:call)
       allow(Outgoing::MessageBuilder).to receive(:build).and_return(builder)
-      allow(Gmail::SendClient).to receive(:send_raw).and_return({ "id" => "g" })
+      allow(Gmail::SendClient).to receive(:send_raw) do
+        expect(WebDatabaseBudget.current.paused).to be(true)
+        { "id" => "g" }
+      end
 
       post send_now_draft_path(draft), params: { version: draft.version }
       draft.reload

@@ -64,7 +64,7 @@ class Admin::FeatureGroupsController < Admin::BaseController
       redirect_to admin_feature_group_path(@group), alert: "Target group not found"
     else
       @group.merge_into!(target)
-      FeatureGroups::Versions.refresh_isolated!([ @group.id, @group.surviving.id ])
+      WebDatabaseBudget.authorized { FeatureGroups::Versions.refresh_isolated!([ @group.id, @group.surviving.id ]) }
       redirect_to admin_feature_group_path(@group.surviving), notice: "Group merged"
     end
   rescue ArgumentError => e
@@ -86,20 +86,20 @@ class Admin::FeatureGroupsController < Admin::BaseController
   end
 
   def clear_version
-    @group.feature_group_versions.where(major: params[:major].to_i, source: "human").delete_all
-    FeatureGroups::Versions.refresh!([ @group.id ])
+    WebDatabaseBudget.authorized { @group.feature_group_versions.where(major: params[:major].to_i, source: "human").delete_all }
+    WebDatabaseBudget.authorized { FeatureGroups::Versions.refresh!([ @group.id ]) }
     redirect_to admin_feature_group_path(@group), notice: "Override cleared"
   end
 
   def recompute_versions
-    FeatureGroups::Versions.refresh!([ @group.id ])
+    WebDatabaseBudget.authorized { FeatureGroups::Versions.refresh!([ @group.id ]) }
     redirect_to admin_feature_group_path(@group), notice: "Versions recomputed"
   end
 
   # bot memberships go, admin ones stay
   def dissolve
-    @group.feature_group_topics.where.not(source: "human").delete_all
-    FeatureGroups::Versions.refresh_isolated!([ @group.id ])
+    WebDatabaseBudget.authorized { @group.feature_group_topics.where.not(source: "human").delete_all }
+    WebDatabaseBudget.authorized { FeatureGroups::Versions.refresh_isolated!([ @group.id ]) }
     redirect_to admin_feature_group_path(@group), notice: "Group dissolved"
   end
 
@@ -111,7 +111,7 @@ class Admin::FeatureGroupsController < Admin::BaseController
     elsif FeatureGroup.where(parent_id: @group.id).exists?
       redirect_to admin_feature_group_path(@group), alert: "Group still has child groups"
     else
-      @group.destroy!
+      WebDatabaseBudget.authorized { @group.destroy! }
       redirect_to admin_feature_groups_path, notice: "Group deleted"
     end
   end

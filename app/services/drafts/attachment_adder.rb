@@ -41,15 +41,18 @@ module Drafts
 
     # under the lock a send takes, so the mail has the files the draft shows
     def call
-      @draft.with_lock do
-        next Result.new(:sent) if @draft.sent?
-        next Result.new(:sending) unless @draft.idle?
+      WebDatabaseBudget.write_scope do |authorized|
+        @draft.with_lock do
+          next Result.new(:sent) if @draft.sent?
+          next Result.new(:sending) unless @draft.idle?
 
-        total = @draft.attachment_bytes + @files.sum { |file| file[:bytes].bytesize }
-        next Result.new(:too_large, total) if total > OutgoingDraft::MAX_ATTACHMENT_BYTES
+          total = @draft.attachment_bytes + @files.sum { |file| file[:bytes].bytesize }
+          next Result.new(:too_large, total) if total > OutgoingDraft::MAX_ATTACHMENT_BYTES
 
-        store
-        Result.new(:added, total)
+          authorized.call
+          store
+          Result.new(:added, total)
+        end
       end
     end
 

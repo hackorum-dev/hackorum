@@ -6,7 +6,13 @@ module EmailClaimLock
 
   module_function
 
-  def with_lock(email, target_user: nil)
+  def with_lock(email, target_user: nil, &block)
+    WebDatabaseBudget.write_scope do |authorized|
+      lock_and_check(email, target_user:) { |normalized| block.call(normalized, authorized) }
+    end
+  end
+
+  def lock_and_check(email, target_user:)
     normalized = EmailNormalizer.normalize(email)
     raise ArgumentError, "Email is required" if normalized.blank?
 

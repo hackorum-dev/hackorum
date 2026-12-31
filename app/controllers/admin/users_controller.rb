@@ -52,7 +52,7 @@ class Admin::UsersController < Admin::BaseController
     end
 
     outcome = nil
-    EmailClaimLock.with_lock(email, target_user: @user) do |normalized_email|
+    EmailClaimLock.with_lock(email, target_user: @user) do |normalized_email, authorized|
       if @user.deleted_at.present?
         outcome = :deleted_user
         raise ActiveRecord::Rollback
@@ -72,6 +72,7 @@ class Admin::UsersController < Admin::BaseController
         raise ActiveRecord::Rollback
       end
 
+      authorized.call
       person = @user.person || Person.create!
       @user.update!(person_id: person.id) if @user.person_id.nil?
 

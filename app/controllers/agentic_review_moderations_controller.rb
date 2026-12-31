@@ -26,6 +26,8 @@ class AgenticReviewModerationsController < ApplicationController
   private
 
   def require_admin
-    head :not_found unless current_admin?
+    return head :not_found unless current_admin?
+
+    allow_model_writes
   end
 end

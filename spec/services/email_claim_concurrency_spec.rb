@@ -67,12 +67,12 @@ RSpec.describe "Concurrent email and person claims", type: :request do
   def with_paused_first_lock(entered, release)
     original = EmailClaimLock.method(:with_lock)
     allow(EmailClaimLock).to receive(:with_lock) do |email, target_user: nil, &block|
-      original.call(email, target_user: target_user) do |normalized|
+      original.call(email, target_user: target_user) do |normalized, authorized|
         if Thread.current[:pause_on_claim_lock]
           entered << true
           release.pop
         end
-        block.call(normalized)
+        block.call(normalized, authorized)
       end
     end
   end

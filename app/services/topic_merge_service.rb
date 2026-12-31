@@ -15,9 +15,14 @@ class TopicMergeService
   end
 
   def call
+    WebDatabaseBudget.write_scope { |authorized| execute(authorized) }
+  end
+
+  private def execute(authorized)
     ActiveRecord::Base.transaction do
       lock_topics!
       validate!
+      authorized.call
       drop_claimed_lineage_runs!
       topic_merge = create_audit_record!
       record_message_moves!(topic_merge)

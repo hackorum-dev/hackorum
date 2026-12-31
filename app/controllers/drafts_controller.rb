@@ -85,28 +85,31 @@ class DraftsController < ApplicationController
   end
 
   def send_now
-    conflict = nil
-    @draft.with_lock do
-      conflict = "Draft is already being sent." unless @draft.idle?
-      conflict ||= CHANGED_ELSEWHERE unless current_version?
-      next if conflict
+    WebDatabaseBudget.write_scope do |authorized|
+      conflict = nil
+      @draft.with_lock do
+        conflict = "Draft is already being sent." unless @draft.idle?
+        conflict ||= CHANGED_ELSEWHERE unless current_version?
+        next if conflict
 
-      @draft.update!(
-        status: OutgoingDraft::STATUS_SENDING,
-        sending_started_at: Time.current,
-        last_send_error: nil
-      )
+        authorized.call
+        @draft.update!(
+          status: OutgoingDraft::STATUS_SENDING,
+          sending_started_at: Time.current,
+          last_send_error: nil
+        )
+      end
+
+      if conflict
+        return render plain: conflict, status: :conflict
+      end
+
+      # Sync send: by the time the redirect runs, the draft is either destroyed
+      # (success), reset to idle with last_send_error (permanent), or still in
+      # sending status (transient — retry_on rescued and re-enqueued the job).
+      # The composer partial renders a "Sending…" placeholder for that last case.
+      SendOutgoingMessageJob.perform_now(@draft.id)
     end
-
-    if conflict
-      return render plain: conflict, status: :conflict
-    end
-
-    # Sync send: by the time the redirect runs, the draft is either destroyed
-    # (success), reset to idle with last_send_error (permanent), or still in
-    # sending status (transient — retry_on rescued and re-enqueued the job).
-    # The composer partial renders a "Sending…" placeholder for that last case.
-    SendOutgoingMessageJob.perform_now(@draft.id)
     redirect_to topic_path(@draft.topic, anchor: "message-#{@draft.reply_to_message_id}")
   end
 

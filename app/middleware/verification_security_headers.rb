@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 class VerificationSecurityHeaders
-  VERIFY_PATH = %r{\A/verify/?\z}
+  VERIFY_PATH = %r{\A/verify(?:\.[^/]+)?/?\z}
 
   # no-referrer keeps a token in the URL private, but browsers send Origin: null with forms then
   def self.referrer_policy(query_string)

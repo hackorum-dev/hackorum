@@ -72,6 +72,7 @@ A token that is wrong, expired or revoked gets a 401 with the code `invalid_toke
 
 - Rate limits are per minute: 60 requests per IP address without a token, 600 per token with one. They are counted per server process, so do not rely on the exact number. Every response has `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset` (seconds). Over the limit you get a 429 with the code `rate_limited`, and `Retry-After` says how many seconds to wait.
 - Lists are paged. `limit` sets the page size, 50 by default and at most 200. To get the next page, repeat the same request with the `next_cursor` of the answer as `cursor`. `next_cursor: null` means the end. A cursor only works with the path and parameters of the request that gave it. Three short lists are not paged and refuse `limit` and `cursor`: `/mailing_lists`, `/topics/{id}/commits` and `/me/saved_searches`.
+- Anonymous requests have 8 seconds of database time in total. Running out returns 400 `query_too_expensive`.
 - Without a token, a search can have up to 32 terms including dependent conditions. More terms give 400 `invalid_query`.
 - A database query that runs longer than 5 seconds is stopped, and the answer is a 400 with the code `query_too_expensive`. A broad search is the usual cause, narrow it (a date selector helps).
 - Parameters are checked. One that the request does not document, or one with an empty value, is a 400 with the code `invalid_parameter`. Leave a parameter out instead of sending it empty.

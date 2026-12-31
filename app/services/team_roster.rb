@@ -138,7 +138,7 @@ class TeamRoster
       raise Error, "You can send #{INVITE_LIMIT} invitations in 24 hours, try again later"
     end
 
-    sender.update_columns(team_invites_since: since, team_invites_count: count + 1)
+    WebDatabaseBudget.authorized { sender.update_columns(team_invites_since: since, team_invites_count: count + 1) }
   end
 
   def require_admin!

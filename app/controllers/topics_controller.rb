@@ -301,7 +301,7 @@ class TopicsController < ApplicationController
 
   def aware
     last_id = params[:up_to_message_id].presence&.to_i || @topic.messages.maximum(:id)
-    ThreadAwareness.mark_until(user: current_user, topic: @topic, until_message_id: last_id) if last_id
+    WebDatabaseBudget.authorized { ThreadAwareness.mark_until(user: current_user, topic: @topic, until_message_id: last_id) } if last_id
     respond_to do |format|
       format.json { render json: { status: "ok" } }
       format.html { head :ok }
@@ -312,8 +312,8 @@ class TopicsController < ApplicationController
     first_id = @topic.messages.minimum(:id)
     last_id = @topic.messages.maximum(:id)
     if first_id && last_id
-      MessageReadRange.add_range(user: current_user, topic: @topic, start_id: first_id, end_id: last_id)
-      ThreadAwareness.mark_until(user: current_user, topic: @topic, until_message_id: last_id)
+      WebDatabaseBudget.authorized { MessageReadRange.add_range(user: current_user, topic: @topic, start_id: first_id, end_id: last_id) }
+      WebDatabaseBudget.authorized { ThreadAwareness.mark_until(user: current_user, topic: @topic, until_message_id: last_id) }
     end
 
     respond_to do |format|
@@ -323,7 +323,7 @@ class TopicsController < ApplicationController
   end
 
   def unread_all
-    MessageReadRange.where(user: current_user, topic: @topic).delete_all
+    WebDatabaseBudget.authorized { MessageReadRange.where(user: current_user, topic: @topic).delete_all }
 
     respond_to do |format|
       format.json { render json: { status: "ok" } }
@@ -347,7 +347,7 @@ class TopicsController < ApplicationController
   end
 
   def unstar
-    TopicStar.where(user: current_user, topic: @topic).destroy_all
+    WebDatabaseBudget.authorized { TopicStar.where(user: current_user, topic: @topic).destroy_all }
     respond_to do |format|
       format.turbo_stream { render :update_star_state }
       format.json { render json: { starred: false } }
@@ -371,7 +371,7 @@ class TopicsController < ApplicationController
   end
 
   def unignore
-    TopicIgnore.where(user: current_user, topic: @topic).destroy_all
+    WebDatabaseBudget.authorized { TopicIgnore.where(user: current_user, topic: @topic).destroy_all }
     respond_to do |format|
       format.turbo_stream { render :update_ignore_state }
       format.json { render json: { ignored: false } }

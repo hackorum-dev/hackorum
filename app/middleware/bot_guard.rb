@@ -63,6 +63,7 @@ class BotGuard
       state = self.class.state
       admit(env, state)
     rescue StandardError => e
+      raise if WebDatabaseBudget.current&.expired
       Rails.logger.error("bot_guard error #{e.class}: #{e.message}")
       :pass
     end

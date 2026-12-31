@@ -43,7 +43,7 @@ class AgenticReviewer < ApplicationRecord
 
     transaction do
       save!
-      recolor_reviews!
+      WebDatabaseBudget.authorized { recolor_reviews! }
     end
     true
   end

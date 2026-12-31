@@ -42,11 +42,13 @@ class NotesController < ApplicationController
   def destroy
     return if performed?
 
-    @note.transaction do
-      @note.update!(deleted_at: Time.current)
-      @note.note_mentions.delete_all
-      @note.note_tags.delete_all
-      @note.activities.update_all(hidden: true)
+    WebDatabaseBudget.authorized do
+      @note.transaction do
+        @note.update!(deleted_at: Time.current)
+        @note.note_mentions.delete_all
+        @note.note_tags.delete_all
+        @note.activities.update_all(hidden: true)
+      end
     end
 
     redirect_back fallback_location: topic_path(@note.topic), notice: "Note deleted"

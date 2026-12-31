@@ -14,8 +14,10 @@ module Triage
       return unless @run.status == "done" && @run.published? && @run == TriageRun.current(@run.topic_id)
       return if Triage::Holds.active(@run.topic_id)
 
-      write_note
-      link_commits
+      WebDatabaseBudget.authorized do
+        write_note
+        link_commits
+      end
     end
 
     private

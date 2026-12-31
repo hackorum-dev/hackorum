@@ -78,8 +78,10 @@ class MessagesController < ApplicationController
 
   def read
     message = Message.find(params[:id])
-    MessageReadRange.add_range(user: current_user, topic: message.topic, start_id: message.id, end_id: message.id)
-    ThreadAwareness.mark_until(user: current_user, topic: message.topic, until_message_id: message.id)
+    WebDatabaseBudget.authorized do
+      MessageReadRange.add_range(user: current_user, topic: message.topic, start_id: message.id, end_id: message.id)
+      ThreadAwareness.mark_until(user: current_user, topic: message.topic, until_message_id: message.id)
+    end
 
     respond_to do |format|
       format.json { render json: { status: "ok" } }

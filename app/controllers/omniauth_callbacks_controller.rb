@@ -33,7 +33,7 @@ class OmniauthCallbacksController < ApplicationController
     return redirect_to settings_account_path, alert: "Not authorized." unless current_user&.has_feature?(:email_sending)
 
     outcome = nil
-    EmailClaimLock.with_lock(email, target_user: current_user) do |normalized_email|
+    EmailClaimLock.with_lock(email, target_user: current_user) do |normalized_email, authorized|
       unless current_user.verified? && current_user.deleted_at.nil?
         outcome = :inactive_user
         raise ActiveRecord::Rollback
@@ -59,6 +59,7 @@ class OmniauthCallbacksController < ApplicationController
         raise ActiveRecord::Rollback
       end
 
+      authorized.call
       current_person = ensure_user_person(current_user)
       other_people.each { |other_person| current_person.absorb!(other_person) }
       verify_or_create_aliases!(current_person, current_user, normalized_email, info["name"])
@@ -101,7 +102,7 @@ class OmniauthCallbacksController < ApplicationController
 
   def handle_linking(auth, provider, uid, info, email)
     outcome = nil
-    EmailClaimLock.with_lock(email, target_user: current_user) do |normalized_email|
+    EmailClaimLock.with_lock(email, target_user: current_user) do |normalized_email, authorized|
       unless current_user.verified? && current_user.deleted_at.nil?
         outcome = :inactive_user
         raise ActiveRecord::Rollback
@@ -131,6 +132,7 @@ class OmniauthCallbacksController < ApplicationController
         raise ActiveRecord::Rollback
       end
 
+      authorized.call
       current_person = ensure_user_person(current_user)
       other_people.each { |other_person| current_person.absorb!(other_person) }
       verify_or_create_aliases!(current_person, current_user, normalized_email, info["name"])
@@ -186,7 +188,7 @@ class OmniauthCallbacksController < ApplicationController
     end
 
     outcome = nil
-    EmailClaimLock.with_lock(email) do |normalized_email|
+    EmailClaimLock.with_lock(email) do |normalized_email, authorized|
       identity = Identity.find_by(provider: provider, uid: uid)
       if identity
         outcome = :ok
@@ -205,6 +207,7 @@ class OmniauthCallbacksController < ApplicationController
         raise ActiveRecord::Rollback
       end
 
+      authorized.call
       if archive_people.any?
         person = archive_people.first
         archive_people.drop(1).each { |other_person| person.absorb!(other_person) }
@@ -223,7 +226,7 @@ class OmniauthCallbacksController < ApplicationController
         raw_info: scrub_credentials(auth).to_json,
         last_used_at: Time.current
       )
-      outcome = :ok
+      outcome = :created
     end
 
     case outcome
@@ -235,8 +238,11 @@ class OmniauthCallbacksController < ApplicationController
       return redirect_to new_session_path, alert: ArchivePersonClaim::GUARDED_SIGNUP_ALERT
     end
 
-    identity.update!(last_used_at: Time.current)
-    sign_in_and_redirect(identity.user, default_path: root_path, notice: "Signed in with Google")
+    finish = lambda do
+      identity.update!(last_used_at: Time.current)
+      sign_in_and_redirect(identity.user, default_path: root_path, notice: "Signed in with Google")
+    end
+    outcome == :created ? WebDatabaseBudget.authorized(&finish) : finish.call
   end
 
   def ensure_user_person(user)

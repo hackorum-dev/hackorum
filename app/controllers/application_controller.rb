@@ -77,7 +77,13 @@ class ApplicationController < ActionController::Base
   def commit_credit_sources = CommitPerson::CREDIT_SOURCES
 
   def require_authentication
-    redirect_to new_session_path, alert: "Please sign in" unless user_signed_in?
+    return redirect_to new_session_path, alert: "Please sign in" unless user_signed_in?
+
+    allow_model_writes
+  end
+
+  def allow_model_writes
+    WebDatabaseBudget.current&.model_writes = true unless request.get? || request.head?
   end
 
   def authorize_mini_profiler

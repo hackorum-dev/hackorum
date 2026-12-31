@@ -17,7 +17,7 @@ module Settings
         return render :show
       end
 
-      @summary = import_csv(uploaded)
+      @summary = WebDatabaseBudget.authorized { import_csv(uploaded) }
       render :show
     rescue CSV::MalformedCSVError => e
       flash.now[:alert] = "Invalid CSV file: #{e.message}"

@@ -12,6 +12,10 @@ class PersonMergeService
   end
 
   def call
+    WebDatabaseBudget.write_scope { |authorized| execute(authorized) }
+  end
+
+  private def execute(authorized)
     validate!
 
     moved_alias_ids = []
@@ -34,6 +38,7 @@ class PersonMergeService
 
       moved_alias_ids = Alias.where(person_id: source_person.id).pluck(:id)
       counts = move_counts
+      authorized.call
       person_merge = create_audit_record!(counts)
 
       target_person.absorb!(source_person)

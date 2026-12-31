@@ -15,7 +15,8 @@ class Admin::BaseController < ApplicationController
 
   def require_admin
     unless current_admin?
-      redirect_to root_path, alert: "You do not have permission to access this page"
+      return redirect_to root_path, alert: "You do not have permission to access this page"
     end
+    allow_model_writes
   end
 end

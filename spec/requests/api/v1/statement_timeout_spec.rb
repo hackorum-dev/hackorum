@@ -159,7 +159,7 @@ RSpec.describe "API v1 statement timeout", type: :request do
       queries = captured_queries { get "/api/v1/topics" }
       expect(response).to have_http_status(:ok)
       expect(JSON.parse(response.body)["data"]).to eq([])
-      expect(queries.first).to eq("SET LOCAL statement_timeout = 50")
+      expect(queries.grep(/SET LOCAL statement_timeout/)).to be_empty
       expect(connection.select_value("SELECT pg_backend_pid()")).to eq(pid)
       expect(session_timeout).to eq(default)
     end

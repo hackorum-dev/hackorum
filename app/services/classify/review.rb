@@ -188,7 +188,7 @@ module Classify
     end
 
     def refresh_groups(ids)
-      FeatureGroups::Versions.refresh_isolated!(ids.compact)
+      WebDatabaseBudget.authorized { FeatureGroups::Versions.refresh_isolated!(ids.compact) }
     end
 
     def log(kind, diff, reverted: nil)
