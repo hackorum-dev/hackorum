@@ -68,4 +68,21 @@ RSpec.describe "GET /metrics with METRICS_ENABLED=1" do
     expect(response.body).to match(/^hackorum_list_mail_refused_messages\{mailbox="#{label}"\} 7(\.0)?$/)
     expect(response.body).to match(/^hackorum_list_mail_log_start_timestamp_seconds 1700000000(\.0)?$/)
   end
+
+  it "counts CSP violation reports with allowlisted directive labels" do
+    skip "run with METRICS_ENABLED=1 to exercise the exporter" unless Hackorum::Metrics.enabled?
+    post "/csp-reports",
+         params: { "csp-report" => { "effective-directive" => "script-src", "disposition" => "enforce" } }.to_json,
+         headers: { "CONTENT_TYPE" => "application/csp-report" }
+    expect(response).to have_http_status(:no_content)
+
+    post "/csp-reports",
+         params: { "csp-report" => { "effective-directive" => "navigate-to", "disposition" => "weird" } }.to_json,
+         headers: { "CONTENT_TYPE" => "application/csp-report" }
+    expect(response).to have_http_status(:no_content)
+
+    get "/metrics"
+    expect(response.body).to match(/^hackorum_csp_reports_total\{directive="script-src",disposition="enforce"\} [1-9]/)
+    expect(response.body).to match(/^hackorum_csp_reports_total\{directive="other",disposition="other"\} [1-9]/)
+  end
 end

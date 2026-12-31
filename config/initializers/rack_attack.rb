@@ -36,6 +36,11 @@ class Rack::Attack
     remote_ip_bucket(req)
   end
 
+  throttle("csp/ip", limit: 30, period: PERIOD) do |req|
+    matched = req.env.fetch(CspReports::ENV_MATCHED) { CspReports.match?(req.path) }
+    remote_ip_bucket(req) if matched
+  end
+
   Rack::Attack.throttled_response_retry_after_header = true
 
   # limits and mode are read per request: settings can be swapped at runtime

@@ -1,5 +1,8 @@
 class BotGuard
-  EXEMPT = %r{\A/(?:api/|assets/|hk/|favicon|robots\.txt\z|(?:up|cable|metrics)(?:[/.]|\z))}
+  EXEMPT = Regexp.union(
+    %r{\A/(?:api/|assets/|hk/|favicon|robots\.txt\z|(?:up|cable|metrics)(?:[/.]|\z))},
+    CspReports::REPORT_PATH
+  )
   CAP_EXEMPT = %r{\A/(?:auth/|(?:session|registration|verify|password)(?:[/.]|\z))}
   HTML = "text/html; charset=utf-8".freeze
 

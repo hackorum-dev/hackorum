@@ -25,24 +25,30 @@ module Hackorum
     require_relative "../app/middleware/verification_security_headers"
     config.middleware.insert_before ActionDispatch::ShowExceptions, VerificationSecurityHeaders
 
+    require_relative "../app/middleware/csp_reports"
+
     require_relative "../app/middleware/site_method_override"
     config.middleware.swap Rack::MethodOverride, SiteMethodOverride
 
     require_relative "../app/middleware/bot_guard"
-    config.middleware.insert_after ActionDispatch::Session::CookieStore, BotGuard
+    config.middleware.insert_after ActionDispatch::Session::CookieStore, CspReports::SessionSkip
+    config.middleware.insert_after CspReports::SessionSkip, BotGuard
     require_relative "../app/middleware/web_database_budget"
     config.middleware.insert_before BotGuard, WebDatabaseBudget
 
     # Rack::Attack is only in the stack once its railtie initializer ran
     initializer "bot_guard.check_endpoint", after: "rack-attack.middleware" do |app|
       require_relative "../app/middleware/bot_guard/check_endpoint"
-      app.middleware.insert_after Rack::Attack, BotGuard::CheckEndpoint
+      app.middleware.insert_after Rack::Attack, CspReports
+      app.middleware.insert_after CspReports, BotGuard::CheckEndpoint
     end
 
     require_relative "../app/middleware/pending_migration_catcher"
     initializer "pending_migration_catcher.middleware", after: "active_record.migration_error" do |app|
       if app.config.active_record.migration_error
         app.middleware.insert_before ActiveRecord::Migration::CheckPending, PendingMigrationCatcher
+        app.middleware.swap ActiveRecord::Migration::CheckPending, PendingMigrationCatcher::CheckPending,
+          file_watcher: app.config.file_watcher
       end
     end
   end

@@ -1,6 +1,14 @@
 # frozen_string_literal: true
 
 class PendingMigrationCatcher
+  class CheckPending < ActiveRecord::Migration::CheckPending
+    def call(env)
+      return @app.call(env) if CspReports.match?(env["PATH_INFO"])
+
+      super
+    end
+  end
+
   def initialize(app)
     @app = app
   end

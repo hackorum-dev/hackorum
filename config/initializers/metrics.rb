@@ -40,6 +40,7 @@ if Hackorum::Metrics.enabled?
       counter :bot_guard_shed_total,     comment: "Requests shed by the bot guard", tags: %i[reason tier]
       counter :bot_guard_flags_total,    comment: "UAs flagged by clustering"
       counter :bot_guard_verifications_total, comment: "Browser proof verifications", tags: %i[result]
+      counter :csp_reports_total,        comment: "CSP violation reports received", tags: %i[directive disposition]
     end
 
     collect do

@@ -4,7 +4,8 @@
 # keeps its method and its body is not parsed here.
 class SiteMethodOverride < Rack::MethodOverride
   def call(env)
-    return @app.call(env) if ApiExceptionsApp::API_PATH.match?(env["PATH_INFO"].to_s.b)
+    path = env["PATH_INFO"].to_s.b
+    return @app.call(env) if ApiExceptionsApp::API_PATH.match?(path) || CspReports.match?(path)
 
     super
   end
