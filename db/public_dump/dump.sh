@@ -55,9 +55,11 @@ finish() {
 trap finish EXIT
 trap 'exit 1' INT TERM HUP
 
-SETTINGS="SET statement_timeout = 0; SET idle_in_transaction_session_timeout = 0;
+# psql runs what plan() prints: no function of the database may have a say in that,
+# so only the expressions of the list are read with public in the search path
+SETTINGS="SET search_path = pg_catalog; SET standard_conforming_strings = on; SET statement_timeout = 0; SET idle_in_transaction_session_timeout = 0;
 DO 'BEGIN PERFORM set_config(name, ''0'', false) FROM pg_settings WHERE name = ''transaction_timeout''; END';
-SET client_min_messages = warning; SET row_security = off; SET client_encoding = 'UTF8'; SET search_path = public;
+SET client_min_messages = warning; SET row_security = off; SET client_encoding = 'UTF8';
 SET datestyle = ISO; SET intervalstyle = postgres; SET extra_float_digits = 3; SET synchronize_seqscans = off; SET work_mem = '256MB';
 SET lock_timeout = $LOCK_WAIT_MS;"
 
@@ -267,6 +269,7 @@ data() {
   local sql
   sql="$(plan "$1")"
   "${PSQL[@]}" -f - <<<"$SESSION
+SET search_path = public;
 $sql
 COMMIT;"
 }

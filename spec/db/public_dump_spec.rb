@@ -308,6 +308,22 @@ RSpec.describe "db/public_dump/dump.sh" do
     end
   end
 
+  it "does not run what a function of the database returns" do
+    marker = @dir.join("ran")
+    @db.exec(<<~SQL)
+      CREATE FUNCTION public.format(text, text) RETURNS text LANGUAGE sql AS $$
+        SELECT CASE WHEN $1 = 'SELECT %L;' THEN E'\\n\\\\! touch #{marker}\\n' ELSE pg_catalog.format($1, $2) END
+      $$
+    SQL
+    out, status = dump(month: "2028-01")
+    expect(marker).not_to exist
+    expect(status).to be_success, out
+    expect(read("public/public-data-2028-01.sql.gz")).to eq(@public_sql)
+  ensure
+    @db.exec("DROP FUNCTION IF EXISTS public.format(text, text)")
+    files.grep(/2028-01/).each { |f| @dir.join(f).delete }
+  end
+
   it "reads the SQL of the list as it is" do
     list = PublicDumpList::PATH.read.sub("  sender_count\n", "  sender_count\n  name: 'two  spaces'\n").sub("  name\n  email\n", "  email\n")
     out, status = dump(list: list, month: "2026-08")
