@@ -17,33 +17,40 @@ module PatchCi
       listing = @repo.run("for-each-ref", "--format=%(refname)", ResultRefs::NAMESPACE)
       return 0 unless listing.success?
 
-      excluded = exclude_run_ids.map(&:to_i).reject(&:zero?).uniq
+      excluded = exclude_run_ids.filter_map { |id| ResultRefs.positive_run_id(id) }.uniq
       excluded_set = excluded.to_set
 
-      by_run_id = listing.stdout.split("\n").index_by { |ref| ResultRefs.run_id_for(ref) }
-      by_run_id.delete(0)
+      refs_by_run_id = Hash.new { |h, k| h[k] = [] }
+      listing.stdout.split("\n").each do |ref|
+        id = ResultRefs.run_id_for(ref)
+        refs_by_run_id[id] << ref unless id.zero?
+      end
 
-      local_candidates = by_run_id.keys.reject { |id| excluded_set.include?(id) }
+      local_candidates = refs_by_run_id.keys.reject { |id| excluded_set.include?(id) }
       local_ids = local_candidates.empty? ? [] : prunable_local_ids(local_candidates, limit)
 
       remaining = limit - local_ids.size
-      remote_only_ids = if remaining.positive?
-                          prunable_remote_only_ids((excluded + by_run_id.keys).uniq, remaining)
+      remote_only = if remaining.positive?
+                      prunable_remote_only_runs((excluded + refs_by_run_id.keys).uniq, remaining)
       else
-                          []
+                      []
       end
 
+      valid_remote_only = remote_only.select { |id, branch| id.positive? && ResultRefs.valid_branch?(branch) }
+      remote_only_ids = valid_remote_only.map(&:first)
       all_ids = local_ids + remote_only_ids
       return 0 if all_ids.empty?
 
-      remote_refs = all_ids.map { |id| by_run_id[id] || "#{ResultRefs::NAMESPACE}/#{id}" }
+      local_refs = local_ids.flat_map { |id| refs_by_run_id[id] }
+      remote_only_refs = valid_remote_only.map { |id, branch| ResultRefs.ref_for(branch, id) }
+      remote_refs = (local_refs + remote_only_refs).uniq
       # refspecs stay fully qualified: a short name hard-errors when the remote
       # ref is already gone, a qualified one only warns and exits 0
       return 0 unless @repo.run("push", @remote, *remote_refs.map { |ref| ":#{ref}" },
                                 timeout: PatchBranches::GitRepo::NETWORK_TIMEOUT).success?
 
-      if local_ids.any?
-        deletes = local_ids.map { |id| "delete #{by_run_id[id]}\n" }.join
+      if local_refs.any?
+        deletes = local_refs.map { |ref| "delete #{ref}\n" }.join
         return 0 unless @repo.run("update-ref", "--stdin", stdin: deletes).success?
       end
 
@@ -95,7 +102,7 @@ module PatchCi
       PatchCiRun.connection.select_values(sql).map(&:to_i)
     end
 
-    def prunable_remote_only_ids(excluded_ids, limit)
+    def prunable_remote_only_runs(excluded_ids, limit)
       cutoff = Config::RESULT_REF_KEEP_DAYS.days.ago
       exclude_clause = excluded_ids.any? ? "AND newest.github_run_id NOT IN (:excluded)" : ""
       sql = ActiveRecord::Base.sanitize_sql_array([ <<~SQL, excluded: excluded_ids, terminal: PatchCiRun::TERMINAL_STATUSES, cutoff: cutoff, limit: limit ])
@@ -111,7 +118,7 @@ module PatchCi
           )
           ORDER BY github_run_id, run_attempt DESC
         )
-        SELECT newest.github_run_id
+        SELECT newest.github_run_id, pb.branch_name
         FROM newest
         JOIN patch_branches pb ON pb.id = newest.patch_branch_id
         LEFT JOIN patch_ci_runs promoted ON promoted.id = pb.latest_ci_run_id
@@ -141,7 +148,7 @@ module PatchCi
         LIMIT :limit
       SQL
 
-      PatchCiRun.connection.select_values(sql).map(&:to_i)
+      PatchCiRun.connection.select_rows(sql).map { |id, branch| [ id.to_i, branch ] }
     end
 
     def mark_terminal_refs_pruned!(run_ids)

@@ -43,17 +43,17 @@ module PatchCi
       @heartbeat.call
 
       runs = unrecorded(@client.runs)
-      wanted_ids = runs.select { |r| r.completed? && r.conclusion != "cancelled" }
-                       .map { |r| r.id.to_i }.uniq
+      wanted_runs = runs.select { |r| r.completed? && r.conclusion != "cancelled" }
+                        .uniq { |r| r.id.to_i }
 
-      refs_ok, skipped_ids, absent_ids, terminal_errors, stale_reason = fetch_result_refs(wanted_ids)
+      refs_ok, skipped_ids, absent_ids, terminal_errors, selected_refs, stale_reason = fetch_result_refs(wanted_runs)
       ingested = {}
       if refs_ok
         begin
-          read_ids = wanted_ids.reject do |id|
+          read_refs = selected_refs.reject do |id, _ref|
             skipped_ids.include?(id) || absent_ids.include?(id) || terminal_errors.key?(id)
           end
-          payloads = read_ids.empty? ? {} : @result_refs.payloads(only: read_ids)
+          payloads = read_refs.empty? ? {} : @result_refs.payloads(only: read_refs)
           terminal_errors.each do |run_id, msg|
             payloads[run_id] = ResultRefs::TerminalError.new(message: msg)
           end
@@ -120,20 +120,16 @@ module PatchCi
 
     private
 
-    def fetch_result_refs(wanted_ids)
-      if @result_refs.respond_to?(:fetch_for!)
-        res = @result_refs.fetch_for!(wanted_ids)
-        return [
-          res.success?,
-          res.skipped_ids || Set.new,
-          res.absent_ids || Set.new,
-          res.terminal_errors || {},
-          res.error || "ref fetch failed"
-        ]
-      end
-
-      ok = @result_refs.fetch!.success?
-      [ ok, Set.new, Set.new, {}, "ref fetch failed" ]
+    def fetch_result_refs(wanted_runs)
+      res = @result_refs.fetch_for!(wanted_runs)
+      [
+        res.success?,
+        res.skipped_ids || Set.new,
+        res.absent_ids || Set.new,
+        res.terminal_errors || {},
+        res.selected_refs || {},
+        res.error || "ref fetch failed"
+      ]
     end
 
     def pruner_protected_ids(runs, skipped_ids)

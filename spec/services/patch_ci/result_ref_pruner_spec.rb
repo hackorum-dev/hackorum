@@ -16,11 +16,12 @@ RSpec.describe PatchCi::ResultRefPruner do
   let(:repo) { PatchBranches::GitRepo.new(@local_dir) }
   let(:pruner) { described_class.new(repo) }
 
-  def ci_ref(name, content = %({"ok":true}))
+  def ci_ref(name, content = %({"ok":true}), branch: "t1_1")
+    full_name = branch ? "#{branch}/#{name}" : name.to_s
     blob = origin.run!("hash-object", "-w", "--stdin", stdin: content).stdout.strip
     tree = origin.run!("mktree", stdin: "100644 blob #{blob}\tresult.json\n").stdout.strip
     commit = origin.run!("commit-tree", tree, "-m", "result").stdout.strip
-    origin.run!("update-ref", "refs/hackorum-ci/#{name}", commit)
+    origin.run!("update-ref", "refs/hackorum-ci/#{full_name}", commit)
   end
 
   def clone_and_fetch
@@ -36,8 +37,9 @@ RSpec.describe PatchCi::ResultRefPruner do
                           completed_at: 30.days.ago, **attrs)
   end
 
-  def ref_present?(git_repo, name)
-    !git_repo.rev_parse("refs/hackorum-ci/#{name}").nil?
+  def ref_present?(git_repo, name, branch: "t1_1")
+    full_name = branch ? "#{branch}/#{name}" : name.to_s
+    !git_repo.rev_parse("refs/hackorum-ci/#{full_name}").nil?
   end
 
   before { fixture.commit(subject: "base", files: { "README" => "x\n" }) }
@@ -126,39 +128,56 @@ RSpec.describe PatchCi::ResultRefPruner do
     expect(ref_present?(remote, 63)).to be(true)
   end
 
-  it "prunes remote-only terminal-ingest-error refs once and sets ref_pruned marker" do
-    ci_ref(70)
+  it "prunes remote-only branch-qualified terminal-ingest-error refs once and sets ref_pruned marker" do
+    ci_ref(70, branch: "t70_1")
     fixture.mirror_to(@origin_dir)
-    # clone WITHOUT fetching refs/hackorum-ci/70 so it is remote-only (like after a fetch timeout)
+    # clone WITHOUT fetching refs/hackorum-ci/t70_1/70 so it is remote-only (like after a fetch timeout)
     out, err, status = Open3.capture3("git", "clone", "--quiet", @origin_dir, @local_dir)
     raise "clone failed: #{err}#{out}" unless status.success?
 
-    run = create(:patch_ci_run, github_run_id: 70, status: "infra_error",
+    branch = create(:patch_branch, branch_name: "t70_1")
+    run = create(:patch_ci_run, patch_branch: branch, github_run_id: 70, status: "infra_error",
                                 payload: { "ingest_error" => "fetch timed out 5 times",
                                            "terminal_ingest_error" => true },
                                 completed_at: 20.days.ago)
 
-    expect(ref_present?(remote, 70)).to be(true)
-    expect(ref_present?(repo, 70)).to be(false)
+    expect(ref_present?(remote, 70, branch: "t70_1")).to be(true)
+    expect(ref_present?(repo, 70, branch: "t70_1")).to be(false)
 
     expect(pruner.prune!).to eq(1)
-    expect(ref_present?(remote, 70)).to be(false)
+    expect(ref_present?(remote, 70, branch: "t70_1")).to be(false)
     expect(run.reload.payload["ref_pruned"]).to be(true)
 
     # second run must NOT pick it up again or starve DEFAULT_LIMIT
     expect(pruner.prune!).to eq(0)
   end
 
+  it "deletes all local and remote refs when multiple paths exist for the same pruned run_id" do
+    ci_ref(75, branch: "t75_1")
+    ci_ref(75, branch: nil)
+    clone_and_fetch
+    branch = create(:patch_branch, branch_name: "t75_1")
+    ingested_run(75, patch_branch: branch)
+
+    expect(pruner.prune!).to eq(1)
+    expect(ref_present?(remote, 75, branch: "t75_1")).to be(false)
+    expect(ref_present?(remote, 75, branch: nil)).to be(false)
+    expect(ref_present?(repo, 75, branch: "t75_1")).to be(false)
+    expect(ref_present?(repo, 75, branch: nil)).to be(false)
+  end
+
   it "keeps refs for runs still waiting for branch promotion outside the polling window" do
-    [ 71, 72, 73 ].each { |id| ci_ref(id) }
+    ci_ref(71, branch: "t71_1")
+    ci_ref(72, branch: "t72_1")
+    ci_ref(73, branch: "t73_1")
     clone_and_fetch
     # 72 is remote-only (like after a fetch timeout)
-    repo.run!("update-ref", "-d", "refs/hackorum-ci/72")
+    repo.run!("update-ref", "-d", "refs/hackorum-ci/t72_1/72")
 
     sha = "a" * 40
-    b1 = create(:patch_branch, pushed_head_sha: sha, latest_ci_run_id: nil)
-    b2 = create(:patch_branch, pushed_head_sha: sha, latest_ci_run_id: nil)
-    b3 = create(:patch_branch, pushed_head_sha: sha, latest_ci_run_id: nil)
+    b1 = create(:patch_branch, branch_name: "t71_1", pushed_head_sha: sha, latest_ci_run_id: nil)
+    b2 = create(:patch_branch, branch_name: "t72_1", pushed_head_sha: sha, latest_ci_run_id: nil)
+    b3 = create(:patch_branch, branch_name: "t73_1", pushed_head_sha: sha, latest_ci_run_id: nil)
 
     r1 = ingested_run(71, patch_branch: b1, head_sha: sha, run_attempt: 1,
                           status: "infra_error",
@@ -171,13 +190,17 @@ RSpec.describe PatchCi::ResultRefPruner do
 
     expect(PatchCiRun.settled_keys([ 71, 72, 73 ])).to be_empty
     expect(pruner.prune!).to eq(0)
-    [ 71, 72, 73 ].each { |id| expect(ref_present?(remote, id)).to be(true) }
+    { 71 => "t71_1", 72 => "t72_1", 73 => "t73_1" }.each do |id, branch_name|
+      expect(ref_present?(remote, id, branch: branch_name)).to be(true)
+    end
 
     # Once promoted (b1) or pushed past sha (b2, b3), all three become prunable
     b1.update!(latest_ci_run_id: r1.id)
     b2.update!(pushed_head_sha: "b" * 40)
     b3.update!(pushed_head_sha: "c" * 40)
     expect(pruner.prune!).to eq(3)
-    [ 71, 72, 73 ].each { |id| expect(ref_present?(remote, id)).to be(false) }
+    { 71 => "t71_1", 72 => "t72_1", 73 => "t73_1" }.each do |id, branch_name|
+      expect(ref_present?(remote, id, branch: branch_name)).to be(false)
+    end
   end
 end

@@ -7,7 +7,8 @@ RSpec.describe PatchCi::Orchestrator do
   let(:guard) { instance_double(PatchCi::PushGuard, check: nil) }
   let(:apply_one) { instance_double(PatchBranches::ApplyOne) }
   let(:fetch_result) do
-    PatchCi::ResultRefs::FetchResult.new(ok: true, skipped_ids: Set.new, terminal_errors: {})
+    PatchCi::ResultRefs::FetchResult.new(ok: true, skipped_ids: Set.new, absent_ids: Set.new,
+                                         terminal_errors: {}, selected_refs: {})
   end
   let(:refs) { instance_double(PatchCi::ResultRefs, fetch_for!: fetch_result, payloads: {}) }
   let(:pruner) { instance_double(PatchCi::ResultRefPruner, prune!: 0) }
@@ -59,7 +60,13 @@ RSpec.describe PatchCi::Orchestrator do
                                 status: "success", head_sha: "a" * 40, payload: { "schema" => 1 })
     branch.update!(latest_ci_run_id: run.id)
     allow(client).to receive(:runs).and_return([ github_run(7), github_run(8) ])
-    expect(refs).to receive(:payloads).with(only: [ 8 ]).and_return({})
+    expect(refs).to receive(:fetch_for!).with([ github_run(8) ]).and_return(
+      PatchCi::ResultRefs::FetchResult.new(
+        ok: true, skipped_ids: Set.new, absent_ids: Set.new, terminal_errors: {},
+        selected_refs: { 8 => "refs/hackorum-ci/t1_1/8" }
+      )
+    )
+    expect(refs).to receive(:payloads).with(only: { 8 => "refs/hackorum-ci/t1_1/8" }).and_return({})
 
     orchestrator.cycle
   end
@@ -144,6 +151,12 @@ RSpec.describe PatchCi::Orchestrator do
     row = create(:patch_branch)
     plans(backfill_item(row))
     allow(client).to receive(:runs).and_return([ github_run(9) ])
+    allow(refs).to receive(:fetch_for!).and_return(
+      PatchCi::ResultRefs::FetchResult.new(
+        ok: true, skipped_ids: Set.new, absent_ids: Set.new, terminal_errors: {},
+        selected_refs: { 9 => "refs/hackorum-ci/t1_1/9" }
+      )
+    )
     allow(refs).to receive(:payloads).and_raise(PatchCi::ResultRefs::ReadError, "truncated")
     expect(PatchCi::StuckRunMarker).not_to receive(:new)
     expect(pruner).not_to receive(:prune!)
@@ -502,14 +515,16 @@ RSpec.describe PatchCi::Orchestrator do
       done_terminal = github_run(5)
 
       allow(client).to receive(:runs).and_return([ queued, cancelled, done_ok, done_skipped, done_terminal ])
-      expect(refs).to receive(:fetch_for!).with([ 3, 4, 5 ]).and_return(
+      expect(refs).to receive(:fetch_for!).with([ done_ok, done_skipped, done_terminal ]).and_return(
         PatchCi::ResultRefs::FetchResult.new(
           ok: true,
           skipped_ids: Set[4],
-          terminal_errors: { 5 => "result ref fetch timed out 5 times" }
+          absent_ids: Set.new,
+          terminal_errors: { 5 => "result ref fetch timed out 5 times" },
+          selected_refs: { 3 => "refs/hackorum-ci/t1_1/3" }
         )
       )
-      expect(refs).to receive(:payloads).with(only: [ 3 ]).and_return({})
+      expect(refs).to receive(:payloads).with(only: { 3 => "refs/hackorum-ci/t1_1/3" }).and_return({})
       expect(pruner).to receive(:prune!).with(exclude_run_ids: contain_exactly(1, 3, 4)).and_return(0)
 
       orchestrator.cycle
@@ -620,6 +635,12 @@ RSpec.describe PatchCi::Orchestrator do
       r.attempt = 2
       r.conclusion = "failure"
       allow(client).to receive(:runs).and_return([ r ])
+      allow(refs).to receive(:fetch_for!).and_return(
+        PatchCi::ResultRefs::FetchResult.new(
+          ok: true, skipped_ids: Set.new, absent_ids: Set.new, terminal_errors: {},
+          selected_refs: { 7 => "refs/hackorum-ci/t1_1/7" }
+        )
+      )
       allow(refs).to receive(:payloads).and_return(7 => { schema: 1, run_id: 7, run_attempt: 1, status: "success" }.to_json)
 
       orchestrator.cycle
@@ -638,6 +659,189 @@ RSpec.describe PatchCi::Orchestrator do
       o.cycle
       expect(pruner).to receive(:prune!).with(exclude_run_ids: [])
       o.cycle
+    end
+
+    it "recovers nil-payload infra_error rows from branch-qualified remote report refs without rerunning CI", :aggregate_failures do
+      Dir.mktmpdir do |dir|
+        origin_dir = File.join(dir, "origin.git")
+        local_dir = File.join(dir, "local")
+        _, err, status = Open3.capture3("git", "init", "--bare", "-q", origin_dir)
+        raise "git init failed: #{err}" unless status.success?
+
+        origin_repo = PatchBranches::GitRepo.new(origin_dir)
+        write_report = lambda do |branch_name, run_id, payload_hash|
+          blob = origin_repo.run!("hash-object", "-w", "--stdin", stdin: payload_hash.to_json).stdout.strip
+          tree = origin_repo.run!("mktree", stdin: "100644 blob #{blob}\tresult.json\n").stdout.strip
+          commit = origin_repo.run!("commit-tree", tree, "-m", "ci result for run #{run_id}").stdout.strip
+          origin_repo.run!("update-ref", "refs/hackorum-ci/#{branch_name}/#{run_id}", commit)
+        end
+
+        sha_fail = "1" * 40
+        sha_ok = "2" * 40
+        digest = "sha256:#{'4' * 64}"
+        write_report.call("t53064_2", 52_961_003_844, {
+          schema: 1, branch: "t53064_2", run_id: 52_961_003_844, run_attempt: 1,
+          head_sha: sha_fail, base_sha: "b" * 40, pg_major: 20, status: "build_failed",
+          build: { ok: false, seconds: 159 }, tests: nil, image: nil
+        })
+        write_report.call("t53140_1", 52_960_128_722, {
+          schema: 1, branch: "t53140_1", run_id: 52_960_128_722, run_attempt: 1,
+          head_sha: sha_ok, base_sha: "b" * 40, pg_major: 20, status: "success",
+          build: { ok: true, seconds: 172 },
+          tests: { ok: true, seconds: 312, failed: [], executed: %w[regress/a regress/b] },
+          image: { ref: "ghcr.io/hackorum-dev/postgres-patch:t53140", digest: digest }
+        })
+
+        _, err, status = Open3.capture3("git", "clone", "-q", origin_dir, local_dir)
+        raise "git clone failed: #{err}" unless status.success?
+
+        local_repo = PatchBranches::GitRepo.new(local_dir)
+        real_refs = PatchCi::ResultRefs.new(local_repo)
+        real_pruner = PatchCi::ResultRefPruner.new(local_repo)
+
+        b_fail = create(:patch_branch, branch_name: "t53064_2", pushed_head_sha: sha_fail, ci_status: "infra_error")
+        b_ok = create(:patch_branch, branch_name: "t53140_1", pushed_head_sha: sha_ok, ci_status: "infra_error")
+        r_fail = create(:patch_ci_run, patch_branch: b_fail, github_run_id: 52_961_003_844, run_attempt: 1,
+                                       head_sha: sha_fail, status: "infra_error", conclusion: "failure",
+                                       payload: nil, completed_at: 10.minutes.ago)
+        r_ok = create(:patch_ci_run, patch_branch: b_ok, github_run_id: 52_960_128_722, run_attempt: 1,
+                                     head_sha: sha_ok, status: "infra_error", conclusion: "success",
+                                     payload: nil, completed_at: 10.minutes.ago)
+        b_fail.update!(latest_ci_run_id: r_fail.id)
+        b_ok.update!(latest_ci_run_id: r_ok.id)
+        FeedEvents::Recorder.ci_completed(r_fail)
+        FeedEvents::Recorder.ci_completed(r_ok)
+        early_ok_event = FeedEvent.find_by!(event_type: FeedEvent::CI_COMPLETED, patch_ci_run_id: r_ok.id)
+
+        gh_runs = [
+          PatchCi::GithubClient::Run.new(
+            id: 52_961_003_844, attempt: 1, branch: "t53064_2", status: "completed",
+            conclusion: "failure", head_sha: sha_fail, completed_at: 10.minutes.ago.iso8601
+          ),
+          PatchCi::GithubClient::Run.new(
+            id: 52_960_128_722, attempt: 1, branch: "t53140_1", status: "completed",
+            conclusion: "success", head_sha: sha_ok, completed_at: 10.minutes.ago.iso8601
+          )
+        ]
+        allow(client).to receive(:runs).and_return(gh_runs)
+
+        o = described_class.new(
+          client: client, pusher: pusher, guard: guard, apply_one: apply_one,
+          result_refs: real_refs, pruner: real_pruner, repo: repo, master_sync: master_sync,
+          planner_factory: ->(_state) { planner }
+        )
+
+        result = o.cycle
+
+        expect(result[:refs_stale]).to be(false)
+        expect(result[:ingested]).to eq("build_failed" => 1, "success" => 1)
+        expect(r_fail.reload).to have_attributes(status: "build_failed", pg_major: 20, build_seconds: 159, image_ref: nil)
+        expect(r_ok.reload).to have_attributes(
+          status: "success", pg_major: 20, build_seconds: 172, test_seconds: 312,
+          tests_total: 2, image_ref: "ghcr.io/hackorum-dev/postgres-patch:t53140", image_digest: digest
+        )
+        expect(b_fail.reload.ci_status).to eq("build_failed")
+        expect(b_ok.reload.ci_status).to eq("success")
+        expect(PatchCiRun.settled_keys([ 52_961_003_844, 52_960_128_722 ]))
+          .to contain_exactly([ 52_961_003_844, 1 ], [ 52_960_128_722, 1 ])
+        expect(FeedEvent.exists?(early_ok_event.id)).to be(false)
+        replaced_ok_event = FeedEvent.find_by!(event_type: FeedEvent::CI_COMPLETED, patch_ci_run_id: r_ok.id)
+        expect(replaced_ok_event).to have_attributes(verdict_changed: true)
+        expect(local_repo.rev_parse("refs/hackorum-ci/t53064_2/52961003844")).to be_present
+        expect(local_repo.rev_parse("refs/hackorum-ci/t53140_1/52960128722")).to be_present
+      end
+    end
+
+    it "ingests and settles only the selected report and keeps absent runs unsettled when stale local ref deletion is locked", :aggregate_failures do
+      Dir.mktmpdir do |dir|
+        origin_dir = File.join(dir, "origin.git")
+        local_dir = File.join(dir, "local")
+        _, err, status = Open3.capture3("git", "init", "--bare", "-q", origin_dir)
+        raise "git init failed: #{err}" unless status.success?
+
+        origin_repo = PatchBranches::GitRepo.new(origin_dir)
+        write_report = lambda do |branch_name, run_id, payload_hash|
+          blob = origin_repo.run!("hash-object", "-w", "--stdin", stdin: payload_hash.to_json).stdout.strip
+          tree = origin_repo.run!("mktree", stdin: "100644 blob #{blob}\tresult.json\n").stdout.strip
+          commit = origin_repo.run!("commit-tree", tree, "-m", "ci result for run #{run_id}").stdout.strip
+          origin_repo.run!("update-ref", "refs/hackorum-ci/#{branch_name}/#{run_id}", commit)
+        end
+
+        sha_absent = "1" * 40
+        sha_current = "2" * 40
+        sha_fetched = "3" * 40
+        report = lambda do |branch_name, run_id, sha, status_val|
+          {
+            schema: 1, branch: branch_name, run_id: run_id, run_attempt: 1,
+            head_sha: sha, base_sha: "b" * 40, pg_major: 20, status: status_val,
+            build: { ok: status_val == "success", seconds: 10 }, tests: nil, image: nil
+          }
+        end
+
+        # Seed remote and pull locally via wildcard fetch
+        write_report.call("t1_1", 901, report.call("t1_1", 901, sha_absent, "success"))
+        write_report.call("t2_1", 902, report.call("t2_1", 902, sha_current, "build_failed"))
+        write_report.call("z_old", 902, report.call("z_old", 902, sha_current, "success"))
+        write_report.call("z_old", 903, report.call("z_old", 903, sha_fetched, "success"))
+
+        _, err, status = Open3.capture3("git", "clone", "-q", origin_dir, local_dir)
+        raise "git clone failed: #{err}" unless status.success?
+
+        local_repo = PatchBranches::GitRepo.new(local_dir)
+        real_refs = PatchCi::ResultRefs.new(local_repo)
+        real_pruner = PatchCi::ResultRefPruner.new(local_repo)
+        expect(real_refs.fetch!).to be_success
+
+        # Remote drops t1_1/901 and stale z_old/*, and publishes new t3_1/903
+        origin_repo.run!("update-ref", "-d", "refs/hackorum-ci/t1_1/901")
+        origin_repo.run!("update-ref", "-d", "refs/hackorum-ci/z_old/902")
+        origin_repo.run!("update-ref", "-d", "refs/hackorum-ci/z_old/903")
+        write_report.call("t3_1", 903, report.call("t3_1", 903, sha_fetched, "build_failed"))
+
+        # Lock ONLY t1_1/901 so update-ref --stdin aborts deletion of t1_1/901, z_old/902, and z_old/903
+        lock = File.join(local_dir, ".git/refs/hackorum-ci/t1_1/901.lock")
+        FileUtils.mkdir_p(File.dirname(lock))
+        File.write(lock, "locked")
+
+        b_absent = create(:patch_branch, branch_name: "t1_1", pushed_head_sha: sha_absent)
+        b_current = create(:patch_branch, branch_name: "t2_1", pushed_head_sha: sha_current)
+        b_fetched = create(:patch_branch, branch_name: "t3_1", pushed_head_sha: sha_fetched)
+
+        gh_runs = [
+          PatchCi::GithubClient::Run.new(
+            id: 901, attempt: 1, branch: "t1_1", status: "completed",
+            conclusion: "success", head_sha: sha_absent, completed_at: 5.minutes.ago.iso8601
+          ),
+          PatchCi::GithubClient::Run.new(
+            id: 902, attempt: 1, branch: "t2_1", status: "completed",
+            conclusion: "failure", head_sha: sha_current, completed_at: 5.minutes.ago.iso8601
+          ),
+          PatchCi::GithubClient::Run.new(
+            id: 903, attempt: 1, branch: "t3_1", status: "completed",
+            conclusion: "failure", head_sha: sha_fetched, completed_at: 5.minutes.ago.iso8601
+          )
+        ]
+        allow(client).to receive(:runs).and_return(gh_runs)
+
+        o = described_class.new(
+          client: client, pusher: pusher, guard: guard, apply_one: apply_one,
+          result_refs: real_refs, pruner: real_pruner, repo: repo, master_sync: master_sync,
+          planner_factory: ->(_state) { planner }
+        )
+
+        result = o.cycle
+
+        expect(result[:refs_stale]).to be(false)
+        expect(result[:ingested]).to eq("infra_error" => 1, "build_failed" => 2)
+        expect(PatchCiRun.find_by!(github_run_id: 901)).to have_attributes(status: "infra_error", payload: nil)
+        expect(PatchCiRun.find_by!(github_run_id: 902)).to have_attributes(status: "build_failed")
+        expect(PatchCiRun.find_by!(github_run_id: 903)).to have_attributes(status: "build_failed")
+        expect(b_absent.reload.ci_status).to eq("infra_error")
+        expect(b_current.reload.ci_status).to eq("build_failed")
+        expect(b_fetched.reload.ci_status).to eq("build_failed")
+        # 902 and 903 settle with their selected verdicts; absent 901 stays unsettled
+        expect(PatchCiRun.settled_keys([ 901, 902, 903 ])).to contain_exactly([ 902, 1 ], [ 903, 1 ])
+      end
     end
   end
 end
