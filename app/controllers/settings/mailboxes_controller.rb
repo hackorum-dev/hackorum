@@ -29,7 +29,7 @@ module Settings
 
     private
 
-    def confirmation_return_path = settings_mailbox_path
+    def access_page = settings_mailbox_path
 
     # an admin can disable or delete it meanwhile
     def change_mailbox

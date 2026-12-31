@@ -308,6 +308,85 @@ RSpec.describe "Access to an account", type: :request do
     end
   end
 
+  describe "disconnecting a Google login" do
+    let!(:identity) { create(:identity, user: user, uid: "mine", email: "me@example.com", refresh_token: "r") }
+    let(:draft) { create(:outgoing_draft, user: user, identity: identity, sender_alias: address) }
+
+    before do
+      allow(OAuth::GoogleHttp).to receive(:post_form)
+      sign_in
+    end
+
+    it "deletes and revokes the grant, keeps the address and the drafts", :aggregate_failures do
+      draft
+      sent = create(:outgoing_draft, user: user, identity: identity, sender_alias: address, status: "sent")
+      other = open_session
+      sign_in(browser: other)
+
+      delete settings_identity_path(identity)
+
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:notice]).to include("me@example.com is still on your account")
+      expect(Identity.exists?(identity.id)).to be(false)
+      expect(OAuth::GoogleHttp).to have_received(:post_form).with(Identity::REVOKE_URL, token: "r")
+      expect(user.verified_address?("me@example.com")).to be(true)
+      expect(draft.reload).to be_idle
+      expect(sent.reload.identity_id).to be_nil
+      expect(signed_in?).to be(true)
+      expect(signed_in?(other)).to be(false)
+      get draft_path(draft)
+      expect(response).to have_http_status(:ok)
+
+      create(:user_feature, user: user, feature: "email_sending")
+      create(:identity, user: user, uid: "again", email: "me@example.com", refresh_token: "new")
+      expect(draft.send_identity!.uid).to eq("again")
+    end
+
+    it "works when Google does not answer" do
+      allow(OAuth::GoogleHttp).to receive(:post_form).and_raise(Net::ReadTimeout)
+      delete settings_identity_path(identity)
+      expect(response).to redirect_to(settings_account_path)
+      expect(Identity.exists?(identity.id)).to be(false)
+    end
+
+    it "needs a confirmation and ends it" do
+      travel(11.minutes) { delete settings_identity_path(identity) }
+      expect(response).to redirect_to(settings_confirmation_path)
+      expect(Identity.exists?(identity.id)).to be(true)
+
+      delete settings_identity_path(identity)
+      expect(Identity.exists?(identity.id)).to be(false)
+      patch settings_update_current_password_path, params: { password: "newsecret", password_confirmation: "newsecret" }
+      expect(response).to redirect_to(settings_confirmation_path)
+    end
+
+    it "keeps the last way to sign in" do
+      user.update_columns(password_digest: nil)
+      return_from_google("")
+      delete settings_identity_path(identity)
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:alert]).to include("only way to sign in")
+      expect(Identity.exists?(identity.id)).to be(true)
+
+      second = create(:identity, user: user, uid: "second")
+      delete settings_identity_path(identity)
+      expect(user.identities).to contain_exactly(second)
+    end
+
+    it "does not count a password without a verified address" do
+      address.update_columns(verified_at: nil)
+      delete settings_identity_path(identity)
+      expect(Identity.exists?(identity.id)).to be(true)
+    end
+
+    it "does not touch the login of somebody else" do
+      other = create(:identity)
+      delete settings_identity_path(other)
+      expect(response).to have_http_status(:not_found)
+      expect(Identity.exists?(other.id)).to be(true)
+    end
+  end
+
   it "signs in only with an address that is verified" do
     create(:alias, user: user, person: user.person, email: "old@example.com", verified_at: nil)
     post session_path, params: { email: "old@example.com", password: "oldsecret" }

@@ -20,7 +20,7 @@ module Settings
 
     private
 
-    def confirmation_return_path = settings_deletion_path
+    def access_page = settings_deletion_path
 
     def active_settings_section
       :deletion

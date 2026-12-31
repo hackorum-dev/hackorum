@@ -39,6 +39,13 @@ class Identity < ApplicationRecord
     end
   end
 
+  # deletes the login and returns the refresh token to revoke, like take_grant!
+  def disconnect!
+    token = readable_refresh_token
+    delete
+    token
+  end
+
   # update_all: a normal save decrypts the old tokens, which can fail
   def drop_grant!
     now = Time.current

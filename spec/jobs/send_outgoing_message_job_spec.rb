@@ -291,6 +291,16 @@ RSpec.describe SendOutgoingMessageJob do
       expect(Message.find_by!(message_id: '<m@x>').sent_via_identity_id).to eq(again.id)
     end
 
+    it 'keeps the sent mail when the login is disconnected while gmail answers' do
+      draft
+      allow(Gmail::SendClient).to receive(:send_raw) { elsewhere("DELETE FROM identities") }
+
+      ActiveRecord::Base.cache { perform }
+
+      expect(draft.reload).to be_sent
+      expect(Message.find_by!(message_id: '<m@x>').sent_via_identity_id).to be_nil
+    end
+
     it 'does not send when the feature is taken away while google answers' do
       identity.update!(access_token: nil)
       token_answer(200, { access_token: 'new', expires_in: 3600 }) { elsewhere("DELETE FROM user_features") }

@@ -7,6 +7,8 @@ module AccountAccess
   class Error < StandardError; end
   class SessionEnded < Error; end
   class ConfirmationMissing < Error; end
+  # the message is for the user
+  class Refused < Error; end
 
   CONFIRMATION_TTL = 10.minutes
   CONFIRMED_KEY = :confirmed_at
@@ -17,6 +19,7 @@ module AccountAccess
   included do
     rescue_from SessionEnded, with: :session_ended
     rescue_from ConfirmationMissing, with: :ask_for_confirmation
+    rescue_from(Refused) { |error| redirect_to access_page, alert: error.message }
     helper_method :recently_confirmed?
   end
 
@@ -62,11 +65,12 @@ module AccountAccess
   end
 
   def ask_for_confirmation
-    session[CONFIRM_RETURN_KEY] = confirmation_return_path
+    session[CONFIRM_RETURN_KEY] = access_page
     redirect_to settings_confirmation_path, alert: "Confirm who you are first. Nothing was changed yet, repeat the change after that."
   end
 
-  def confirmation_return_path = settings_account_path
+  # where the user goes on after a refusal or the confirmation
+  def access_page = settings_account_path
 
   def redirect_to_confirmed
     redirect_to session.delete(CONFIRM_RETURN_KEY) || settings_account_path, notice: "Confirmed, you can make the change now."

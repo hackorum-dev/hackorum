@@ -252,6 +252,7 @@ Rails.application.routes.draw do
     resources :emails, only: [ :create, :destroy ] do
       post :primary, on: :member
     end
+    resources :identities, only: [ :destroy ]
     delete "send_auth/:identity_id", to: "send_auth#destroy", as: :send_auth
   end
   get "t/:slug", to: "topics#show", as: :short_topic, format: false,

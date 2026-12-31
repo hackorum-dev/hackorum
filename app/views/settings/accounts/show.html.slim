@@ -20,12 +20,14 @@
             th Provider
             th Email
             th Last used
+            th Actions
         tbody
           - @identities.each do |identity|
             tr
               td = identity.provider == 'google_oauth2' ? 'Google' : identity.provider.titleize
               td = identity.email.presence || identity.uid
               td = identity.last_used_at ? l(identity.last_used_at, format: :short) : "Never"
+              td = button_to "Disconnect", settings_identity_path(identity), method: :delete, data: { turbo_confirm: "Disconnect this login? It also revokes its authorization to send, and signs you out everywhere else." }, class: "button-danger"
     - else
       p No connected accounts yet.
 

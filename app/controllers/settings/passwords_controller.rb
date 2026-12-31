@@ -18,7 +18,7 @@ module Settings
 
     private
 
-    def confirmation_return_path = settings_password_path
+    def access_page = settings_password_path
 
     # returns what is wrong
     def change_password(authorized)

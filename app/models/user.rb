@@ -68,6 +68,15 @@ class User < ApplicationRecord
     aliases.verified.by_email(email).exists?
   end
 
+  # Under the lock of the account. Without the login or the address that goes away.
+  def sign_in_way_left?(without_identity: nil, without_address: nil)
+    return true if identities.where.not(id: without_identity).exists?
+
+    verified = aliases.verified
+    verified = verified.where.not(id: aliases.by_email(without_address)) if without_address
+    password_digest.present? && verified.exists?
+  end
+
   def can_send_email?
     has_feature?(:email_sending) && identities.send_authorized.exists?
   end

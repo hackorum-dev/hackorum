@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_31_190100) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_31_190200) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -799,7 +799,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_31_190100) do
     t.bigint "topic_id", null: false
     t.bigint "reply_to_message_id", null: false
     t.bigint "sender_alias_id", null: false
-    t.bigint "identity_id", null: false
+    t.bigint "identity_id"
     t.string "subject", null: false
     t.text "body", default: "", null: false
     t.string "status", default: "idle", null: false
@@ -1759,7 +1759,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_31_190100) do
   add_foreign_key "outgoing_drafts", "aliases", column: "sender_alias_id"
   add_foreign_key "outgoing_drafts", "api_tokens", column: "created_via_token_id", on_delete: :nullify
   add_foreign_key "outgoing_drafts", "api_tokens", column: "last_edited_via_token_id", on_delete: :nullify
-  add_foreign_key "outgoing_drafts", "identities"
+  add_foreign_key "outgoing_drafts", "identities", on_delete: :nullify
   add_foreign_key "outgoing_drafts", "messages", column: "reply_to_message_id"
   add_foreign_key "outgoing_drafts", "messages", column: "sent_message_id"
   add_foreign_key "outgoing_drafts", "topics"

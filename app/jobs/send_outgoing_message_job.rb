@@ -51,7 +51,8 @@ class SendOutgoingMessageJob < ApplicationJob
         message_id:           rfc.message_id,
         state:                Message::STATE_PENDING,
         sent_at:              Time.current,
-        sent_via_identity_id: identity.id,
+        # nil when the login was disconnected meanwhile
+        sent_via_identity_id: Identity.lock("FOR KEY SHARE").where(id: identity.id).pick(:id),
         sent_to_address:      rfc.recipient
       )
       FeedEvents::Recorder.message_received(msg)

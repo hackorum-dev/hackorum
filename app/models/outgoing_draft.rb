@@ -13,7 +13,8 @@ class OutgoingDraft < ApplicationRecord
   belongs_to :topic
   belongs_to :reply_to_message, class_name: "Message"
   belongs_to :sender_alias, class_name: "Alias"
-  belongs_to :identity
+  # nil when the login was disconnected
+  belongs_to :identity, optional: true
   belongs_to :sent_message, class_name: "Message", optional: true
   belongs_to :created_via_token, class_name: "ApiToken", optional: true
   belongs_to :last_edited_via_token, class_name: "ApiToken", optional: true
