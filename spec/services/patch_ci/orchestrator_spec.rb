@@ -672,7 +672,7 @@ RSpec.describe PatchCi::Orchestrator do
         write_report = lambda do |branch_name, run_id, payload_hash|
           blob = origin_repo.run!("hash-object", "-w", "--stdin", stdin: payload_hash.to_json).stdout.strip
           tree = origin_repo.run!("mktree", stdin: "100644 blob #{blob}\tresult.json\n").stdout.strip
-          commit = origin_repo.run!("commit-tree", tree, "-m", "ci result for run #{run_id}").stdout.strip
+          commit = origin_repo.run!(*PatchCi::CiCommitBuilder::IDENTITY, "commit-tree", tree, "-m", "ci result for run #{run_id}").stdout.strip
           origin_repo.run!("update-ref", "refs/hackorum-ci/#{branch_name}/#{run_id}", commit)
         end
 
@@ -763,7 +763,7 @@ RSpec.describe PatchCi::Orchestrator do
         write_report = lambda do |branch_name, run_id, payload_hash|
           blob = origin_repo.run!("hash-object", "-w", "--stdin", stdin: payload_hash.to_json).stdout.strip
           tree = origin_repo.run!("mktree", stdin: "100644 blob #{blob}\tresult.json\n").stdout.strip
-          commit = origin_repo.run!("commit-tree", tree, "-m", "ci result for run #{run_id}").stdout.strip
+          commit = origin_repo.run!(*PatchCi::CiCommitBuilder::IDENTITY, "commit-tree", tree, "-m", "ci result for run #{run_id}").stdout.strip
           origin_repo.run!("update-ref", "refs/hackorum-ci/#{branch_name}/#{run_id}", commit)
         end
 
