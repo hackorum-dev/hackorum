@@ -14,6 +14,11 @@ module Settings
       redirect_to settings_root_path, alert: "Not authorized."
     end
 
+    def require_agentic_reviewers_access
+      return if current_user.agentic_reviewers_access?
+      redirect_to settings_root_path, alert: "Not authorized."
+    end
+
     def agentic_reviewer_scope
       current_user.admin? ? AgenticReviewer.all : current_user.agentic_reviewers
     end

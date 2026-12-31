@@ -2,7 +2,8 @@
 
 module Settings
   class AgenticReviewersController < Settings::BaseController
-    before_action :require_agentic_reviews_feature
+    before_action :require_agentic_reviewers_access, only: %i[index disable]
+    before_action :require_agentic_reviews_feature, except: %i[index disable]
     before_action :load_reviewer, only: %i[disable enable]
     before_action :load_own_reviewer, only: %i[edit update]
 

@@ -2,7 +2,8 @@
 
 module Settings
   class AgenticReviewerTokensController < Settings::BaseController
-    before_action :require_agentic_reviews_feature
+    before_action :require_agentic_reviewers_access, only: :destroy
+    before_action :require_agentic_reviews_feature, only: :create
     before_action :load_reviewer, only: :destroy
     before_action :load_own_reviewer, only: :create
 

@@ -27,6 +27,71 @@ RSpec.describe "Settings::AgenticReviewers", type: :request do
     end
   end
 
+  context "with a reviewer from before the feature was taken away" do
+    let!(:reviewer) { make_reviewer(user, name: "old bot") }
+    let!(:token) { ApiToken.issue!(user: user, name: "runner", agentic_reviewer: reviewer).first }
+
+    before { sign_in_as(user) }
+
+    it "shows the own reviewers without what needs the feature", :aggregate_failures do
+      make_reviewer(create(:user), name: "foreign bot")
+
+      get settings_agentic_reviewers_path
+
+      page = Nokogiri::HTML(response.body)
+      expect(page.text).to include("old bot", "runner")
+      expect(page.text).not_to include("foreign bot")
+      targets = page.css(".settings-page form").map { |form| form["action"] } + page.css(".settings-page a").map { |a| a["href"] }
+      expect(targets).to include(disable_settings_agentic_reviewer_path(reviewer), settings_agentic_reviewer_token_path(reviewer, token))
+      expect(targets).not_to include(new_settings_agentic_reviewer_path)
+      expect(targets).not_to include(edit_settings_agentic_reviewer_path(reviewer))
+      expect(targets).not_to include(settings_agentic_reviewer_tokens_path(reviewer))
+      expect(page.css(%(a[href="#{settings_agentic_reviewers_path}"]))).to be_present
+    end
+
+    it "revokes a token" do
+      delete settings_agentic_reviewer_token_path(reviewer, token)
+      expect(token.reload.revoked_at).to be_present
+    end
+
+    it "disables a reviewer, but does not enable it" do
+      post disable_settings_agentic_reviewer_path(reviewer)
+      expect(reviewer.reload.disabled_at).to be_present
+
+      get settings_agentic_reviewers_path
+      expect(response.body).not_to include(enable_settings_agentic_reviewer_path(reviewer))
+
+      post enable_settings_agentic_reviewer_path(reviewer)
+      expect(response).to redirect_to(settings_root_path)
+      expect(reviewer.reload.disabled_at).to be_present
+    end
+
+    it "refuses to create and change reviewers and to create tokens", :aggregate_failures do
+      get new_settings_agentic_reviewer_path
+      expect(response).to redirect_to(settings_root_path)
+      get edit_settings_agentic_reviewer_path(reviewer)
+      expect(response).to redirect_to(settings_root_path)
+
+      expect {
+        post settings_agentic_reviewers_path, params: { agentic_reviewer: { name: "new bot" } }
+        post settings_agentic_reviewer_tokens_path(reviewer), params: { name: "x" }
+      }.to change(AgenticReviewer, :count).by(0).and change(ApiToken, :count).by(0)
+
+      patch settings_agentic_reviewer_path(reviewer), params: { agentic_reviewer: { name: "renamed" } }
+      expect(reviewer.reload.name).to eq("old bot")
+    end
+
+    it "does not reach the reviewers of others", :aggregate_failures do
+      other = make_reviewer(create(:user))
+      other_token = ApiToken.issue!(user: other.user, name: "x", agentic_reviewer: other).first
+
+      post disable_settings_agentic_reviewer_path(other)
+      expect(response).to have_http_status(:not_found)
+      delete settings_agentic_reviewer_token_path(other, other_token)
+      expect(response).to have_http_status(:not_found)
+    end
+  end
+
   context "with the feature" do
     before do
       with_feature(user)

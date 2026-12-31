@@ -77,6 +77,11 @@ class User < ApplicationRecord
                  .exists?
   end
 
+  # without the feature the owner can still revoke tokens and disable reviewers
+  def agentic_reviewers_access?
+    has_feature?(:agentic_reviews) || agentic_reviewers.exists?
+  end
+
   def mentionable_by?(mentioner)
     return false unless mentioner
     return true if anyone?
