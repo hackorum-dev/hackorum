@@ -198,6 +198,8 @@ services:
   # ci_repo volume - it is the only process that fetches, and it runs the
   # hourly commit import itself (see bin/ci-repo-setup, deploy/README.md).
   orchestrator:
+    # reaps what a killed git leaves behind
+    init: true
     build: ..
     logging: *logging-default
     env_file: .env

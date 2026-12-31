@@ -71,6 +71,8 @@ services:
 {% if orchestrator_enabled %}
 
   orchestrator:
+    # reaps what a killed git leaves behind
+    init: true
     <<: *app
     entrypoint: ["./bin/orchestrator-entrypoint"]
     command: ["bin/orchestrator", "--repo", "/ci/repo", "--worktree", "/ci/worktree"]
