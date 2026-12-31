@@ -27,9 +27,10 @@
               .reports-thread-avatars
                 - participants.each do |tp|
                   - person = tp.person
-                  - primary_alias = person&.default_alias
-                  - next unless primary_alias
-                  = link_to person_path(primary_alias.email), class: "reports-thread-avatar-link", title: person.display_name do
-                    = image_tag primary_alias.gravatar_url(size: 24), class: "reports-thread-avatar", alt: person.display_name
+                  - avatar_alias = person&.avatar_alias
+                  - profile_param = person&.public_profile_param
+                  - next unless avatar_alias && profile_param
+                  = link_to person_path(profile_param), class: "reports-thread-avatar-link", title: person.display_name do
+                    = image_tag avatar_alias.gravatar_url(size: 24), class: "reports-thread-avatar", alt: person.display_name
   - else
     p.reports-empty No active threads in this period.

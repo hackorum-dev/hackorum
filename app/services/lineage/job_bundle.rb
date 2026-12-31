@@ -30,6 +30,7 @@ module Lineage
 
     def write(dir)
       messages = @topic.messages.includes(:sender, :attachments, sender_person: :default_alias).order(:created_at, :id).to_a
+      Person.preload_public_visibility(messages.filter_map(&:sender_person))
       write_messages(dir, messages)
       File.write(File.join(dir, "index.json"), JSON.pretty_generate(index(messages)))
       File.write(File.join(dir, "pairs.json"), JSON.generate(@pairs.map { |p| p.transform_keys(&:to_s) }))
@@ -79,7 +80,7 @@ module Lineage
     def patchset_entry(p, by_id)
       entry = {
         "ordinal" => p.ordinal, "message_id" => p.message.id,
-        "date" => p.message.created_at.iso8601, "sender" => (by_id[p.message.id] || p.message).sender_display_alias&.name,
+        "date" => p.message.created_at.iso8601, "sender" => (by_id[p.message.id] || p.message).sender_display_name,
         "dir" => "patchsets/#{format('%03d', p.ordinal)}",
         "files" => p.files.map { |f| File.basename(f) },
         "subjects" => p.parsed&.subjects || [],
@@ -114,7 +115,7 @@ module Lineage
         ordinal = i + 1
         header = [
           "Message: ##{ordinal} (id #{m.id})",
-          "From: #{m.sender_display_alias&.name} <#{m.sender&.email}>",
+          "From: #{m.sender_display_name} <#{m.sender&.email}>",
           "Date: #{m.created_at.iso8601}"
         ]
         header << "Subject: #{m.subject}" unless same_subject?(m.subject)

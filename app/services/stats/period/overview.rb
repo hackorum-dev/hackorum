@@ -65,6 +65,7 @@ module Stats
           rows = CommitPerson.parsed.where(commit_id: commit_ids, role: CommitPerson::COMMITTER)
                              .group(:person_id, :raw_name).count
           people = ::Person.includes(:default_alias).where(id: rows.keys.map(&:first).compact).index_by(&:id)
+          ::Person.preload_public_visibility(people.values)
           by_person = Hash.new(0)
           names = {}
           rows.each do |(person_id, raw_name), n|
@@ -186,6 +187,7 @@ module Stats
                            .where.not(person_id: nil).group(:person_id).count
                            .sort_by { |_, n| -n }.first(PODIUM_SIZE)
         people = ::Person.includes(:default_alias).where(id: rows.map(&:first)).index_by(&:id)
+        ::Person.preload_public_visibility(people.values)
         rows.map { |id, n| person_entry(people[id]).merge(commits: n) }
       end
 
@@ -198,11 +200,12 @@ module Stats
         rows.each { |person_id, kind, _, at| scores[person_id][kind.to_sym] += 1 unless scopes.committer_at?(person_id, at) }
         top = scores.sort_by { |id, s| [ -(s[:authored] + s[:reviewed]), id ] }.first(PODIUM_SIZE)
         people = ::Person.includes(:default_alias).where(id: top.map(&:first)).index_by(&:id)
+        ::Person.preload_public_visibility(people.values)
         top.map { |id, s| person_entry(people[id]).merge(s) }
       end
 
       def person_entry(person)
-        { id: person.id, name: person.display_name, email: person.default_alias&.email }
+        { id: person.id, name: person.display_name, email: person.public_email }
       end
     end
   end

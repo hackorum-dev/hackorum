@@ -46,7 +46,7 @@ RSpec.describe 'Malformed params', type: :request do
   end
 
   it 'accepts a single string filter' do
-    al = create(:alias, email: 'someone@example.com')
+    al = create(:alias, :with_sent_messages, email: 'someone@example.com')
     get person_path(email: al.email, filters: 'started_thread')
     expect(response).to have_http_status(:ok)
   end

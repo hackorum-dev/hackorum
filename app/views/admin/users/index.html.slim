@@ -26,8 +26,8 @@
         - @users.each do |user|
           tr
             td
-              - if user.primary_alias
-                = link_to (user.username || "—"), person_path(user.primary_alias.email)
+              - if user.person&.public_profile?
+                = link_to (user.username || "—"), person_path(user.person.public_profile_param)
               - else
                 = user.username || "—"
               - if user == current_user

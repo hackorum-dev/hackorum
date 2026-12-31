@@ -9,15 +9,18 @@
           - @members.each do |tm|
             - user = tm.user
             - person = user.person
-            - display_alias = person&.default_alias || user.aliases.first
             .member-row
-              - if display_alias
-                = image_tag display_alias.display_gravatar_url(size: 32), class: "member-row-avatar", alt: display_alias.name
+              - if person&.public_profile?
+                - avatar_alias = person.avatar_alias
+                - profile_param = person.public_profile_param
+                - label = person.public_email || person.display_name
+                - if avatar_alias
+                  = image_tag avatar_alias.gravatar_url(size: 32), class: "member-row-avatar", alt: person.display_name
                 .member-row-details
-                  = link_to display_alias.email, person_path(display_alias.email), class: "member-row-name"
+                  = link_to label, person_path(profile_param), class: "member-row-name"
               - else
                 .member-row-details
-                  span.member-row-name User ##{user.id}
+                  span.member-row-name = user.username.presence || "User ##{user.id}"
       - else
         p No members yet.
 

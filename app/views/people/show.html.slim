@@ -14,7 +14,7 @@
 
     .sidebar-section
       h2.sidebar-heading Additional aliases
-      - additional_aliases = @aliases.reject { |al| al.id == @primary_alias&.id }
+      - additional_aliases = @aliases.reject { |al| al.id == @public_email_alias&.id }
       - if additional_aliases.any?
         .alias-list
           - additional_aliases.each do |al|
@@ -29,12 +29,13 @@
 .person-container
   .person-profile
     .profile-header
-      .profile-avatar
-        = image_tag @primary_alias&.gravatar_url(size: 120), class: "profile-avatar-image", alt: @person.display_name
+      - if @primary_alias
+        .profile-avatar
+          = image_tag @primary_alias.gravatar_url(size: 120), class: "profile-avatar-image", alt: @person.display_name
       .profile-details
         h1.profile-name = @person.display_name
-        - if @primary_alias
-          p.profile-email = @primary_alias.email
+        - if @person.public_email.present?
+          p.profile-email = @person.public_email
         - if @person.contributor_memberships.any?
           - badge = @primary_alias&.contributor_badge || @person.contributor_badge
           - if badge.present?

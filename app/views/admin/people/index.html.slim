@@ -29,8 +29,8 @@
         - @people.each do |person|
           tr
             td
-              - if person.default_alias
-                = link_to person.display_name, person_path(person.default_alias.email)
+              - if person.public_profile?
+                = link_to person.display_name, person_path(person.public_profile_param)
               - else
                 = person.display_name
               - if person.contributor_badge

@@ -101,7 +101,21 @@ module ApplicationHelper
   def display_name_for_user(user)
     return "Unknown" unless user
     return "Deleted user" if user.deleted_at
-    user.primary_alias&.name || user.username || "User ##{user.id}"
+
+    user.person&.safe_public_name || user.username.presence || "User ##{user.id}"
+  end
+
+  def nav_user_profile_link(user)
+    @nav_user_profile_links ||= {}
+    return @nav_user_profile_links[user.id] if @nav_user_profile_links.key?(user.id)
+
+    person = user.person
+    Person.preload_public_visibility([ person ]) if person
+    @nav_user_profile_links[user.id] = if person&.public_profile?
+      link_to person.display_name, person_path(person.public_profile_param), class: "nav-link nav-user"
+    else
+      link_to display_name_for_user(user), settings_profile_path, class: "nav-link nav-user"
+    end
   end
 
   def menu_label(label)

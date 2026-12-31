@@ -30,6 +30,7 @@ module Triage
       @dir = dir
       FileUtils.mkdir_p(dir)
       @messages = @topic.messages.includes(:sender, sender_person: :default_alias).order(:created_at, :id).to_a
+      Person.preload_public_visibility(@messages.filter_map(&:sender_person))
       write_readme
       FileUtils.cp(SCHEMA_PATH, path("result.schema.json"))
       write_messages
@@ -68,7 +69,7 @@ module Triage
                                         .pluck(:person_id).to_set
       @messages.each_with_index do |m, i|
         flags = [ ("committer" if committers.include?(m.sender_person_id)), ("patch" if m.is_patch_submission) ].compact
-        header = [ "From: #{m.sender_display_alias&.name || 'unknown'}", "Date: #{iso(m.created_at)}",
+        header = [ "From: #{m.sender_display_name}", "Date: #{iso(m.created_at)}",
                    "Message-ID: #{m.message_id}", "Flags: #{flags.join(' ')}" ]
         File.write(path("messages", "#{ordinal(i + 1)}-#{m.id}.md"), "#{header.join("\n")}\n\n#{capped_body(m)}\n")
       end

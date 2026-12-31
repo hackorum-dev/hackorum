@@ -43,14 +43,16 @@ module Lineage
     end
 
     def patchset_tables(topic_ids)
-      Message.where(topic_id: topic_ids, is_patch_submission: true)
-             .includes(:sender, :patch_submission_files, sender_person: :default_alias)
-             .order(:created_at, :id).group_by(&:topic_id)
-             .transform_values { |ms| ms.map { |m| patchset_row(m) } }
+      messages = Message.where(topic_id: topic_ids, is_patch_submission: true)
+                        .includes(:sender, :patch_submission_files, sender_person: :default_alias)
+                        .order(:created_at, :id).to_a
+      Person.preload_public_visibility(messages.filter_map(&:sender_person))
+      messages.group_by(&:topic_id)
+              .transform_values { |ms| ms.map { |m| patchset_row(m) } }
     end
 
     def patchset_row(m)
-      { "message_id" => m.id, "date" => m.created_at.iso8601, "sender" => m.sender_display_alias&.name,
+      { "message_id" => m.id, "date" => m.created_at.iso8601, "sender" => m.sender_display_name,
         "subjects" => [ m.subject ], "changed_paths" => m.patch_submission_files.map(&:path).sort }
     end
 

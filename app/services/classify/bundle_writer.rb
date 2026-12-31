@@ -33,6 +33,7 @@ module Classify
     def write(dir)
       FileUtils.mkdir_p(dir)
       messages = @topic.messages.includes(:sender, sender_person: :default_alias).order(:created_at, :id).to_a
+      Person.preload_public_visibility(messages.filter_map(&:sender_person))
       @committers = committer_ids(messages)
       bodies = messages.map { |m| MessageBodyText.strip_quotes(m.body).strip }
       blocks = messages.each_with_index.map { |m, i| block(m, i + 1, bodies[i]) }
@@ -69,7 +70,7 @@ module Classify
 
     def header(m, n)
       flags = (@committers.include?(m.sender_person_id) ? "(committer)" : "") + (m.is_patch_submission ? "(patch)" : "")
-      [ "### [#{ordinal(n)}]", day(m.created_at), m.sender_display_alias&.name || "unknown",
+      [ "### [#{ordinal(n)}]", day(m.created_at), m.sender_display_name,
         flags.presence ].compact.join(" ")
     end
 

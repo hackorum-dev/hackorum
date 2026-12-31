@@ -42,6 +42,7 @@ class FeatureDashboardController < ApplicationController
     rows = FeatureThreadCyclePerson.where(cycle: @cycle.key, topic_id: topic_ids).order(messages: :desc, person_id: :asc)
     @people = rows.group_by(&:topic_id)
     @persons = Person.where(id: rows.map(&:person_id)).includes(:default_alias).index_by(&:id)
+    Person.preload_public_visibility(@persons.values)
   end
 
   def load_changes

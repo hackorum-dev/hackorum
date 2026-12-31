@@ -80,6 +80,7 @@ module FeatureStats
       begin
         by_topic = person_rows.group_by(&:topic_id)
         persons = Person.where(id: person_rows.map(&:person_id)).includes(:default_alias).index_by(&:id)
+        Person.preload_public_visibility(persons.values)
         history = commitfest_history(thread_facts.map(&:topic_id))
         thread_facts.map do |f|
           ppl = (by_topic[f.topic_id] || []).sort_by { |r| [ -r.messages, r.person_id ] }
@@ -192,6 +193,7 @@ module FeatureStats
     def committer_avatars(people)
       sums = people.select(&:committer).group_by(&:person_id).transform_values { |rs| rs.sum(&:messages) }
       persons = Person.where(id: sums.keys).includes(:default_alias).index_by(&:id)
+      Person.preload_public_visibility(persons.values)
       sums.sort_by { |pid, m| [ -m, pid ] }.filter_map { |pid, m| [ persons[pid], true, m ] if persons[pid] }
     end
 

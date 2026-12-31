@@ -20,12 +20,19 @@
             td
               - if show_members
                 - row[:member_credits].each do |credit|
-                  - member_alias = credit[:person].default_alias
+                  - person = credit[:person]
+                  - member_alias = person.avatar_alias
+                  - profile_param = person.public_profile_param
+                  - member_name = person.display_name
                   .commit-member-credit
-                    - if member_alias
-                      = link_to person_path(member_alias.email), class: "activity-sender", data: { turbo_frame: "_top" } do
-                        = image_tag member_alias.gravatar_url(size: 32), class: "activity-sender-avatar", alt: member_alias.name
-                        span.activity-sender-name = member_alias.name
+                    - if profile_param
+                      = link_to person_path(profile_param), class: "activity-sender", data: { turbo_frame: "_top" } do
+                        - if member_alias
+                          = image_tag member_alias.gravatar_url(size: 32), class: "activity-sender-avatar", alt: member_name
+                        span.activity-sender-name = member_name
+                    - else
+                      .activity-sender
+                        span.activity-sender-name = member_name
                     .commit-role-tags
                       - credit[:roles].each do |role|
                         span class="activity-tag #{commit_role_tag_class(role)}" = commit_role_label(role)

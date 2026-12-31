@@ -16,7 +16,10 @@ class AgenticReviewer < ApplicationRecord
   scope :active, -> { where(disabled_at: nil).joins(:user).merge(User.active) }
 
   def owner_name
-    user.primary_alias&.name || user.username || "User ##{user_id}"
+    return "Unknown" unless user
+    return "Deleted user" if user.deleted_at
+
+    user.person&.safe_public_name || user.username.presence || "User ##{user_id}"
   end
 
   def color_for(category)

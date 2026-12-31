@@ -34,6 +34,7 @@ class MessagesController < ApplicationController
 
   def content
     @message = Message.for_display.preload(:sender, :sender_person, sender_person: :default_alias).find(params[:id])
+    Person.preload_public_visibility([ @message.sender_person ])
     @topic = @message.topic
 
     if user_signed_in?
@@ -52,6 +53,8 @@ class MessagesController < ApplicationController
                     { note_mentions: :mentionable }
                   )
                   .order(:created_at)
+                  .to_a
+      Person.preload_safe_public_names(notes.flat_map { |n| [ n.author&.person, n.last_editor&.person ] })
       @notes_by_message = Hash.new { |h, k| h[k] = [] }
       notes.each { |note| @notes_by_message[note.message_id] << note }
     end

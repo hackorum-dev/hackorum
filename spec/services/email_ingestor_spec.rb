@@ -51,7 +51,7 @@ RSpec.describe EmailIngestor do
     end
 
     it "stays the same for a person with a default name" do
-      known = create(:alias, name: "x@example.com", email: "x@example.com")
+      known = create(:alias, :with_sent_messages, name: "x@example.com", email: "x@example.com")
       message = ingest("Better Name <x@example.com>")
       expect(message.sender).to have_attributes(name: "Better Name", person: known.person)
       expect(known.person.reload.display_name).to eq("x@example.com")
@@ -59,7 +59,9 @@ RSpec.describe EmailIngestor do
 
     it "stays the same for a person without one, also with an old Date and for To" do
       person = create(:person)
-      %w[x@example.com y@example.com].each { |email| create(:alias, person: person, name: "Real Name", email: email) }
+      aliases = %w[x@example.com y@example.com].map { |email| create(:alias, person: person, name: "Real Name", email: email) }
+      trusted_msg = create(:message, trusted_author: true)
+      Mention.create!(message: trusted_msg, alias: aliases.first, person: person)
       person.update!(default_alias: nil)
       ingest("Other Name <x@example.com>", to: "Third Name <y@example.com>")
       expect(person.reload.default_alias).to be_nil

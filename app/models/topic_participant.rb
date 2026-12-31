@@ -6,6 +6,6 @@ class TopicParticipant < ApplicationRecord
   scope :contributors, -> { where(is_contributor: true) }
 
   def display_alias
-    person&.default_alias
+    person&.avatar_alias
   end
 end

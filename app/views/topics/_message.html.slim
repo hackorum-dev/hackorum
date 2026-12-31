@@ -19,19 +19,21 @@
                      title: "Copy message link",
                      "aria-label": "Copy message link" do
           i.fa-regular.fa-copy
-        - display_alias = message.sender_display_alias
-        - profile_path = message.sender_person ? person_path(display_alias.email) : nil
+        - avatar_alias = message.sender_display_alias
+        - sender_name = message.sender_display_name
+        - profile_param = message.sender_person&.public_profile_param
+        - profile_path = profile_param ? person_path(profile_param) : nil
         - if profile_path
           = link_to profile_path, class: "author-avatar-link" do
-            = image_tag display_alias.gravatar_url(size: 42), class: "message-avatar", alt: display_alias.name
+            = image_tag avatar_alias.gravatar_url(size: 42), class: "message-avatar", alt: sender_name
         - else
-          = image_tag display_alias.gravatar_url(size: 42), class: "message-avatar", alt: display_alias.name
+          = image_tag avatar_alias.gravatar_url(size: 42), class: "message-avatar", alt: sender_name
         .author-details
           - if profile_path
-            .author-name = link_to display_alias.name, profile_path, class: "author-name-link"
+            .author-name = link_to sender_name, profile_path, class: "author-name-link"
           - else
-            .author-name = display_alias.name
-          .author-email = message.sender_person.user ? display_alias.email : message.sender.email
+            .author-name = sender_name
+          .author-email = message.sender_person&.public_email || message.sender.email
     .message-meta
       .message-date
         time datetime=message.created_at.iso8601 title=absolute_time_display(message.created_at)
@@ -44,7 +46,7 @@
       - if message.reply_to
         - parent_number = (@message_numbers && @message_numbers[message.reply_to.id]) || "-"
         .reply-indicator
-          span.reply-to In reply to: #{message.reply_to.sender_display_alias.name} (##{parent_number})
+          span.reply-to In reply to: #{message.reply_to.sender_display_name} (##{parent_number})
       - if @topic_is_multi_list
         - msg_lists = @message_mailing_lists_map&.dig(message.id) || []
         - if msg_lists.any?

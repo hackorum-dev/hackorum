@@ -45,7 +45,13 @@ module Api
       def people
         @people ||= begin
           ids = @events.filter_map(&:author_person_id).uniq
-          ids.empty? ? {} : Person.where(id: ids).preload(PersonSerializer::PRELOAD).index_by(&:id)
+          if ids.empty?
+            {}
+          else
+            loaded = Person.where(id: ids).preload(PersonSerializer::PRELOAD).index_by(&:id)
+            Person.preload_public_visibility(loaded.values)
+            loaded
+          end
         end
       end
 

@@ -97,9 +97,9 @@ RSpec.describe 'Team commit activity', type: :request do
     before do
       attach_verified_alias(member, email: 'first@example.com', name: 'First Member')
       attach_verified_alias(second_member, email: 'second@example.com', name: 'Second Member')
-      create(:commit_person, commit: commit, person: member.person, role: 'committer')
-      create(:commit_person, commit: commit, person: second_member.person, role: 'author')
-      create(:commit_person, commit: commit, person: second_member.person, role: 'reviewer')
+      create(:commit_person, commit: commit, person: member.person, role: 'committer', raw_email: 'first@example.com')
+      create(:commit_person, commit: commit, person: second_member.person, role: 'author', raw_email: 'second@example.com')
+      create(:commit_person, commit: commit, person: second_member.person, role: 'reviewer', raw_email: 'second@example.com')
       sign_in(email: 'first@example.com')
     end
 

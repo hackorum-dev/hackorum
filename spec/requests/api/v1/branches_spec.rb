@@ -167,7 +167,7 @@ RSpec.describe "API v1 branches", type: :request do
 
     it "finds the author by any address of the person, also together with a state" do
       create(:patch_ci_repo_state, master_committed_at: start + 1.day)
-      create(:alias, person: alice.person, name: "Alice Other", email: "alice.other@example.org")
+      create(:alias, :with_sent_messages, person: alice.person, name: "Alice Other", email: "alice.other@example.org")
       applies = branch
       rebase = branch(at: start + 1.hour, on_master: false)
       branch(at: start + 2.hours, sender: bob, on_master: false)

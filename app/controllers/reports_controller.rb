@@ -79,7 +79,7 @@ class ReportsController < ApplicationController
   def report_cache_key
     [
       "reports",
-      "v3",
+      "v4",
       @period_type,
       @year,
       @period_type == "weekly" ? @week : @month,
@@ -258,6 +258,7 @@ class ReportsController < ApplicationController
 
     person_ids = person_ids_with_counts.map(&:first)
     people = Person.includes(:default_alias, :contributor_memberships).where(id: person_ids).index_by(&:id)
+    Person.preload_public_visibility(people.values)
 
     person_ids_with_counts.map.with_index do |(person_id, count), index|
       person = people[person_id]
@@ -301,6 +302,7 @@ class ReportsController < ApplicationController
         .where(topic_id: thread_ids)
         .includes(person: :default_alias)
         .group_by(&:topic_id)
+      Person.preload_public_visibility(@thread_participants.values.flatten.filter_map(&:person))
     else
       @thread_participants = {}
     end

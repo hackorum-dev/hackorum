@@ -23,13 +23,17 @@ module AgenticReviews
     end
 
     def reviews
-      @reviews ||= AgenticReview.visible
-                                .joins(:message)
-                                .where(messages: { topic_id: @topic.id, is_patch_submission: true })
-                                .eager_load(TopicSummaries::REVIEWER_PRELOAD)
-                                .preload(:findings)
-                                .order(:reviewed_at, :id)
-                                .to_a
+      @reviews ||= begin
+        rows = AgenticReview.visible
+                            .joins(:message)
+                            .where(messages: { topic_id: @topic.id, is_patch_submission: true })
+                            .eager_load(TopicSummaries::REVIEWER_PRELOAD)
+                            .preload(:findings)
+                            .order(:reviewed_at, :id)
+                            .to_a
+        Person.preload_safe_public_names(rows.filter_map { |r| r.agentic_reviewer&.user&.person })
+        rows
+      end
     end
 
     def by_message

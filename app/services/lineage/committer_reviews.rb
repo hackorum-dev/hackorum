@@ -6,7 +6,7 @@ module Lineage
 
     module_function
 
-    def name(row) = row.raw_name.presence || row.person&.default_alias&.name
+    def name(row) = row.raw_name.presence || row.person&.safe_public_name
 
     # trailer reviewer names that belong to a committer of these commits, matched
     # by person when resolved and by name otherwise
@@ -42,6 +42,7 @@ module Lineage
       verdicts = verdicts.to_a
       implied = CommitPerson.committer_sourced.where(commit_id: verdicts.map(&:commit_id))
                             .includes(person: :default_alias).index_by(&:commit_id)
+      Person.preload_public_visibility(implied.values.filter_map(&:person))
       verdicts.select do |verdict|
         row = implied[verdict.commit_id]
         next false unless row && CommitVerdict::COMMITTED.include?(verdict.verdict)

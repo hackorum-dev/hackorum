@@ -10,12 +10,15 @@ module Api
       PRELOAD = { creator_person: PersonSerializer::PRELOAD, last_sender_person: PersonSerializer::PRELOAD }.freeze
 
       def self.brief_list(records, context, **extras)
+        Person.preload_public_visibility(records.flat_map { |r| [ r.creator_person, r.last_sender_person ] })
         super(records, context, page_data: TopicPageData.new(records, user: context.user), **extras)
       end
 
       # TopicParticipant rows of one person, each with its topic loaded
       def self.participation_list(rows, context)
-        page_data = TopicPageData.new(rows.map(&:topic), user: context.user)
+        topics = rows.map(&:topic)
+        Person.preload_public_visibility(topics.flat_map { |r| [ r.creator_person, r.last_sender_person ] })
+        page_data = TopicPageData.new(topics, user: context.user)
         rows.map { |row| new(row.topic, context, page_data: page_data).with_participation(row) }
       end
 
@@ -115,7 +118,8 @@ module Api
         rows = record.topic_participants
                      .order(message_count: :desc, first_message_at: :asc, id: :asc)
                      .limit(MAX_PARTICIPANTS)
-                     .preload(person: [ *PersonSerializer::PRELOAD, :contributor_memberships ])
+                     .preload(person: [ *PersonSerializer::PRELOAD, :contributor_memberships ]).to_a
+        Person.preload_public_visibility(rows.filter_map(&:person))
         rows.map do |row|
           {
             person: person(row.person),

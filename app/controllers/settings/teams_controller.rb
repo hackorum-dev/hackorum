@@ -14,7 +14,8 @@ module Settings
     end
 
     def show
-      @team_members = @team.team_members.includes(:user)
+      @team_members = @team.team_members.includes(user: { person: :default_alias }).to_a
+      Person.preload_safe_public_names(@team_members.filter_map { |m| m.user&.person })
       @is_member = user_signed_in? && @team.member?(current_user)
       @can_manage = user_signed_in? && @team.admin?(current_user)
       @invitations = @can_manage ? @team.team_invitations.includes(:user).order(:id) : []

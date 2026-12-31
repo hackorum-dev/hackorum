@@ -38,7 +38,10 @@
     = render partial: "agentic_reviews/icon", locals: { summary: agentic_summary, topic: topic }
 td.topic-title.status-border class=status_class id=dom_id(topic, "status_cell") data-label="Topic"
   - creator = topic.creator_display_alias
-  - last_sender = topic.last_sender_person&.default_alias
+  - creator_name = topic.creator_display_name
+  - last_sender_person = topic.last_sender_person
+  - last_sender = last_sender_person&.avatar_alias
+  - last_sender_name = last_sender_person&.display_name
   .topic-title-main
     .topic-title-icons
       == icons_html
@@ -53,16 +56,17 @@ td.topic-title.status-border class=status_class id=dom_id(topic, "status_cell") 
       - if user_signed_in?
         = ignore_icon_html(topic: topic, ignored: ignored)
       = link_to topic.title, topic_title_link(topic), class: "topic-link"
-    - if creator || last_sender
+    - if creator || last_sender_person
       .topic-byline
         - if creator
           span.topic-byline-item
-            = image_tag creator.gravatar_url(size: 20), class: "topic-byline-avatar", alt: creator.name
-            span.topic-byline-name = creator.name
-        - if last_sender
+            = image_tag creator.gravatar_url(size: 20), class: "topic-byline-avatar", alt: creator_name
+            span.topic-byline-name = creator_name
+        - if last_sender_person
           span.topic-byline-item.topic-byline-right
-            = image_tag last_sender.gravatar_url(size: 20), class: "topic-byline-avatar", alt: last_sender.name
-            span.topic-byline-name = last_sender.name
+            - if last_sender
+              = image_tag last_sender.gravatar_url(size: 20), class: "topic-byline-avatar", alt: last_sender_name
+            span.topic-byline-name = last_sender_name
     .topic-row-footer
       .topic-footer-icons
         .topic-icons

@@ -109,13 +109,16 @@ module FeatureStatsHelper
 
   def feature_avatars(list, total: list.size)
     items = list.first(AVATAR_LIMIT + 3).filter_map do |person, committer, messages|
-      al = person&.display_alias
-      next unless al
+      next unless person
+      al = person.avatar_alias
+      profile_param = person.public_profile_param
+      next unless al && profile_param
 
-      who = committer ? "#{al.name} (committer)" : al.name
-      link_to person_path(al.email), class: "fd-avatar-link" do
+      display_name = person.display_name
+      who = committer ? "#{display_name} (committer)" : display_name
+      link_to person_path(profile_param), class: "fd-avatar-link" do
         image_tag(al.gravatar_url(size: 32), class: [ "fd-avatar", ("is-committer" if committer) ].compact.join(" "),
-                                              alt: al.name, title: "#{who} - #{pluralize(messages, 'message')} here")
+                                              alt: display_name, title: "#{who} - #{pluralize(messages, 'message')} here")
       end
     end
     more = total - items.size

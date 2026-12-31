@@ -56,6 +56,7 @@ module Stats
 
       def build_rows
         people = ::Person.includes(:default_alias).where(id: commits_of.keys).index_by(&:id)
+        ::Person.preload_public_visibility(people.values)
         by_sender = thread_messages.group_by(&:first)
         msg_counts = by_sender.transform_values(&:size)
         thread_counts = by_sender.transform_values { |rows| rows.map { |r| r[1] }.uniq.size }
@@ -69,7 +70,7 @@ module Stats
           by_others = m.by_others_ids
           added, removed = m.lines
           judged = m.judged_ids.to_set
-          { id: pid, name: people[pid].display_name, email: people[pid].default_alias&.email, since: since[pid],
+          { id: pid, name: people[pid].display_name, email: people[pid].public_email, since: since[pid],
             commits: ids.size, own: ids.size - by_others.size, for_others: by_others.size,
             authors: by_others.flat_map { |id| authors_of.fetch(id, []) }.uniq.size,
             reverts: m.reverts, lines: added + removed, reviewed_for_others: reviewed.fetch(pid, 0),

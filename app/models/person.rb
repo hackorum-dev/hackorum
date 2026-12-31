@@ -2,7 +2,7 @@ class Person < ApplicationRecord
   class AttachAliasError < StandardError; end
   class AbsorbError < StandardError; end
 
-  has_one :user
+  has_one :user, inverse_of: :person
   has_many :aliases
   has_many :contributor_memberships, dependent: :destroy
   has_many :created_topics, class_name: "Topic", foreign_key: "creator_person_id"
@@ -30,16 +30,221 @@ class Person < ApplicationRecord
     where("NOT EXISTS (SELECT 1 FROM users WHERE users.person_id = people.id AND users.deleted_at IS NULL AND users.verified_at IS NOT NULL)")
   }
 
+  PUBLICLY_VISIBLE_SQL = <<~SQL.squish.freeze
+    EXISTS (SELECT 1 FROM aliases WHERE aliases.person_id = people.id AND aliases.sender_count > 0)
+    OR EXISTS (SELECT 1 FROM mentions WHERE mentions.person_id = people.id)
+    OR EXISTS (SELECT 1 FROM topics WHERE topics.creator_person_id = people.id)
+    OR EXISTS (
+      SELECT 1 FROM topics
+      INNER JOIN aliases ON aliases.id = topics.creator_id
+      WHERE aliases.person_id = people.id
+    )
+    OR EXISTS (SELECT 1 FROM commit_people WHERE commit_people.person_id = people.id)
+    OR EXISTS (SELECT 1 FROM contributor_memberships WHERE contributor_memberships.person_id = people.id)
+  SQL
+
   scope :with_senders, -> {
     where("EXISTS (SELECT 1 FROM aliases WHERE aliases.person_id = people.id AND aliases.sender_count > 0)")
   }
+
+  scope :publicly_visible, -> { where(PUBLICLY_VISIBLE_SQL) }
+
+  def self.preload_public_visibility(people)
+    records = Array(people).compact.uniq(&:__id__)
+    return if records.empty?
+
+    missing_default = records.reject { |p| p.association(:default_alias).loaded? }
+    ActiveRecord::Associations::Preloader.new(records: missing_default, associations: :default_alias).call if missing_default.any?
+
+    need_user = records.select { |p| (p.default_alias.nil? || p.default_alias.name.include?("@")) && !p.association(:user).loaded? }
+    ActiveRecord::Associations::Preloader.new(records: need_user, associations: :user).call if need_user.any?
+
+    zero_sender_defaults = records.filter_map(&:default_alias).select { |a| a.sender_count.to_i == 0 }.uniq(&:__id__)
+    if zero_sender_defaults.any?
+      public_alias_ids = Alias.where(id: zero_sender_defaults.map(&:id).uniq).publicly_used.pluck(:id).to_set
+      zero_sender_defaults.each { |a| a.set_preloaded_publicly_used(public_alias_ids.include?(a.id)) }
+    end
+
+    bare_email_defaults = records.filter_map(&:default_alias).select { |a| a.name.include?("@") }.uniq(&:__id__)
+    if bare_email_defaults.any?
+      trusted_alias_ids = Alias.where(id: bare_email_defaults.map(&:id).uniq).trusted_public.pluck(:id).to_set
+      bare_email_defaults.each { |a| a.set_preloaded_trusted_public(trusted_alias_ids.include?(a.id)) }
+    end
+
+    public_by_default, remaining = records.partition { |p| p.default_alias&.publicly_used? }
+    public_by_default.each { |p| p.set_preloaded_public_profile(true) }
+
+    if remaining.any?
+      visible_ids = where(id: remaining.map(&:id).uniq).publicly_visible.pluck(:id).to_set
+      remaining.each { |p| p.set_preloaded_public_profile(visible_ids.include?(p.id)) }
+
+      visible_remaining = remaining.select { |p| visible_ids.include?(p.id) }
+      best_by_person = if visible_remaining.any?
+        Alias.where(person_id: visible_remaining.map(&:id).uniq).publicly_used
+             .select("DISTINCT ON (aliases.person_id) aliases.*")
+             .order("aliases.person_id, aliases.created_at ASC, aliases.id ASC")
+             .index_by(&:person_id)
+      else
+        {}
+      end
+      remaining.each { |p| p.set_preloaded_best_public_alias(best_by_person[p.id]) }
+    end
+
+    need_trusted = records.select do |p|
+      da = p.default_alias
+      da.nil? || (da.name.include?("@") && !da.trusted_public? && !(p.user.nil? && da.publicly_used?))
+    end
+    if need_trusted.any?
+      trusted_by_person = Alias.where(person_id: need_trusted.map(&:id).uniq).trusted_public
+                               .select("DISTINCT ON (aliases.person_id) aliases.*")
+                               .order("aliases.person_id, aliases.created_at ASC, aliases.id ASC")
+                               .index_by(&:person_id)
+      need_trusted.each { |p| p.set_preloaded_earliest_trusted_public_alias(trusted_by_person[p.id]) }
+    end
+  end
+
+  def self.preload_safe_public_names(people)
+    records = Array(people).compact.uniq(&:__id__)
+    return if records.empty?
+
+    missing_default = records.reject { |p| p.association(:default_alias).loaded? }
+    ActiveRecord::Associations::Preloader.new(records: missing_default, associations: :default_alias).call if missing_default.any?
+
+    need_check = records.select { |p| p.default_alias.nil? || p.default_alias.name.include?("@") }
+    return if need_check.empty?
+
+    need_user = need_check.reject { |p| p.association(:user).loaded? }
+    ActiveRecord::Associations::Preloader.new(records: need_user, associations: :user).call if need_user.any?
+
+    userless_bare_defaults = need_check
+      .select { |p| p.user.nil? && p.default_alias&.sender_count.to_i == 0 && p.default_alias&.name&.include?("@") }
+      .filter_map(&:default_alias)
+      .uniq(&:__id__)
+    if userless_bare_defaults.any?
+      public_alias_ids = Alias.where(id: userless_bare_defaults.map(&:id).uniq).publicly_used.pluck(:id).to_set
+      userless_bare_defaults.each { |a| a.set_preloaded_publicly_used(public_alias_ids.include?(a.id)) }
+    end
+
+    bare_email_defaults = need_check.filter_map(&:default_alias).select { |a| a.name.include?("@") }.uniq(&:__id__)
+    if bare_email_defaults.any?
+      trusted_alias_ids = Alias.where(id: bare_email_defaults.map(&:id).uniq).trusted_public.pluck(:id).to_set
+      bare_email_defaults.each { |a| a.set_preloaded_trusted_public(trusted_alias_ids.include?(a.id)) }
+    end
+
+    need_trusted = need_check.select do |p|
+      da = p.default_alias
+      da.nil? || (da.name.include?("@") && !da.trusted_public? && !(p.user.nil? && da.publicly_used?))
+    end
+    if need_trusted.any?
+      queryable = need_trusted.reject { |p| p.association(:aliases).loaded? && p.aliases.empty? }
+      trusted_by_person = if queryable.any?
+        Alias.where(person_id: queryable.map(&:id).uniq).trusted_public
+             .select("DISTINCT ON (aliases.person_id) aliases.*")
+             .order("aliases.person_id, aliases.created_at ASC, aliases.id ASC")
+             .index_by(&:person_id)
+      else
+        {}
+      end
+      need_trusted.each { |p| p.set_preloaded_earliest_trusted_public_alias(trusted_by_person[p.id]) }
+
+      need_best = need_trusted.select { |p| p.user.nil? && trusted_by_person[p.id].nil? }
+      if need_best.any?
+        best_by_person = Alias.where(person_id: need_best.map(&:id).uniq).publicly_used
+                              .select("DISTINCT ON (aliases.person_id) aliases.*")
+                              .order("aliases.person_id, aliases.created_at ASC, aliases.id ASC")
+                              .index_by(&:person_id)
+        need_best.each { |p| p.set_preloaded_best_public_alias(best_by_person[p.id]) }
+      end
+    end
+  end
+
+  def public_profile?
+    return true if default_alias&.sender_count.to_i > 0
+    return @preloaded_public_profile if defined?(@preloaded_public_profile)
+    return true if association(:aliases).loaded? && aliases.any? { |a| a.sender_count.to_i > 0 }
+    return true if association(:contributor_memberships).loaded? && contributor_memberships.any?
+
+    self.class.where(id: id).publicly_visible.exists?
+  end
+
+  def best_public_alias
+    return @preloaded_best_public_alias if defined?(@preloaded_best_public_alias)
+    if association(:aliases).loaded?
+      return nil if aliases.empty?
+      return aliases.min_by { |a| [ a.created_at, a.id ] } if aliases.all? { |a| a.sender_count.to_i > 0 }
+    end
+
+    aliases.publicly_used.order(:created_at, :id).first
+  end
+
+  def earliest_trusted_public_alias
+    return @preloaded_earliest_trusted_public_alias if defined?(@preloaded_earliest_trusted_public_alias)
+    return nil if association(:aliases).loaded? && aliases.empty?
+
+    aliases.trusted_public.order(:created_at, :id).first
+  end
+
+  def public_email_alias
+    return default_alias if default_alias&.publicly_used?
+
+    best_public_alias
+  end
+
+  def public_email
+    public_email_alias&.email
+  end
+
+  def public_profile_param
+    public_email.presence || (public_profile? ? id.to_s : nil)
+  end
+
+  def avatar_alias
+    default_alias || best_public_alias
+  end
+
+  def safe_public_name
+    if default_alias.present?
+      name = default_alias.name
+      if !name.include?("@") || default_alias.trusted_public? || (user.nil? && default_alias.publicly_used?)
+        return name
+      end
+    end
+
+    trusted = earliest_trusted_public_alias
+    return trusted.name if trusted
+
+    username = user&.username.presence
+    return username if username
+
+    best_public_alias&.name if user.nil?
+  end
 
   def display_alias
     default_alias || aliases.min_by { |a| [ a.created_at, a.id ] }
   end
 
   def display_name
-    display_alias&.name || "Unknown"
+    safe_public_name || "Unknown"
+  end
+
+  def set_preloaded_public_profile(value)
+    @preloaded_public_profile = value
+  end
+
+  def set_preloaded_best_public_alias(value)
+    @preloaded_best_public_alias = value
+  end
+
+  def set_preloaded_earliest_trusted_public_alias(value)
+    @preloaded_earliest_trusted_public_alias = value
+  end
+
+  def reload(*)
+    remove_instance_variable(:@preloaded_public_profile) if defined?(@preloaded_public_profile)
+    remove_instance_variable(:@preloaded_best_public_alias) if defined?(@preloaded_best_public_alias)
+    remove_instance_variable(:@preloaded_earliest_trusted_public_alias) if defined?(@preloaded_earliest_trusted_public_alias)
+    @contributor_membership_types = nil
+    super
   end
 
   CONTRIBUTOR_RANK = {
@@ -99,6 +304,12 @@ class Person < ApplicationRecord
 
   def self.find_by_email(email)
     Alias.by_email(email).where.not(person_id: nil).includes(:person).first&.person
+  end
+
+  def self.find_public_by_email(email)
+    return nil if email.blank? || email.to_s.include?("\0")
+
+    Alias.by_email(email).publicly_used.where.not(person_id: nil).includes(:person).first&.person
   end
 
   def self.find_or_create_by_email(email)

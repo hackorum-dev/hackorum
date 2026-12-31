@@ -22,7 +22,7 @@ section.bug-card.fd-card
       .fp-sep
       - tl.rows.each do |row|
         - person = row[:person]
-        - name = person.default_alias&.name || "Unknown"
+        - name = person.display_name
         .fp-lab
           = feature_avatars([ [ person, row[:committer], row[:total] ] ])
           span = name

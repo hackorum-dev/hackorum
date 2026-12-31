@@ -8,9 +8,11 @@ module Api
       def full
         user = @context.user
         token = @context.token
+        person = user.person
+        Person.preload_public_visibility([ person ]) if person
         {
           username: user.username,
-          person: user.person && PersonSerializer.new(user.person, @context).brief,
+          person: (PersonSerializer.new(person, @context).brief if person&.public_profile?),
           emails: user.aliases.where.not(verified_at: nil).distinct.order(:email).pluck(:email),
           features: Feature::NAMES.select { |name| @context.feature?(name) },
           send_authorized: user.can_send_email?,

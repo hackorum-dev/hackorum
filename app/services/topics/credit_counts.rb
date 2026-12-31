@@ -1,6 +1,6 @@
 module Topics
   class CreditCounts
-    Entry = Struct.new(:name, :email, :total, :llm, :committer, keyword_init: true) do
+    Entry = Struct.new(:name, :email, :profile_param, :total, :llm, :committer, keyword_init: true) do
       def llm_only? = llm.positive? && llm == total
     end
 
@@ -16,7 +16,8 @@ module Topics
           group[:commit_ids].each { |id| map[id] = group[:sha] }
         end
         rows = CommitPerson.where(commit_id: change_of.keys, source: @sources)
-                           .includes(person: :default_alias)
+                           .includes(person: :default_alias).to_a
+        Person.preload_public_visibility(rows.filter_map(&:person))
         grouped = rows.group_by(&:role)
 
         CommitPerson::DISPLAY_ORDER.each_with_object({}) do |role, acc|
@@ -33,7 +34,7 @@ module Topics
       groups = linked.group_by(&:person_id)
       names = groups.transform_values do |person_rows|
         (person_rows.filter_map { |row| row.raw_name.presence } +
-          [ person_rows.first.person&.default_alias&.name ]).compact.to_set(&:downcase)
+          [ person_rows.first.person&.safe_public_name ]).compact.to_set(&:downcase)
       end
 
       loose = unlinked.group_by do |row|
@@ -48,10 +49,11 @@ module Topics
 
     def entry_for(rows, change_of)
       per_change = rows.group_by { |row| change_of[row.commit_id] }
-      alias_record = rows.filter_map { |row| row.person&.default_alias }.first
+      person = rows.filter_map(&:person).first
       Entry.new(
-        name: alias_record&.name || common_name(rows) || rows.first.raw_email,
-        email: alias_record&.email,
+        name: person&.safe_public_name || common_name(rows) || rows.first.raw_email,
+        email: person&.public_email,
+        profile_param: person&.public_profile_param,
         total: per_change.size,
         llm: per_change.count { |_, change_rows| change_rows.all? { |row| row.source == "llm" } },
         committer: rows.any? { |row| row.source == CommitterReviewer::SOURCE }

@@ -100,12 +100,13 @@ class TopicsController < ApplicationController
         { sender_person: :default_alias }
       )
 
-    @messages = messages_scope.order(created_at: :asc)
+    @messages = messages_scope.order(created_at: :asc).to_a
     @message_numbers = @messages.each_with_index.to_h { |msg, idx| [ msg.id, idx + 1 ] }
     @person_messages_json = @messages.group_by(&:sender_person_id).transform_values { |ms| ms.map { |m| [ m.id, @message_numbers[m.id] ] } }.to_json
     preload_read_state!
     auto_mark_aware!
     load_inline_message_bodies!
+    Person.preload_public_visibility([ @topic.creator_person, *@messages.filter_map(&:sender_person) ])
     wire_reply_to_from_loaded_messages!
 
     build_participants_sidebar_data(messages_scope)
@@ -260,6 +261,7 @@ class TopicsController < ApplicationController
     @person = Person.includes(:default_alias, :contributor_memberships).find(params[:person_id])
     @person_messages = @messages.select { |m| m.sender_person_id == @person.id }
     return head :not_found if @person_messages.empty?
+    Person.preload_public_visibility([ @person ])
 
     @frame_id = [ "topic-person-#{@person.id}", "topic-participants-modal" ].include?(params[:frame].to_s) ? params[:frame] : "topic-person-#{@person.id}"
     load_commit_summary
@@ -271,6 +273,7 @@ class TopicsController < ApplicationController
 
   def patchsets_details
     messages = @topic.messages.metadata.preload(:attachment_metadata, :sender, :sender_person, { sender_person: :default_alias }).order(created_at: :asc).to_a
+    Person.preload_public_visibility(messages.filter_map(&:sender_person))
 
     @message_numbers = messages.each_with_index.to_h { |msg, idx| [ msg.id, idx + 1 ] }
     @patchset_messages = messages.select(&:is_patch_submission).reverse
@@ -404,15 +407,14 @@ class TopicsController < ApplicationController
       .where(is_patch_submission: true)
       .preload(:attachments, sender_person: :default_alias, sender: {})
       .order(created_at: :asc)
-
-    creator_alias = @topic.creator_display_alias
+      .to_a
+    Person.preload_public_visibility([ @topic.creator_person, *patchset_messages.filter_map(&:sender_person) ])
 
     mailing_lists = @topic.mailing_lists.order(:display_name).map do |ml|
       { id: ml.id, identifier: ml.identifier, display_name: ml.display_name }
     end
 
     patchsets = patchset_messages.map do |msg|
-      sender_alias = msg.sender_display_alias
       patch_count = msg.attachments.count(&:patch_submission_candidate?)
       {
         message_id: msg.id,
@@ -420,7 +422,7 @@ class TopicsController < ApplicationController
         external_message_id: msg.message_id,
         subject: msg.subject,
         submitted_at: msg.created_at&.iso8601,
-        submitted_by: alias_payload(sender_alias),
+        submitted_by: message_sender_payload(msg),
         patch_count: patch_count,
         download_url: message_patchset_url(msg)
       }
@@ -434,7 +436,7 @@ class TopicsController < ApplicationController
       last_message_at: @topic.last_message_at&.iso8601,
       message_count: @topic.message_count,
       participant_count: @topic.participant_count,
-      creator: alias_payload(creator_alias),
+      creator: topic_creator_payload(@topic),
       mailing_lists: mailing_lists,
       patchsets: patchsets
     }
@@ -444,9 +446,10 @@ class TopicsController < ApplicationController
     msgs = @topic.messages
       .preload(:attachments, sender_person: :default_alias, sender: {})
       .order(created_at: :asc)
+      .to_a
+    Person.preload_public_visibility(msgs.filter_map(&:sender_person))
 
     payload = msgs.map do |msg|
-      sender_alias = msg.sender_display_alias
       attachments = msg.attachments.map do |att|
         {
           id: att.id,
@@ -462,7 +465,7 @@ class TopicsController < ApplicationController
         subject: msg.subject,
         created_at: msg.created_at&.iso8601,
         reply_to_id: msg.reply_to_id,
-        sender: alias_payload(sender_alias),
+        sender: message_sender_payload(msg),
         is_patch_submission: msg.is_patch_submission,
         body: msg.body,
         attachments: attachments
@@ -550,9 +553,12 @@ class TopicsController < ApplicationController
        .first(ROW_STATES_LIMIT)
   end
 
-  def alias_payload(alias_record)
-    return nil unless alias_record
-    { name: alias_record.name, email: alias_record.email }
+  def topic_creator_payload(topic)
+    { name: topic.creator_display_name, email: topic.creator_person&.public_email || topic.creator&.email }
+  end
+
+  def message_sender_payload(message)
+    { name: message.sender_display_name, email: message.sender_person&.public_email || message.sender&.email }
   end
 
   def latest_patchset_message
@@ -567,6 +573,7 @@ class TopicsController < ApplicationController
     @messages = @topic.messages.metadata
                       .preload(:sender, :sender_person, { sender_person: :default_alias })
                       .order(created_at: :asc).to_a
+    Person.preload_public_visibility(@messages.filter_map(&:sender_person))
     @message_numbers = @messages.each_with_index.to_h { |msg, idx| [ msg.id, idx + 1 ] }
   end
 
@@ -590,9 +597,11 @@ class TopicsController < ApplicationController
     participants = @topic.topic_participants
                          .includes(person: [ :default_alias, :contributor_memberships ])
                          .order(message_count: :desc, first_message_at: :asc)
+                         .to_a
+    Person.preload_public_visibility(participants.filter_map(&:person))
 
     @participants = participants.map do |tp|
-      alias_record = tp.person&.default_alias
+      alias_record = tp.person&.avatar_alias
       next unless alias_record
 
       {
@@ -874,6 +883,10 @@ class TopicsController < ApplicationController
     all_participants = TopicParticipant
       .where(topic_id: topic_ids)
       .includes(person: [ :default_alias, :contributor_memberships ])
+      .to_a
+
+    topic_people = @topics.flat_map { |t| [ t.creator_person, t.last_sender_person ] }
+    Person.preload_public_visibility(topic_people + all_participants.filter_map(&:person))
 
     @topic_participants_map = Hash.new { |h, k| h[k] = { top: [], contributors: [] } }
 
@@ -927,6 +940,8 @@ class TopicsController < ApplicationController
                   { note_mentions: :mentionable }
                 )
                 .order(:created_at)
+                .to_a
+    Person.preload_safe_public_names(notes.flat_map { |n| [ n.author&.person, n.last_editor&.person ] })
 
     @notes_by_message = Hash.new { |h, k| h[k] = [] }
     notes.each do |note|

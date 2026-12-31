@@ -60,7 +60,8 @@ ruby:
             tr data-list-filter-target="item" data-name=r[:name].downcase
               td = i + 1
               td.txt.person
-                => r[:email] ? link_to(r[:name], stats_period_path(@period, :person, r[:email])) : r[:name]
+                - param = r[:email] || r[:id]
+                => param ? link_to(r[:name], stats_period_path(@period, :person, param)) : r[:name]
                 - if r[:committer]
                   span.badge = stats_committer_badge(r[:committer_since])
               - if @period.companies?

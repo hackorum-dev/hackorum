@@ -57,7 +57,8 @@ module Stats
       def pct(part, whole) = whole.zero? ? 0 : (part * 100.0 / whole).round
 
       def person_h
-        { id: pid, name: @person.display_name, email: @person.default_alias&.email, committer: committer?, committer_since: @scopes.committer_since[pid],
+        ::Person.preload_public_visibility([ @person ])
+        { id: pid, name: @person.display_name, email: @person.public_email, committer: committer?, committer_since: @scopes.committer_since[pid],
           company: (Affiliations.new([ pid ]).company_for(pid, @period.end_at) if @period.companies?) }
       end
 
@@ -161,8 +162,9 @@ module Stats
         sorted = pairs.sort_by { |id, n| [ -n, id ] }
         top = sorted.first(TOP)
         people = ::Person.includes(:default_alias).where(id: top.map(&:first)).index_by(&:id)
+        ::Person.preload_public_visibility(people.values)
         rest = sorted.drop(TOP)
-        { top: top.map { |id, n| { id: id, name: people[id]&.display_name, email: people[id]&.default_alias&.email, count: n } },
+        { top: top.map { |id, n| { id: id, name: people[id]&.display_name, email: people[id]&.public_email, count: n } },
           rest: { people: rest.size, count: rest.sum(&:last), share: pct(rest.sum(&:last), total) } }
       end
 

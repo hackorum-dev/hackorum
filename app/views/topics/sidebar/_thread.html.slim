@@ -26,4 +26,4 @@ section.sidebar-block
   - if messages.size <= 30
     ul.sidebar-recent
       - messages.last(4).each do |msg|
-        li = link_to "##{message_numbers[msg.id]} #{msg.sender_display_alias.name} · #{smart_time_display(msg.created_at)}", "#message-#{msg.id}"
+        li = link_to "##{message_numbers[msg.id]} #{msg.sender_display_name} · #{smart_time_display(msg.created_at)}", "#message-#{msg.id}"

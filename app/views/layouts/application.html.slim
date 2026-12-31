@@ -87,8 +87,7 @@ html data-theme="light"
               = link_to "Reports", reports_path, class: "nav-link"
               = link_to "Help", help_index_path, class: "nav-link"
               - if user_signed_in?
-                - if current_user&.person&.default_alias
-                  = link_to current_user.person.default_alias.name, person_path(current_user.person.default_alias.email), class: "nav-link nav-user"
+                = nav_user_profile_link(current_user)
                 = link_to settings_root_path, class: "nav-link" do
                   span Settings
                   - if team_invitation_count.positive?
@@ -123,8 +122,7 @@ html data-theme="light"
           .nav-right
             .nav-auth
               - if user_signed_in?
-                - if current_user&.person&.default_alias
-                  = link_to current_user.person.default_alias.name, person_path(current_user.person.default_alias.email), class: "nav-link nav-user"
+                = nav_user_profile_link(current_user)
                 = render "shared/theme_control", extra_class: "nav-theme-control", show_label: false
                 - unread = activity_unread_count
                 = link_to activities_path, class: "nav-link nav-link-activity", title: "Activity" do

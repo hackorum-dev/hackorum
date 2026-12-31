@@ -109,7 +109,11 @@ class Topic < ApplicationRecord
   validate :slug_not_reserved, if: :will_save_change_to_slug?
 
   def creator_display_alias
-    creator_person&.default_alias || creator
+    creator_person&.avatar_alias || creator
+  end
+
+  def creator_display_name
+    creator_person&.safe_public_name || creator&.name || "Unknown"
   end
 
   # id tiebreak: same-second messages must keep a stable order, branch names
@@ -245,10 +249,11 @@ class Topic < ApplicationRecord
                       .select("people.id AS person_id, COUNT(*) AS message_count, MAX(messages.created_at) AS last_at")
 
       people = Person.includes(:default_alias, :contributor_memberships).where(id: stats.map(&:person_id)).index_by(&:id)
+      Person.preload_public_visibility(people.values)
 
       stats.map do |row|
         person = people[row.person_id]
-        alias_record = person&.default_alias
+        alias_record = person&.avatar_alias
         next unless alias_record
 
         {
@@ -257,7 +262,7 @@ class Topic < ApplicationRecord
           message_count: row.read_attribute(:message_count).to_i,
           last_at: row.read_attribute(:last_at)
         }
-      end.compact.sort_by { |p| [ -p[:message_count], p[:alias].name ] }
+      end.compact.sort_by { |p| [ -p[:message_count], p[:person].display_name ] }
     end
   end
 

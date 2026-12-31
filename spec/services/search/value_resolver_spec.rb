@@ -67,7 +67,7 @@ RSpec.describe Search::ValueResolver, type: :service do
     end
 
     context 'with email value' do
-      let(:alias_record) { create(:alias, email: 'john@example.com', name: 'John Doe', person: create(:person)) }
+      let(:alias_record) { create(:alias, :with_sent_messages, email: 'john@example.com', name: 'John Doe', person: create(:person)) }
 
       before { alias_record }
 
@@ -79,7 +79,7 @@ RSpec.describe Search::ValueResolver, type: :service do
     end
 
     context 'with name value' do
-      let(:alias_record) { create(:alias, email: 'different@example.com', name: 'John Doe', person: create(:person)) }
+      let(:alias_record) { create(:alias, :with_sent_messages, email: 'different@example.com', name: 'John Doe', person: create(:person)) }
 
       before { alias_record }
 

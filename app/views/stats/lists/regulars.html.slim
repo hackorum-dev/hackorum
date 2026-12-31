@@ -55,7 +55,8 @@
           - @data[:table].each do |r|
             tr data-stats-pin=(r[:person_id] if @data[:bump])
               td = r[:rank]
-              td.txt = r[:email] ? link_to(r[:name], person_path(r[:email])) : r[:name]
+              - param = r[:email] || r[:person_id]
+              td.txt = param ? link_to(r[:name], person_path(param)) : r[:name]
               td.txt
                 - if r[:tag]
                   span class="stats-tag is-#{r[:tag]}" = r[:tag]

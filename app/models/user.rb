@@ -1,7 +1,7 @@
 class User < ApplicationRecord
   has_secure_password validations: false
 
-  belongs_to :person, optional: true
+  belongs_to :person, optional: true, inverse_of: :user
   has_many :aliases
   has_many :topics, through: :aliases
   has_many :messages, through: :aliases

@@ -44,16 +44,19 @@
                 - when :sent_followup_patch
                   span.activity-tag.tag-patch Follow-up patch
             - if show_sender
-              - sender_alias = message.sender_display_alias
+              - avatar_alias = message.sender_display_alias
+              - sender_name = message.sender_display_name
+              - profile_param = message.sender_person&.public_profile_param
               td
-                - if sender_alias && message.sender_person
-                  = link_to person_path(sender_alias.email), class: "activity-sender", data: { turbo_frame: "_top" } do
-                    = image_tag sender_alias.gravatar_url(size: 32), class: "activity-sender-avatar", alt: sender_alias.name
-                    span.activity-sender-name = sender_alias.name
-                - elsif sender_alias
+                - if profile_param
+                  = link_to person_path(profile_param), class: "activity-sender", data: { turbo_frame: "_top" } do
+                    - if avatar_alias
+                      = image_tag avatar_alias.gravatar_url(size: 32), class: "activity-sender-avatar", alt: sender_name
+                    span.activity-sender-name = sender_name
+                - elsif avatar_alias
                   .activity-sender
-                    = image_tag sender_alias.gravatar_url(size: 32), class: "activity-sender-avatar", alt: sender_alias.name
-                    span.activity-sender-name = sender_alias.name
+                    = image_tag avatar_alias.gravatar_url(size: 32), class: "activity-sender-avatar", alt: sender_name
+                    span.activity-sender-name = sender_name
                 - else
                   span.activity-sender-name Unknown
             td

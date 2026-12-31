@@ -11,7 +11,10 @@ class Admin::PersonMergesController < Admin::BaseController
   end
 
   def index
-    @person_merges = PersonMerge.includes(:performed_by).order(created_at: :desc).limit(100)
+    @person_merges = PersonMerge.includes(:performed_by).order(created_at: :desc).limit(100).to_a
+    target_ids = @person_merges.filter_map(&:target_person_id).uniq
+    @target_people = Person.where(id: target_ids).includes(:default_alias).index_by(&:id)
+    Person.preload_public_visibility(@target_people.values)
   end
 
   def new

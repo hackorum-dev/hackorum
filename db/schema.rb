@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_31_190300) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_31_200000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -254,6 +254,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_31_190300) do
     t.string "source", default: "parsed", null: false
     t.float "confidence"
     t.bigint "topic_id"
+    t.index "person_id, lower(TRIM(BOTH FROM raw_email))", name: "index_commit_people_on_person_id_and_lower_trim_raw_email", where: "(((source)::text = 'parsed'::text) AND (raw_email IS NOT NULL))"
     t.index ["commit_id", "role"], name: "index_commit_people_on_commit_id_and_role"
     t.index ["commit_id", "topic_id"], name: "index_commit_people_on_commit_id_and_topic_id"
     t.index ["person_id"], name: "index_commit_people_on_person_id"

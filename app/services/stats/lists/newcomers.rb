@@ -93,6 +93,7 @@ module Stats
 
         ids = rows.map(&:first)
         people = Person.where(id: ids).includes(:default_alias).index_by(&:id)
+        Person.preload_public_visibility(people.values)
         lists = @params.all_lists
         months = (0..11).map { |i| @params.to.beginning_of_month << (11 - i) }
         counts = StatsPersonWeek.where(person_id: ids, week: months.first..@params.to.end_of_month)
@@ -100,7 +101,7 @@ module Stats
                                 .group(:person_id, Arel.sql("date_trunc('month', week)::date")).sum(:messages)
         rows.map do |id, first_at, mask, path, reached|
           p = people[id]
-          { name: p&.display_name, email: p&.default_alias&.email, first_at: first_at.to_date,
+          { id: id, name: p&.display_name, email: p&.public_email, first_at: first_at.to_date,
             lists: lists.select { |l| mask & (1 << l.stats_bit) != 0 }.map(&:identifier),
             path: PATHS[path], weeks_to_top50: [ ((reached - first_at) / 1.week).ceil, 0 ].max,
             spark: months.map { |m| counts[[ id, m ]] || 0 } }

@@ -16,7 +16,7 @@ module Api
         end
 
         def sort_key
-          [ (person&.default_alias&.name || name).to_s.downcase, person&.id || 0 ]
+          [ (person&.safe_public_name || name).to_s.downcase, person&.id || 0 ]
         end
 
         def source
@@ -30,7 +30,7 @@ module Api
         private
 
         def alias_name?(raw_name)
-          known = person&.default_alias&.name
+          known = person&.safe_public_name
           known.present? && raw_name.present? && known.strip.casecmp?(raw_name.strip)
         end
       end
@@ -54,9 +54,14 @@ module Api
       private
 
       def rows_by_commit
-        @rows_by_commit ||= @commit_ids.empty? ? {} : CommitPerson
-          .where(commit_id: @commit_ids, source: SOURCES).select(COLUMNS).order(:id)
-          .preload(person: PersonSerializer::PRELOAD).group_by(&:commit_id)
+        @rows_by_commit ||= if @commit_ids.empty?
+          {}
+        else
+          rows = CommitPerson.where(commit_id: @commit_ids, source: SOURCES).select(COLUMNS).order(:id)
+                             .preload(person: PersonSerializer::PRELOAD).to_a
+          Person.preload_public_visibility(rows.filter_map(&:person))
+          rows.group_by(&:commit_id)
+        end
       end
 
       # a row without a person joins the one credit it matches by email or

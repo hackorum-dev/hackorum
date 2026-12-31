@@ -13,6 +13,7 @@ module DraftSidebarLoader
                          .sort_by { |d| numbers[d.reply_to_message_id] || Float::INFINITY }
     parents = topic.messages.metadata.where(id: drafts.map(&:reply_to_message_id))
                    .preload(:sender, sender_person: :default_alias).index_by(&:id)
+    Person.preload_safe_public_names(parents.values.filter_map(&:sender_person))
     drafts.each do |draft|
       draft.association(:reply_to_message).target = parents[draft.reply_to_message_id]
     end

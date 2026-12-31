@@ -141,6 +141,10 @@ RSpec.describe AgenticReviews::TopicSummaries do
   end
 
   it "loads several topics in two queries" do
+    [ reviewer_a, reviewer_b ].each_with_index do |rev, idx|
+      al = create(:alias, user: rev.user, person: rev.user.person, name: "Owner #{idx}", email: "owner#{idx}@example.com")
+      rev.user.person.update!(default_alias_id: al.id)
+    end
     other = create(:topic)
     review(patch, reviewer_a, counts: [ row("bug", 1, "red") ])
     review(patch(other), reviewer_b, counts: [ row("nit", 1, "gray") ])
@@ -154,5 +158,35 @@ RSpec.describe AgenticReviews::TopicSummaries do
     end
     expect(result.keys).to contain_exactly(topic.id, other.id)
     expect(queries.size).to eq(2)
+  end
+
+  it "batches visibility checks across bare-email account-only reviewers" do
+    msg = patch
+    add_reviewer = lambda do |i|
+      p = create(:person)
+      u = create(:user, person: p, username: "botowner#{i}", verified_at: Time.current)
+      a = create(:alias, user: u, person: p, name: "bot#{i}@private.example", email: "bot#{i}@private.example", sender_count: 0)
+      p.update!(default_alias_id: a.id)
+      rev = create(:agentic_reviewer, user: u, name: "bot-#{i}")
+      review(msg, rev, counts: [ row("nit", 1, "gray") ])
+    end
+
+    count_queries = lambda do |&block|
+      total = 0
+      cb = ->(*, payload) { total += 1 unless payload[:name] == "SCHEMA" || payload[:cached] }
+      ActiveSupport::Notifications.subscribed(cb, "sql.active_record", &block)
+      total
+    end
+
+    add_reviewer.call(1)
+    q1 = count_queries.call { described_class.load([ topic.id ]) }
+    card1 = count_queries.call { AgenticReviews::ThreadReviews.new(topic).card.each { |c| c.review.agentic_reviewer.owner_name } }
+
+    9.times { |i| add_reviewer.call(i + 2) }
+    q10 = count_queries.call { described_class.load([ topic.id ]) }
+    card10 = count_queries.call { AgenticReviews::ThreadReviews.new(topic).card.each { |c| c.review.agentic_reviewer.owner_name } }
+
+    expect(q10).to eq(q1)
+    expect(card10).to eq(card1)
   end
 end

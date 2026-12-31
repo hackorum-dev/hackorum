@@ -81,8 +81,9 @@ module Drafts
     def quoted
       return "" if @quote.blank?
 
-      display = @parent.sender_display_alias
-      header = "On #{@parent.created_at.strftime('%a, %d %b %Y')}, #{display.name} <#{display.email}> wrote:"
+      name = @parent.sender_display_name
+      email = @parent.sender_person&.public_email || @parent.sender.email
+      header = "On #{@parent.created_at.strftime('%a, %d %b %Y')}, #{name} <#{email}> wrote:"
       lines = @quote.strip.each_line.map { |line| "> #{line.chomp}" }.join("\n")
       "#{header}\n#{lines}\n\n"
     end

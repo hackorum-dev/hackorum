@@ -97,8 +97,10 @@ module Lineage
 
     def with_reviewers(candidates)
       ids = candidates.flat_map { |c| [ c[:commit], *c[:backports] ].map(&:id) }
-      people = CommitPerson.parsed.where(commit_id: ids, role: [ "reviewer", CommitPerson::COMMITTER ])
-                           .includes(person: :default_alias).group_by(&:commit_id)
+      rows_all = CommitPerson.parsed.where(commit_id: ids, role: [ "reviewer", CommitPerson::COMMITTER ])
+                             .includes(person: :default_alias).to_a
+      Person.preload_public_visibility(rows_all.filter_map(&:person))
+      people = rows_all.group_by(&:commit_id)
       candidates.map do |c|
         commits = [ c[:commit], *c[:backports] ]
         rows = commits.flat_map { |commit| people[commit.id] || [] }

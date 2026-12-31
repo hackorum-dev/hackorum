@@ -3,7 +3,7 @@ require 'rails_helper'
 RSpec.describe 'Person commit activity', type: :request do
   let(:person) { create(:person) }
   let!(:person_alias) do
-    al = create(:alias, person: person, name: 'Commit Person', email: 'commits@example.com')
+    al = create(:alias, :with_sent_messages, person: person, name: 'Commit Person', email: 'commits@example.com')
     person.update!(default_alias_id: al.id)
     al
   end

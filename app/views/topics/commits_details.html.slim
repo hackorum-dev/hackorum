@@ -40,8 +40,8 @@
             .commit-credit-role = role.humanize
             - entries.each do |entry|
               .commit-credit-row
-                - if entry.email.present?
-                  = link_to entry.name, person_path(entry.email), class: "commit-credit-link"
+                - if entry.profile_param.present?
+                  = link_to entry.name, person_path(entry.profile_param), class: "commit-credit-link"
                 - else
                   span.commit-credit-name = entry.name
                 - if entry.llm_only?

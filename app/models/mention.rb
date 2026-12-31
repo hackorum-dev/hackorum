@@ -4,6 +4,6 @@ class Mention < ApplicationRecord
   belongs_to :person
 
   def display_alias
-    person&.default_alias || self.alias
+    person&.avatar_alias || self.alias
   end
 end

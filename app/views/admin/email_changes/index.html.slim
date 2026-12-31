@@ -23,10 +23,12 @@
               td.merged-by
                 = change.performed_by.username || change.performed_by.person&.default_alias&.name || "User ##{change.performed_by.id}"
               td.target-topic
-                - if change.target_user.person&.default_alias
-                  = link_to change.target_user.username || change.target_user.person.default_alias.name, person_path(change.target_user.person.default_alias.email)
+                - target_person = change.target_user.person
+                - target_label = change.target_user.username || target_person&.default_alias&.name || "User ##{change.target_user.id}"
+                - if target_person&.public_profile?
+                  = link_to target_label, person_path(target_person.public_profile_param)
                 - else
-                  = change.target_user.username || "User ##{change.target_user.id}"
+                  = target_label
               td = change.email
               td.merge-reason
                 - if change.created_new_alias

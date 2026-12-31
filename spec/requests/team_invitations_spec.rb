@@ -251,7 +251,7 @@ RSpec.describe "Team invitations", type: :request do
 
     before do
       team.update!(visibility: :visible)
-      create(:alias, user: invited, person: invited.person, email: "newcomer@example.com")
+      create(:alias, :with_sent_messages, user: invited, person: invited.person, email: "newcomer@example.com")
       invited.person.update!(default_alias_id: invited.aliases.first.id)
       invited.update!(mention_restriction: "teammates_only")
       TopicStar.create!(user: invited, topic: topic)

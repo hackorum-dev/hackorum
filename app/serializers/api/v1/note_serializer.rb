@@ -10,6 +10,7 @@ module Api
 
       def self.brief_list(records, context, **extras)
         preload_unnamed_mentions(records)
+        preload_visibility(records)
         edited = records.empty? ? [] : NoteEdit.where(note_id: records.map(&:id)).distinct.pluck(:note_id)
         super(records, context, edited_ids: edited.to_set, **extras)
       end
@@ -21,6 +22,13 @@ module Api
         return if users.empty?
 
         ActiveRecord::Associations::Preloader.new(records: users.uniq, associations: { person: :default_alias }).call
+      end
+
+      def self.preload_visibility(records)
+        mention_users = records.flat_map(&:note_mentions).map(&:mentionable)
+                               .select { |target| target.is_a?(User) && target.username.blank? && !target.deleted_at }
+        users = (records.flat_map { |r| [ r.author, r.last_editor ] } + mention_users).compact.uniq(&:__id__)
+        Person.preload_safe_public_names(users.filter_map(&:person))
       end
 
       def brief

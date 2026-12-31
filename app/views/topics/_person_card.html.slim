@@ -1,13 +1,19 @@
 - total = @messages.size
 - first = @person_messages.first
 - last = @person_messages.last
-- display = @person.display_alias || first.sender_display_alias
+- avatar_alias = @person.avatar_alias || first.sender_display_alias
+- display_name = @person.display_name
+- profile_param = @person.public_profile_param
 - labels = { "author" => "authored", "reviewer" => "reviewed", "tested_by" => "tested", "reported_by" => "reported", "diagnosed_by" => "diagnosed", "suggested_by" => "suggested", "co_author" => "co-authored" }
-.person-card data-controller="person-actions" data-person-actions-person-id-value=@person.id data-person-actions-name-value=display.name data-person-actions-timeline-value=timeline_topic_path(@topic, person: @person.id)
+.person-card data-controller="person-actions" data-person-actions-person-id-value=@person.id data-person-actions-name-value=display_name data-person-actions-timeline-value=timeline_topic_path(@topic, person: @person.id)
   .person-card-head
-    = image_tag display.gravatar_url(size: 80), class: "person-card-avatar", alt: ""
+    - if avatar_alias
+      = image_tag avatar_alias.gravatar_url(size: 80), class: "person-card-avatar", alt: ""
     div
-      = link_to display.name, person_path(display.email), class: "person-card-name"
+      - if profile_param
+        = link_to display_name, person_path(profile_param), class: "person-card-name"
+      - else
+        span.person-card-name = display_name
       - badge = @person.contributor_badge
       - if badge.present?
         .sidebar-muted = badge

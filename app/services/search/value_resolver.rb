@@ -156,10 +156,11 @@ module Search
     end
 
     def resolve_email(value, quoted:)
+      aliases = Alias.publicly_used
       aliases = if quoted
-        Alias.where("LOWER(email) = LOWER(?)", value)
+        aliases.where("LOWER(email) = LOWER(?)", value)
       else
-        Alias.where("email ILIKE ?", "%#{sanitize_like(value)}%")
+        aliases.where("email ILIKE ?", "%#{sanitize_like(value)}%")
       end
 
       person_ids = matching_people(aliases)
@@ -172,11 +173,28 @@ module Search
     end
 
     def resolve_name_and_email(value, quoted:)
+      public_default_person_sql = <<~SQL.squish
+        EXISTS (
+          SELECT 1 FROM people
+          WHERE people.id = aliases.person_id
+            AND people.default_alias_id = aliases.id
+            AND (#{Person::PUBLICLY_VISIBLE_SQL})
+        )
+      SQL
+
       aliases = if quoted
-        Alias.where("LOWER(name) = LOWER(?) OR LOWER(email) = LOWER(?)", value, value)
+        Alias.where(
+          "((LOWER(aliases.name) = LOWER(:val) OR LOWER(aliases.email) = LOWER(:val)) AND (#{Alias::PUBLICLY_USED_SQL})) " \
+          "OR (LOWER(aliases.name) = LOWER(:val) AND aliases.name NOT LIKE '%@%' AND (#{public_default_person_sql}))",
+          val: value
+        )
       else
         pattern = "%#{sanitize_like(value)}%"
-        Alias.where("name ILIKE ? OR email ILIKE ?", pattern, pattern)
+        Alias.where(
+          "((aliases.name ILIKE :pat OR aliases.email ILIKE :pat) AND (#{Alias::PUBLICLY_USED_SQL})) " \
+          "OR (aliases.name ILIKE :pat AND aliases.name NOT LIKE '%@%' AND (#{public_default_person_sql}))",
+          pat: pattern
+        )
       end
 
       person_ids = matching_people(aliases)

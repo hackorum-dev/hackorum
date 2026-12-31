@@ -23,14 +23,14 @@
         - if p[:company]
           | ,
           =< tag.abbr(p[:company], title: "Affiliation from public sources (the PostgreSQL contributors page, commit messages and email domains, conference and company pages, public profiles); it can be wrong or out of date. To correct or remove it, see the privacy policy linked at the bottom of the page.")
-        - if p[:email]
+        - if (profile_param = p[:email] || p[:id])
           |  ·
-          =< link_to "profile", person_path(p[:email])
+          =< link_to "profile", person_path(profile_param)
           |  ·
-          =< link_to "all commits", person_commits_path(p[:email])
+          =< link_to "all commits", person_commits_path(profile_param)
           - @neighbours.each do |r|
             |  ·
-            =< link_to r.label, stats_period_path(r, :person, p[:email])
+            =< link_to r.label, stats_period_path(r, :person, profile_param)
   h2.stats-band Code
   .stats-tiles
     - if p[:committer]

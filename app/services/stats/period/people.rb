@@ -31,9 +31,10 @@ module Stats
         committers = @scopes.committer_ids.to_set
         since = @scopes.committer_since
         people = ::Person.includes(:default_alias).where(id: ids).index_by(&:id)
+        ::Person.preload_public_visibility(people.values)
         ids.filter_map do |id|
           person = people[id] or next
-          { id: id, name: person.display_name, email: person.default_alias&.email,
+          { id: id, name: person.display_name, email: person.public_email,
             company: affiliations.company_for(id, @period.end_at), committer: committers.include?(id), committer_since: since[id],
             authored: authored.fetch(id, 0), reviewed: reviewed.fetch(id, 0), committed: committed.fetch(id, 0),
             messages: mail.dig(id, 0) || 0, threads: mail.dig(id, 1) || 0 }

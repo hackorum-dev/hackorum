@@ -46,7 +46,11 @@ class Message < ApplicationRecord
   after_destroy :update_topic_participant_on_destroy
 
   def sender_display_alias
-    sender_person&.default_alias || sender
+    sender_person&.avatar_alias || sender
+  end
+
+  def sender_display_name
+    sender_person&.safe_public_name || sender&.name || "Unknown"
   end
 
   def recompute_patch_submission!

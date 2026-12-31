@@ -18,16 +18,17 @@ RSpec.describe TopicsHelper, type: :helper do
 
     context "when the person has other aliases" do
       before do
-        create(:alias, person: person, name: "Rare Name", sender_count: 1)
-        create(:alias, person: person, name: "Main Name", sender_count: 9)
+        create(:alias, person: person, name: "Main Name", sender_count: 9, created_at: 2.days.ago)
+        create(:alias, person: person, name: "Rare Name", sender_count: 1, created_at: 1.day.ago)
+        person.update_columns(default_alias_id: nil)
       end
 
-      it "avatar list uses the busiest alias" do
+      it "avatar list uses the earliest publicly used alias" do
         html = helper.avatar_list_html(participants: [ participant ], total_participants: 1)
         expect(html).to include('alt="Main Name"')
       end
 
-      it "participant row uses the busiest alias" do
+      it "participant row uses the earliest publicly used alias" do
         html = helper.participant_row_html(participant: participant)
         expect(html).to include("Main Name")
       end

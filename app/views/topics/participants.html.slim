@@ -9,14 +9,16 @@
       - @participants.each do |participant|
         - person = participant[:person]
         - alias_record = participant[:alias]
+        - display_name = person.display_name
         - count = participant[:message_count].to_i
         - first, last = @first_last[person.id]
-        li.people-row class=("is-you" if person.id == me) data-name=alias_record.name.downcase data-list-filter-target="item"
-          = image_tag alias_record.gravatar_url(size: 56), class: "people-avatar", alt: ""
+        li.people-row class=("is-you" if person.id == me) data-name=display_name.downcase data-list-filter-target="item"
+          - if alias_record
+            = image_tag alias_record.gravatar_url(size: 56), class: "people-avatar", alt: ""
           span.people-name-cell
             span.people-name
               - link_class = [ "sidebar-participant-link", ("is-committer" if person.contributor_membership_types.include?("committer")) ].compact.join(" ")
-              = link_to alias_record.name, participant_topic_path(@topic, person_id: person.id, frame: "topic-participants-modal"), class: link_class, data: { turbo_frame: "topic-participants-modal" }
+              = link_to display_name, participant_topic_path(@topic, person_id: person.id, frame: "topic-participants-modal"), class: link_class, data: { turbo_frame: "topic-participants-modal" }
             = membership_icons_html(person)
             - if person.id == me
               span.people-you you

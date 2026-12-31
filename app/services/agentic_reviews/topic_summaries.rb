@@ -11,11 +11,13 @@ module AgenticReviews
       patchsets = Patchsets.versions(topic_ids)
       return {} if patchsets.empty?
 
-      by_message = AgenticReview.visible
-                                .joins(:message)
-                                .where(messages: { topic_id: patchsets.keys, is_patch_submission: true })
-                                .eager_load(REVIEWER_PRELOAD)
-                                .group_by(&:message_id)
+      reviews = AgenticReview.visible
+                             .joins(:message)
+                             .where(messages: { topic_id: patchsets.keys, is_patch_submission: true })
+                             .eager_load(REVIEWER_PRELOAD)
+                             .to_a
+      Person.preload_safe_public_names(reviews.filter_map { |r| r.agentic_reviewer&.user&.person })
+      by_message = reviews.group_by(&:message_id)
 
       patchsets.each_with_object({}) do |(topic_id, sets), out|
         summary = build(sets, by_message)

@@ -30,6 +30,7 @@ module FeatureStats
         ranked = by_person.sort_by { |pid, cells| [ -cells.values.sum { |c| c[:messages] + ROLES.sum { |r| c[r] } }, pid ] }
                           .first(@limit)
         persons = Person.where(id: ranked.map(&:first)).includes(:default_alias).index_by(&:id)
+        Person.preload_public_visibility(persons.values)
         committers = ContributorMembership.where(person_id: persons.keys, contributor_type: "committer").pluck(:person_id).to_set
         list = ranked.filter_map do |pid, cells|
           next unless persons[pid]

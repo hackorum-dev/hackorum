@@ -69,7 +69,7 @@ module Api
     end
 
     def with_author(relation, email)
-      person = Person.find_by_email(email) unless email.include?("\0")
+      person = Person.find_public_by_email(email) unless email.include?("\0")
       return relation.none unless person
 
       relation.where(id: TopicParticipant.where(person_id: person.id).select(:topic_id))

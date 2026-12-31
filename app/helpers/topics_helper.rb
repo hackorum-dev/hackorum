@@ -26,7 +26,7 @@ module TopicsHelper
 
   # Replaces app/views/topics/_participant_row.html.slim
   def participant_alias(participant)
-    participant[:alias] || participant[:person]&.aliases&.order(sender_count: :desc, id: :asc)&.first
+    participant[:alias] || participant[:person]&.avatar_alias
   end
 
   def participant_row_html(participant:, avatar_size: 40, tooltip: nil)
@@ -34,6 +34,8 @@ module TopicsHelper
     return nil unless alias_record
 
     person = participant[:person] || alias_record.person
+    display_name = person ? person.display_name : alias_record.name
+    profile_param = person ? person.public_profile_param : alias_record.email
     message_count = participant[:message_count]
     last_at = participant[:last_at]
 
@@ -42,7 +44,7 @@ module TopicsHelper
     tooltip_parts << "last #{smart_time_display(last_at)}" if last_at
     role_label = person&.contributor_badge
     tooltip_parts << role_label if role_label
-    tooltip = tooltip || (tooltip_parts.any? ? tooltip_parts.join(", ") : alias_record.name)
+    tooltip = tooltip || (tooltip_parts.any? ? tooltip_parts.join(", ") : display_name)
 
     avatar_classes = [ "participant-avatar" ]
 
@@ -52,20 +54,65 @@ module TopicsHelper
     name_classes << "is-committer" if membership_types.include?("committer")
 
     left = tag.div(class: "participant-left") do
-      link_to(person_path(alias_record.email), class: "participant-avatar-link") do
-        image_tag(alias_record.gravatar_url(size: avatar_size), class: avatar_classes.join(" "), alt: alias_record.name, title: tooltip)
-      end +
-      tag.div(class: "participant-details") do
+      avatar_html = if profile_param
+        link_to(person_path(profile_param), class: "participant-avatar-link") do
+          image_tag(alias_record.gravatar_url(size: avatar_size), class: avatar_classes.join(" "), alt: display_name, title: tooltip)
+        end
+      else
+        image_tag(alias_record.gravatar_url(size: avatar_size), class: avatar_classes.join(" "), alt: display_name, title: tooltip)
+      end
+
+      name_html = tag.div(class: "participant-details") do
         tag.div(class: "participant-name") do
-          link_to(alias_record.name, person_path(alias_record.email), class: name_classes.join(" "), title: tooltip)
+          if profile_param
+            link_to(display_name, person_path(profile_param), class: name_classes.join(" "), title: tooltip)
+          else
+            tag.span(display_name, class: name_classes.join(" "), title: tooltip)
+          end
         end
       end
+
+      safe_join([ avatar_html, name_html ].compact)
     end
 
     memberships = membership_icons_html(person)
 
     tag.div(class: "participant-row", title: tooltip) do
       safe_join([ left, memberships ].compact)
+    end
+  end
+
+  def teammate_row_html(user:, avatar_size: 32, tooltip_suffix: nil)
+    return nil unless user
+
+    person = user.person
+    if person&.public_profile?
+      display_name = person.display_name
+      role_label = person.contributor_badge || "User"
+      detail = tooltip_suffix ? "#{tooltip_suffix}, #{role_label}" : role_label
+      tooltip = "#{display_name} (#{detail})"
+      avatar_alias = person.avatar_alias
+      return participant_row_html(participant: { person: person, alias: avatar_alias }, avatar_size: avatar_size, tooltip: tooltip) if avatar_alias
+
+      profile_param = person.public_profile_param
+      tag.div(class: "participant-row", title: tooltip) do
+        left = tag.div(class: "participant-left") do
+          tag.div(class: "participant-details") do
+            tag.div(class: "participant-name") { link_to(display_name, person_path(profile_param), class: "participant-name-link", title: tooltip) }
+          end
+        end
+        safe_join([ left, membership_icons_html(person) ].compact)
+      end
+    else
+      label = user.username.presence || "User ##{user.id}"
+      tooltip = tooltip_suffix ? "#{label} (#{tooltip_suffix})" : label
+      tag.div(class: "participant-row", title: tooltip) do
+        tag.div(class: "participant-left") do
+          tag.div(class: "participant-details") do
+            tag.div(class: "participant-name") { tag.span(label, title: tooltip) }
+          end
+        end
+      end
     end
   end
 
@@ -89,10 +136,12 @@ module TopicsHelper
         next unless alias_record
 
         person = participant[:person] || alias_record.person
+        display_name = person ? person.display_name : alias_record.name
+        profile_param = person ? person.public_profile_param : alias_record.email
         message_count = participant[:message_count]
         last_at = participant[:last_at]
 
-        tooltip_parts = [ alias_record.name ]
+        tooltip_parts = [ display_name ]
         tooltip_parts << pluralize(message_count, "message") if message_count
         tooltip_parts << "last #{smart_time_display(last_at)}" if last_at
         role_label = person&.contributor_badge
@@ -106,8 +155,12 @@ module TopicsHelper
         css_classes << "is-significant-contributor" if !person&.core_team? && !person&.committer? && !person&.major_contributor? && person&.significant_contributor?
         css_classes << "is-past-contributor" if person&.past_contributor?
 
-        link_to(person_path(alias_record.email), class: "participant-avatar-link") do
-          image_tag(alias_record.gravatar_url(size: 32), class: css_classes.join(" "), alt: alias_record.name, title: badge_text)
+        if profile_param
+          link_to(person_path(profile_param), class: "participant-avatar-link") do
+            image_tag(alias_record.gravatar_url(size: 32), class: css_classes.join(" "), alt: display_name, title: badge_text)
+          end
+        else
+          image_tag(alias_record.gravatar_url(size: 32), class: css_classes.join(" "), alt: display_name, title: badge_text)
         end
       end
 
@@ -162,18 +215,16 @@ module TopicsHelper
 
       if starred_by_me || team_starrers.any?
         hover_rows = []
-        if starred_by_me
-          my_alias = current_user.person&.default_alias || current_user.aliases&.first
-          if my_alias
-            participant_stub = { alias: my_alias }
-            role_label = my_alias.contributor_badge || "User"
-            hover_rows << participant_row_html(participant: participant_stub, avatar_size: 32, tooltip: "#{my_alias.name} (#{role_label})")
+        hover_rows << teammate_row_html(user: current_user, avatar_size: 32) if starred_by_me
+        team_starrers.each do |starrer|
+          if starrer.is_a?(User)
+            hover_rows << teammate_row_html(user: starrer, avatar_size: 32)
+          else
+            participant_stub = { alias: starrer, person: starrer.person }
+            role_label = starrer.contributor_badge || "User"
+            display_name = starrer.person ? starrer.person.display_name : starrer.name
+            hover_rows << participant_row_html(participant: participant_stub, avatar_size: 32, tooltip: "#{display_name} (#{role_label})")
           end
-        end
-        team_starrers.each do |alias_record|
-          participant_stub = { alias: alias_record }
-          role_label = alias_record.contributor_badge || "User"
-          hover_rows << participant_row_html(participant: participant_stub, avatar_size: 32, tooltip: "#{alias_record.name} (#{role_label})")
         end
         parts << tag.div(
           class: "topic-icon-hover",
@@ -209,8 +260,10 @@ module TopicsHelper
     classes = [ "topic-icon", "activity-team" ]
     classes << "is-mine" if participation[:mine]
     classes << "is-hidden" unless participation[:mine] || participation[:team]
+    people = participation[:people]
     aliases = participation[:aliases] || []
-    count = aliases.size
+    entries = people || aliases
+    count = entries.size
 
     tag.div(
       class: classes.join(" "),
@@ -220,11 +273,17 @@ module TopicsHelper
       parts = [ tag.i(class: "fa-solid fa-user-group") ]
       parts << tag.span(count, class: "topic-icon-badge") if count > 1
 
-      if aliases.any?
-        hover_rows = aliases.map do |alias_record|
-          participant_stub = { alias: alias_record }
-          role_label = alias_record.contributor_badge || "User"
-          participant_row_html(participant: participant_stub, avatar_size: 32, tooltip: "#{alias_record.name} (#{role_label})")
+      if entries.any?
+        hover_rows = entries.map do |entry|
+          if entry.is_a?(Person)
+            role_label = entry.contributor_badge || "User"
+            participant_row_html(participant: { person: entry, alias: entry.avatar_alias }, avatar_size: 32, tooltip: "#{entry.display_name} (#{role_label})")
+          else
+            participant_stub = { alias: entry, person: entry.person }
+            role_label = entry.contributor_badge || "User"
+            display_name = entry.person ? entry.person.display_name : entry.name
+            participant_row_html(participant: participant_stub, avatar_size: 32, tooltip: "#{display_name} (#{role_label})")
+          end
         end
         parts << tag.div(
           class: "topic-icon-hover",
@@ -253,12 +312,7 @@ module TopicsHelper
         parts << tag.span(count, class: "topic-icon-badge")
 
         hover_rows = readers.filter_map do |reader|
-          alias_record = reader[:user]&.person&.default_alias || reader[:user]&.aliases&.first
-          next unless alias_record
-
-          participant_stub = { alias: alias_record }
-          role_label = alias_record.contributor_badge || "User"
-          participant_row_html(participant: participant_stub, avatar_size: 32, tooltip: "#{alias_record.name} (#{reader[:status]}, #{role_label})")
+          teammate_row_html(user: reader[:user], avatar_size: 32, tooltip_suffix: reader[:status])
         end
         parts << tag.div(
           class: "topic-icon-hover",

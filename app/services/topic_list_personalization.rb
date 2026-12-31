@@ -94,14 +94,22 @@ class TopicListPersonalization
 
       if teammate_ids.any?
         stars = TopicStar.where(user_id: teammate_ids, topic_id: topic_ids)
-                         .includes(user: { person: :default_alias })
+                         .includes(user: { person: [ :default_alias, :contributor_memberships ] })
+                         .to_a
+
+        star_people = stars.filter_map { |s| s.user&.person }
+        star_people << user.person if my_stars.any? && user.person
+        Person.preload_public_visibility(star_people)
 
         stars.each do |star|
           team_stars[star.topic_id] ||= []
-          alias_record = star.user.person&.default_alias || star.user.aliases&.first
-          team_stars[star.topic_id] << alias_record if alias_record
+          team_stars[star.topic_id] << star.user if star.user
         end
+      elsif my_stars.any? && user.person
+        Person.preload_public_visibility([ user.person ])
       end
+    elsif my_stars.any? && user.person
+      Person.preload_public_visibility([ user.person ])
     end
 
     topics.each do |topic|
@@ -139,25 +147,23 @@ class TopicListPersonalization
     rows = TopicParticipant.where(topic_id: topic_ids, person_id: teammate_person_ids)
                            .select(:topic_id, :person_id)
 
-    person_map = Person.includes(:default_alias).where(id: teammate_person_ids).index_by(&:id)
+    person_map = Person.includes(:default_alias, :contributor_memberships).where(id: teammate_person_ids).index_by(&:id)
+    Person.preload_public_visibility(person_map.values)
 
-    flags = Hash.new { |h, k| h[k] = { mine: false, team: false, aliases: [] } }
+    flags = Hash.new { |h, k| h[k] = { mine: false, team: false, people: [] } }
 
     rows.each do |row|
       entry = flags[row.topic_id]
       person = person_map[row.person_id]
       next unless person
 
-      alias_record = person.default_alias
-      next unless alias_record
-
-      entry[:aliases] << alias_record
+      entry[:people] << person
       entry[:mine] ||= row.person_id == my_person_id
       entry[:team] = true
     end
 
     flags.transform_values! do |v|
-      v[:aliases] = v[:aliases].uniq { |a| a.id }
+      v[:people] = v[:people].uniq(&:id)
       v
     end
     flags.default_proc = nil
@@ -171,9 +177,10 @@ class TopicListPersonalization
     return {} if memberships.empty?
 
     member_user_ids = memberships.map(&:first).uniq
-    team_users = User.includes(:aliases, person: [ :default_alias, :contributor_memberships ])
+    team_users = User.includes(person: [ :default_alias, :contributor_memberships ])
                      .where(id: member_user_ids)
                      .index_by(&:id)
+    Person.preload_public_visibility(team_users.values.filter_map(&:person))
 
     rows = MessageReadRange.where(user_id: memberships.map(&:first), topic_id: topic_ids)
                            .select(:topic_id, :user_id, "MAX(range_end_message_id) AS max_end")

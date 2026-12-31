@@ -399,6 +399,7 @@ module Lineage
           llm_suggestions(v).map { |r| r["reviewer_message_id"] }
       end
       messages = Message.where(id: wanted.compact.uniq).includes(:sender, sender_person: :default_alias).index_by(&:id)
+      Person.preload_public_visibility(messages.values.filter_map(&:sender_person))
       rows = verdicts.group_by(&:commit_id).flat_map do |commit_id, list|
         credits_for(commit_id, list, parsed.fetch(commit_id, []), messages)
       end
@@ -472,10 +473,17 @@ module Lineage
 
     # the person's name when the message came as Noname or a bare address
     def sender_of(message)
-      shown = message.sender
-      display = message.sender_person&.default_alias
-      shown = display if display && display.name_rank > shown.name_rank
-      { person_id: message.sender_person_id, raw_name: shown.name, raw_email: message.sender.email }
+      shown_name = message.sender.name
+      safe_name = message.sender_display_name
+      raw_name = name_rank_of(safe_name) > name_rank_of(shown_name) ? safe_name : shown_name
+      raw_email = message.sender_person&.public_email || message.sender.email
+      { person_id: message.sender_person_id, raw_name: raw_name, raw_email: raw_email }
+    end
+
+    def name_rank_of(name)
+      return 0 if name.blank? || name == "Noname"
+
+      name.include?("@") ? 1 : 2
     end
 
     def named_person(name, topic_id)
@@ -489,12 +497,22 @@ module Lineage
     end
 
     def senders_by_name(topic_id)
-      (@senders_by_name ||= {})[topic_id] ||= Message.where(topic_id: topic_id).joins(:sender)
-        .joins("LEFT JOIN people ON people.id = messages.sender_person_id")
-        .joins("LEFT JOIN aliases display ON display.id = people.default_alias_id")
-        .distinct.pluck("aliases.name", "aliases.email", "display.name", "display.email", "messages.sender_person_id")
-        .flat_map { |name, email, dname, demail, pid| [ [ name, email, pid ], [ dname, demail, pid ] ] }
-        .select(&:first).uniq.group_by { |n, _, _| n.strip.downcase }
+      (@senders_by_name ||= {})[topic_id] ||= begin
+        rows = Message.where(topic_id: topic_id).joins(:sender)
+                      .distinct.pluck("aliases.name", "aliases.email", "messages.sender_person_id")
+        people = Person.where(id: rows.map(&:last).compact.uniq).includes(:default_alias, :user).index_by(&:id)
+        Person.preload_public_visibility(people.values)
+
+        entries = rows.flat_map do |name, email, pid|
+          person = people[pid]
+          list = [ [ name, email, pid ] ]
+          if person && (safe_name = person.safe_public_name).present?
+            list << [ safe_name, person.public_email || email, pid ]
+          end
+          list
+        end
+        entries.select(&:first).uniq.group_by { |n, _, _| n.strip.downcase }
+      end
     end
 
     def close_rechecks!(known)

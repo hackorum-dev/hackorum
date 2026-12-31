@@ -130,6 +130,7 @@ class CommitActivity
     people = Person.includes(:default_alias)
                    .where(id: entries.flat_map { |entry| entry.credits.keys }.uniq)
                    .index_by(&:id)
+    Person.preload_public_visibility(people.values)
 
     entries.map do |entry|
       commit = entry.commit

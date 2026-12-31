@@ -25,7 +25,7 @@ section#wip.bug-card.fd-card
           - else
             = " - no patch"
           - if r[:committers].any?
-            = " - committer: #{r[:committers].map { |c| c.default_alias&.name }.compact.join(', ')}"
+            = " - committer: #{r[:committers].map(&:display_name).join(', ')}"
           - if r[:commitfest_status].present?
             = " - "
             span.fp-pill commitfest: #{r[:commitfest_status].tr('_', ' ')}

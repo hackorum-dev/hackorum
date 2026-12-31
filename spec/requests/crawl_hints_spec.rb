@@ -25,7 +25,7 @@ RSpec.describe "Crawl hints", type: :request do
 
   it "marks calendar pages nofollow but not the profile" do
     person = create(:person)
-    al = create(:alias, person: person, email: "crawl@example.com")
+    al = create(:alias, :with_sent_messages, person: person, email: "crawl@example.com")
     person.update!(default_alias_id: al.id)
 
     get person_monthly_activity_path(email: al.email, year: 2024, month: 1)

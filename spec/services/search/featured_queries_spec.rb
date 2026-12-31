@@ -3,7 +3,7 @@ require "rails_helper"
 RSpec.describe "Featured and guide search queries", type: :service do
   let(:user) { create(:user) }
 
-  before { create(:alias, name: "tom", email: "tom@example.org") }
+  before { create(:alias, :with_sent_messages, name: "tom", email: "tom@example.org") }
 
   featured = [
     "tag:bug -tag:not-a-bug -has:commit",

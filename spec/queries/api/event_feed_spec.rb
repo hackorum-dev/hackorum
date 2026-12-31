@@ -287,7 +287,7 @@ RSpec.describe Api::EventFeed do
     end
 
     it "filters by the author, by any address of the person" do
-      create(:alias, email: "bob.other@example.org", person: bob.person)
+      create(:alias, :with_sent_messages, email: "bob.other@example.org", person: bob.person)
 
       expect(ids(feed(author: "bob.other@example.org"))).to eq([ posted.id, created.id, completed.id ])
       expect(ids(feed(author: "ALICE.A@example.org"))).to eq([ received.id ])

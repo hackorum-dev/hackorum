@@ -8,7 +8,7 @@ section.sidebar-patch-card
       = render "shared/modal_link", label: "Hackorum CI · beta", src: patchsets_details_topic_path(topic, tab: "run"), frame_id: "topic-runit-modal", title: "Run this patch", subtitle: "Hackorum CI, beta", link_class: "sidebar-beta-tag", link_title: "What is this?"
   .sidebar-patch-meta
     = link_to "##{message_numbers[latest_patch.id]}", "#message-#{latest_patch.id}"
-    = " · #{latest_patch.created_at.strftime('%-d %b %Y')} · #{latest_patch.sender_display_alias.name}"
+    = " · #{latest_patch.created_at.strftime('%-d %b %Y')} · #{latest_patch.sender_display_name}"
   - if (file = latest_patch.inline_attachments.find(&:patch_submission_candidate?))
     .sidebar-patch-file title=file.file_name = file.file_name
   - if patch_stats

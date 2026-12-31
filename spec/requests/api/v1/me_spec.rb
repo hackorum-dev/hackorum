@@ -30,7 +30,7 @@ RSpec.describe "API v1 /me", type: :request do
   end
 
   it "returns the token's user" do
-    al = create(:alias, user: user, person: user.person, name: "Alice A", email: "alice@example.com", verified_at: Time.current)
+    al = create(:alias, :with_sent_messages, user: user, person: user.person, name: "Alice A", email: "alice@example.com", verified_at: Time.current)
     user.person.update!(default_alias_id: al.id)
     create(:user_feature, user: user, feature: "email_sending")
 
@@ -65,7 +65,7 @@ RSpec.describe "API v1 /me", type: :request do
   end
 
   it "builds links from the configured host, not the Host header" do
-    al = create(:alias, user: user, person: user.person, email: "alice@example.com", verified_at: Time.current)
+    al = create(:alias, :with_sent_messages, user: user, person: user.person, email: "alice@example.com", verified_at: Time.current)
     user.person.update!(default_alias_id: al.id)
 
     with_env("APP_HOST" => "hackorum.example") do

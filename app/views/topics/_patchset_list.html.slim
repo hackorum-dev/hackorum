@@ -8,7 +8,7 @@
         = link_to "##{message_dom_id(msg)}", class: "patchset-link", data: { turbo: false } do
           span.patchset-target = "##{number}"
           span.patchset-date = smart_time_display(msg.created_at)
-        span.patchset-sender title=msg.sender_display_alias&.name = msg.sender_display_alias&.name
+        span.patchset-sender title=msg.sender_display_name = msg.sender_display_name
         span.patchset-lineage-cell
           - if (l = lineage_by_message[msg.id])
             - words, parent, tail = lineage_step_words(l[:step_kind], l[:parent_ordinal])

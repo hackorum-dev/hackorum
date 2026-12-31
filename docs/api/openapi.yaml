@@ -497,9 +497,11 @@ paths:
     get:
       operationId: getPerson
       tags: [People]
-      summary: A person, by any of their email addresses
+      summary: A person, by any of their publicly used email addresses
       description: |
-        The address is matched without case. An address of a merged person
+        The address is matched without case against publicly used addresses
+        (addresses that appeared in mailing list, git commit, or contributor
+        data). Account-only addresses return 404. An address of a merged person
         answers with the person it was merged into. There is no lookup by id.
       parameters:
         - $ref: "#/components/parameters/personEmail"
@@ -2640,18 +2642,21 @@ components:
         name:
           type: string
           description: |
-            The name on the person's main address, or on another address of
-            theirs when no main one is set. `Unknown` when the person has no
-            address at all.
+            The person's public display name. `Unknown` when none is available.
         email:
           type: [string, "null"]
-          description: The address that name belongs to, null when the person has no address
+          description: |
+            A publicly used email address for the person, or null when the
+            person has no publicly used address (for example, name-only git
+            credits). Account-only addresses are never returned.
         url:
           type: [string, "null"]
           description: The person in this API, `/people/{email}`. Null when `email` is null.
         html_url:
           type: [string, "null"]
-          description: The person's page on the site. Null when `email` is null.
+          description: |
+            The person's page on the site (`/person/{email}`, or `/person/{id}`
+            when `email` is null). Null when the person has no public profile.
     MailingList:
       type: object
       additionalProperties: false
@@ -4889,6 +4894,9 @@ components:
         username:
           type: [string, "null"]
         person:
+          description: |
+            The caller's public profile, or null for an account-only user who
+            has no public mailing list, git commit, or contributor profile.
           oneOf:
             - $ref: "#/components/schemas/PersonBrief"
             - type: "null"

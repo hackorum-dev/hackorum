@@ -50,7 +50,7 @@
         = render "star_button", topic: @topic, starred: @is_starred
       h1 = @topic.title
     .topic-meta
-      span.creator Started by #{@topic.creator_display_alias.name}
+      span.creator Started by #{@topic.creator_display_name}
       span.date #{time_ago_in_words(@topic.created_at)} ago
       span.message-count #{@messages.size} messages
       - if @topic_mailing_lists.present?

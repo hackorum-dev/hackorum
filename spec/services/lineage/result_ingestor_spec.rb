@@ -168,7 +168,7 @@ RSpec.describe Lineage::ResultIngestor do
 
     it "resolves a name that only matches the sender's display alias" do
       person = create(:person)
-      display = create(:alias, person: person, name: "Tom Lane", email: "tgl@example.org")
+      display = create(:alias, :with_sent_messages, person: person, name: "Tom Lane", email: "tgl@example.org")
       raw = create(:alias, person: person, name: "Tom Lane (PostgreSQL)")
       create(:message, topic: topic, sender_alias: raw, created_at: 12.hours.ago)
       ingest(authored(author_name: "Tom Lane"))

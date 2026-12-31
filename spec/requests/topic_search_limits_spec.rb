@@ -45,7 +45,7 @@ RSpec.describe "Topic search limits", type: :request do
 
   it "keeps the broad author set independent of attachment joins" do
     stub_const("Search::ValueResolver::AUTHOR_LIST_LIMIT", 1)
-    authors = create_list(:alias, 2, name: "Example Writer")
+    authors = create_list(:alias, 2, :with_sent_messages, name: "Example Writer")
     message = create(:message, sender: authors.last)
     create(:attachment, message:)
     relation = Api::TopicList.new(q: "from:Writer has:attachment").relation
@@ -70,7 +70,7 @@ RSpec.describe "Topic search limits", type: :request do
 
   it "keeps broad author matches in a subquery" do
     stub_const("Search::ValueResolver::AUTHOR_LIST_LIMIT", 2)
-    people = create_list(:alias, 3, name: "Example Writer").map(&:person_id)
+    people = create_list(:alias, 3, :with_sent_messages, name: "Example Writer").map(&:person_id)
     relation = Api::TopicList.new(q: "starter:Writer").relation
     expect(relation.to_sql).to include('SELECT DISTINCT "aliases"."person_id"')
     topics = people.map { |id| create(:topic, creator_person_id: id) }

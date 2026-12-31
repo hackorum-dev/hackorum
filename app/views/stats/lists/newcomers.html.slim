@@ -80,7 +80,8 @@
         tbody
           - @data[:risers].each do |r|
             tr
-              td.txt = r[:email] ? link_to(r[:name], person_path(r[:email])) : r[:name]
+              - param = r[:email] || r[:id]
+              td.txt = param ? link_to(r[:name], person_path(param)) : r[:name]
               td.txt = r[:first_at].iso8601
               td.txt = r[:lists].map { |l| l.delete_prefix("pgsql-") }.join(", ")
               td.txt = r[:path]

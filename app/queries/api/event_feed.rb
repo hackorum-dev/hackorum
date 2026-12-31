@@ -165,7 +165,7 @@ module Api
     end
 
     def by_author(relation, email)
-      person = Person.find_by_email(email) unless email.include?("\0")
+      person = Person.find_public_by_email(email) unless email.include?("\0")
       person ? relation.where(author_person_id: person.id) : relation.none
     end
 

@@ -24,9 +24,9 @@
                 - merge.source_emails.each do |email|
                   div = email
               td
-                - target = merge.target_person
-                - if target&.default_alias
-                  = link_to merge.target_name, person_path(target.default_alias.email)
+                - target = @target_people[merge.target_person_id]
+                - if target&.public_profile?
+                  = link_to merge.target_name, person_path(target.public_profile_param)
                 - else
                   = merge.target_name
               td = "#{merge.aliases_moved} aliases, #{merge.messages_moved} messages, #{merge.topics_moved} topics"

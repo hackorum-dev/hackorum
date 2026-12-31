@@ -62,8 +62,11 @@ module ProfileActivity
 
     messages = scope.includes(:topic, :sender, sender_person: :default_alias)
                     .order(created_at: :desc)
+                    .to_a
 
     return [] if messages.empty?
+
+    Person.preload_public_visibility(messages.filter_map(&:sender_person))
 
     topic_ids = messages.map(&:topic_id).uniq
     first_message_per_topic = Message.where(topic_id: topic_ids).group(:topic_id).minimum(:id)

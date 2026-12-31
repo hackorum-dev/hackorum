@@ -26,8 +26,84 @@ class Alias < ApplicationRecord
   end
 
   scope :verified, -> { where.not(verified_at: nil) }
+
+  PUBLICLY_USED_SQL = <<~SQL.squish.freeze
+    aliases.sender_count > 0
+    OR EXISTS (SELECT 1 FROM mentions WHERE mentions.alias_id = aliases.id)
+    OR EXISTS (SELECT 1 FROM topics WHERE topics.creator_id = aliases.id)
+    OR EXISTS (
+      SELECT 1 FROM commit_people
+      WHERE commit_people.person_id = aliases.person_id
+        AND commit_people.source = 'parsed'
+        AND commit_people.raw_email IS NOT NULL
+        AND lower(trim(commit_people.raw_email)) = lower(trim(aliases.email))
+    )
+    OR EXISTS (
+      SELECT 1 FROM contributor_memberships
+      WHERE contributor_memberships.person_id = aliases.person_id
+        AND contributor_memberships.email IS NOT NULL
+        AND lower(trim(contributor_memberships.email)) = lower(trim(aliases.email))
+    )
+  SQL
+
+  TRUSTED_PUBLIC_SQL = <<~SQL.squish.freeze
+    EXISTS (
+      SELECT 1 FROM messages
+      WHERE messages.sender_id = aliases.id
+        AND messages.trusted_author = true
+    )
+    OR EXISTS (
+      SELECT 1 FROM mentions
+      INNER JOIN messages ON messages.id = mentions.message_id
+      WHERE mentions.alias_id = aliases.id
+        AND messages.trusted_author = true
+    )
+    OR EXISTS (
+      SELECT 1 FROM commit_people
+      WHERE commit_people.person_id = aliases.person_id
+        AND commit_people.source = 'parsed'
+        AND commit_people.raw_email IS NOT NULL
+        AND lower(trim(commit_people.raw_email)) = lower(trim(aliases.email))
+    )
+    OR EXISTS (
+      SELECT 1 FROM contributor_memberships
+      WHERE contributor_memberships.person_id = aliases.person_id
+        AND contributor_memberships.email IS NOT NULL
+        AND lower(trim(contributor_memberships.email)) = lower(trim(aliases.email))
+    )
+  SQL
   scope :with_sent_messages, -> { where("sender_count > 0") }
   scope :mention_only, -> { where(sender_count: 0) }
+  scope :publicly_used, -> { where(PUBLICLY_USED_SQL) }
+  scope :trusted_public, -> { where(TRUSTED_PUBLIC_SQL) }
+
+  def publicly_used?
+    return true if sender_count.to_i > 0
+    return @preloaded_publicly_used if defined?(@preloaded_publicly_used)
+
+    self.class.where(id: id).publicly_used.exists?
+  end
+
+  def trusted_public?
+    return @preloaded_trusted_public if defined?(@preloaded_trusted_public)
+
+    self.class.where(id: id).trusted_public.exists?
+  end
+
+  def set_preloaded_publicly_used(value)
+    @preloaded_publicly_used = value
+  end
+
+  def set_preloaded_trusted_public(value)
+    @preloaded_trusted_public = value
+  end
+
+  def reload(*)
+    remove_instance_variable(:@preloaded_publicly_used) if defined?(@preloaded_publicly_used)
+    remove_instance_variable(:@preloaded_trusted_public) if defined?(@preloaded_trusted_public)
+    @contributor_membership_types = nil
+    super
+  end
 
   def same_address?(other)
     email.to_s.strip.casecmp?(other&.email.to_s.strip)
@@ -71,7 +147,7 @@ class Alias < ApplicationRecord
   end
 
   def display_gravatar_url(size: 80)
-    (person&.default_alias || self).gravatar_url(size: size)
+    (person&.avatar_alias || self).gravatar_url(size: size)
   end
 
   def contributor

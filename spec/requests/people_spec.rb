@@ -260,6 +260,7 @@ RSpec.describe 'People profile', type: :request do
 
   describe 'empty profile' do
     it 'renders the stat strip for a person with no activity at all' do
+      ContributorMembership.create!(person: person, contributor_type: 'significant_contributor', email: person_alias.email)
       get person_path(person_alias.email)
 
       expect(response).to have_http_status(:ok)
@@ -270,6 +271,7 @@ RSpec.describe 'People profile', type: :request do
 
   describe 'window box links' do
     it 'links the started box to a starter search over the period, upper bound exclusive' do
+      person_alias.update_columns(sender_count: 1)
       start_date = WeekCalculation.week_start_date(2026, 3)
       get person_weekly_activity_path(person_alias.email, 2026, 3)
 
@@ -392,6 +394,8 @@ RSpec.describe 'People profile', type: :request do
   end
 
   describe 'activity tabs' do
+    before { person_alias.update_columns(sender_count: 1) }
+
     it 'defers the commit frame until its panel becomes visible' do
       get person_path('profile@example.com')
 

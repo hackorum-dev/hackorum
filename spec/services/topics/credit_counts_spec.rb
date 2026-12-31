@@ -52,7 +52,7 @@ RSpec.describe Topics::CreditCounts do
 
   it "flags committer-sourced reviewers and merges a linked duplicate" do
     person = create(:person)
-    create(:alias, name: "Tom Lane", email: "tgl@sss.pgh.pa.us", person: person)
+    create(:alias, :with_sent_messages, name: "Tom Lane", email: "tgl@sss.pgh.pa.us", person: person)
     c1, c2 = create_list(:commit, 2)
     c1.commit_people.create!(role: "reviewer", raw_name: "Tom Lane")
     c2.commit_people.create!(role: "reviewer", raw_name: "Tom Lane", person: person, source: "committer")
@@ -89,7 +89,7 @@ RSpec.describe Topics::CreditCounts do
 
   it "folds an unlinked row into the linked person with the same name" do
     person = create(:person)
-    create(:alias, name: "Tom Lane", email: "tgl@sss.pgh.pa.us", person: person)
+    create(:alias, :with_sent_messages, name: "Tom Lane", email: "tgl@sss.pgh.pa.us", person: person)
     c1, c2 = create_list(:commit, 2)
     c1.commit_people.create!(role: "reviewer", raw_name: "tom lane")
     c2.commit_people.create!(role: "reviewer", raw_name: "Tom Lane", person: person)

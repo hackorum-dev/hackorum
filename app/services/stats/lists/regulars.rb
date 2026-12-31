@@ -118,8 +118,10 @@ module Stats
       def people_info(ids)
         firsts = CommitPerson.where(role: CommitPerson::COMMITTER, person_id: ids).joins(:commit).group(:person_id).minimum("commits.committed_at")
         contributors = ContributorMembership.where(person_id: ids).distinct.pluck(:person_id).to_set
-        Person.where(id: ids).includes(:default_alias).to_h do |p|
-          [ p.id, { name: p.display_name, email: p.default_alias&.email, committer_since: firsts[p.id], contributor: contributors.include?(p.id) } ]
+        people = Person.where(id: ids).includes(:default_alias).to_a
+        Person.preload_public_visibility(people)
+        people.to_h do |p|
+          [ p.id, { name: p.display_name, email: p.public_email, committer_since: firsts[p.id], contributor: contributors.include?(p.id) } ]
         end
       end
 

@@ -1,7 +1,7 @@
 module Stats
   module Cache
     # bump when a stats definition changes
-    VERSION = 7
+    VERSION = 8
     OPEN_TTL = 1.hour
 
     def self.enabled? = !Rails.env.development?

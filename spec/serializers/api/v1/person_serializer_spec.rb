@@ -4,8 +4,8 @@ RSpec.describe Api::V1::PersonSerializer do
   let(:context) { Api::V1::Context.new(user: nil, token: nil, base_url: "https://hackorum.example") }
   let(:person) { create(:person) }
 
-  def with_default_alias(person, name:, email:)
-    al = create(:alias, person: person, name: name, email: email)
+  def with_default_alias(person, name:, email:, sender_count: 1)
+    al = create(:alias, person: person, name: name, email: email, sender_count: sender_count)
     person.update!(default_alias_id: al.id)
     person
   end
@@ -31,31 +31,33 @@ RSpec.describe Api::V1::PersonSerializer do
   describe "without a default alias" do
     def without_default(person)
       person.update_columns(default_alias_id: nil)
-      Person.preload(described_class::PRELOAD).find(person.id)
+      loaded = Person.preload(described_class::PRELOAD).find(person.id)
+      Person.preload_public_visibility([ loaded ])
+      loaded
     end
 
-    it "takes the name of the oldest alias and the lowest email that sent mail" do
-      create(:alias, person: person, name: "Mentioned", email: "a@example.com", created_at: 3.years.ago)
+    it "uses the earliest publicly used alias ordered by created_at and id" do
+      mentioned = create(:alias, person: person, name: "Mentioned", email: "a@example.com", created_at: 3.years.ago)
+      Mention.create!(message: create(:message, trusted_author: true), alias: mentioned, person: person)
       create(:alias, :with_sent_messages, person: person, name: "Zed", email: "z@example.com", created_at: 2.years.ago)
       create(:alias, :with_sent_messages, person: person, name: "Bee", email: "b@example.com")
 
       expect(described_class.new(without_default(person), context).brief).to eq(
         id: person.id,
         name: "Mentioned",
-        email: "b@example.com",
-        url: "https://hackorum.example/api/v1/people/b%40example.com",
-        html_url: "https://hackorum.example#{context.routes.person_path('b@example.com')}"
+        email: "a@example.com",
+        url: "https://hackorum.example/api/v1/people/a%40example.com",
+        html_url: "https://hackorum.example#{context.routes.person_path('a@example.com')}"
       )
     end
 
-    it "takes the oldest alias when none has sent mail" do
+    it "hides account-only aliases that never appeared in public data" do
       create(:alias, person: person, name: "Newer", email: "a@example.com")
       create(:alias, person: person, name: "Older", email: "o@example.com", created_at: 2.years.ago)
 
       brief = described_class.new(without_default(person), context).brief
 
-      expect(brief).to include(name: "Older", email: "o@example.com")
-      expect(brief[:url]).to end_with("/people/o%40example.com")
+      expect(brief).to eq(id: person.id, name: "Unknown", email: nil, url: nil, html_url: nil)
     end
 
     it "runs no query on preloaded people" do

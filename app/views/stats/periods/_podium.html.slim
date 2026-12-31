@@ -1,5 +1,5 @@
 / entries: top 6 person hashes with :name, :email and the metric keys; line: ->(entry) { "417 commits" }
-- name_of = ->(entry) { entry[:email] ? link_to(entry[:name], local_assigns[:period] ? stats_period_path(period, :person, entry[:email]) : person_path(entry[:email])) : entry[:name] }
+- name_of = ->(entry) { param = entry[:email] || entry[:id]; param ? link_to(entry[:name], local_assigns[:period] ? stats_period_path(period, :person, param) : person_path(param)) : entry[:name] }
 .stats-podium-card
   .t
     span = title

@@ -11,7 +11,7 @@ section.sidebar-block
       .sidebar-muted
         ' Last committer message
         = link_to "##{last[:number]}", "#message-#{last[:message].id}"
-        = " #{last[:message].sender_display_alias.name}, #{last[:message].created_at.strftime('%-d %b %Y')}"
+        = " #{last[:message].sender_display_name}, #{last[:message].created_at.strftime('%-d %b %Y')}"
     - max = activity.top.first&.dig(:message_count).to_i
     .sidebar-participants
       - activity.top.each do |participant|
@@ -22,5 +22,6 @@ section.sidebar-block
     - if activity.rest.any?
       .sidebar-avatar-stack
         - activity.rest.first(8).each do |p|
-          = image_tag p[:alias].gravatar_url(size: 40), class: "sidebar-stack-avatar", alt: p[:alias].name, title: "#{p[:alias].name}, #{pluralize(p[:message_count], 'message')}"
+          - pname = p[:person]&.display_name || p[:alias].name
+          = image_tag p[:alias].gravatar_url(size: 40), class: "sidebar-stack-avatar", alt: pname, title: "#{pname}, #{pluralize(p[:message_count], 'message')}"
         span.sidebar-muted = "+#{activity.rest.size} more"

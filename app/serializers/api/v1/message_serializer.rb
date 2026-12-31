@@ -15,6 +15,7 @@ module Api
       end
 
       def self.brief_list(records, context, **extras)
+        Person.preload_public_visibility(records.filter_map(&:sender_person))
         super(records, context, page_data: MessagePageData.new(records, user: context.user), **extras)
       end
 

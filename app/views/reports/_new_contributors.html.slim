@@ -9,10 +9,12 @@
     .reports-newcomers-list
       - @newcomers.each do |entry|
         - person = entry[:person]
-        - primary_alias = person.default_alias
+        - avatar_alias = person.avatar_alias
+        - profile_param = person.public_profile_param
         .reports-newcomer-card
-          = link_to person_path(primary_alias&.email || person.id), class: "reports-newcomer-link" do
-            = image_tag primary_alias&.gravatar_url(size: 48) || "", class: "reports-newcomer-avatar", alt: person.display_name
+          = link_to person_path(profile_param || person.id), class: "reports-newcomer-link" do
+            - if avatar_alias
+              = image_tag avatar_alias.gravatar_url(size: 48), class: "reports-newcomer-avatar", alt: person.display_name
             .reports-newcomer-info
               span.reports-newcomer-name = person.display_name
               span.reports-newcomer-count = pluralize(entry[:count], "message")

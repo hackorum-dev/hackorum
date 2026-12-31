@@ -7,17 +7,17 @@ module Api
         first_message_at last_message_at
       ].freeze
 
-      PRELOAD = [ :default_alias, :aliases ].freeze
+      PRELOAD = [ :default_alias, :aliases, :user ].freeze
 
       def brief
-        shown = shown_alias
-        email = shown&.email
+        email = record.public_email
+        profile_param = record.public_profile_param
         {
           id: record.id,
           name: record.display_name,
           email: email,
           url: email && api_url("/people/#{ERB::Util.url_encode(email)}"),
-          html_url: email && site_url(routes.person_path(email))
+          html_url: profile_param && site_url(routes.person_path(profile_param))
         }
       end
 
@@ -30,14 +30,6 @@ module Api
           contributor_badge: record.contributor_badge,
           stats: STATS.index_with { |name| stats.public_send(name) }
         )
-      end
-
-      private
-
-      def shown_alias
-        record.default_alias ||
-          record.aliases.select { |row| row.sender_count > 0 }.min_by { |row| [ row.email, row.id ] } ||
-          record.aliases.min_by { |row| [ row.created_at, row.id ] }
       end
     end
   end

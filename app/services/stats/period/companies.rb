@@ -63,6 +63,7 @@ module Stats
       def company_rows
         committers = @scopes.committer_ids.to_set
         people = ::Person.includes(:default_alias).where(id: person_credits.map(&:person_id).uniq).index_by(&:id)
+        ::Person.preload_public_visibility(people.values)
         members = person_credits.group_by { |c| company_of(c) }.transform_values { |list| list.map(&:person_id).uniq }
         groups = credits.group_by { |c| company_of(c) }
         # lines stay per author: every author's share, summed per company
@@ -70,7 +71,7 @@ module Stats
         rows = groups.map do |company, list|
           ids = members[company]
           { company: company,
-            people: ids.filter_map { |id| people[id] && { id: id, name: people[id].display_name, email: people[id].default_alias&.email, committer: committers.include?(id) } }
+            people: ids.filter_map { |id| people[id] && { id: id, name: people[id].display_name, email: people[id].public_email, committer: committers.include?(id) } }
                        .sort_by { |p| p[:name] },
             authored: list.count { |c| c.kind == :authored },
             reviewed: list.count { |c| c.kind == :reviewed },

@@ -17,9 +17,11 @@
                 li.reports-ranking-entry class=(entry[:rank] <= 3 ? "is-top-three" : "")
                   span.reports-ranking-rank = entry[:rank]
                   - person = entry[:person]
-                  - primary_alias = person.default_alias
-                  = link_to person_path(primary_alias&.email || person.id), class: "reports-ranking-person" do
-                    = image_tag primary_alias&.gravatar_url(size: 32) || "", class: "reports-ranking-avatar", alt: person.display_name
+                  - avatar_alias = person.avatar_alias
+                  - profile_param = person.public_profile_param
+                  = link_to person_path(profile_param || person.id), class: "reports-ranking-person" do
+                    - if avatar_alias
+                      = image_tag avatar_alias.gravatar_url(size: 32), class: "reports-ranking-avatar", alt: person.display_name
                     span.reports-ranking-name = person.display_name
                   = contributor_status_badge(person)
                   span.reports-ranking-count = entry[:count]

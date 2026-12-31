@@ -72,7 +72,7 @@ RSpec.describe "API v1 statement timeout", type: :request do
       connection.execute("SELECT pg_sleep(0.3)")
       nil
     end
-    allow(Person).to receive(:find_by_email, &slow)
+    allow(Person).to receive(:find_public_by_email, &slow)
     get "/api/v1/people/alice@example.org"
     expect_too_expensive
 

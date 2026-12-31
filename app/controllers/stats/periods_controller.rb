@@ -57,7 +57,11 @@ module Stats
 
     def find_stats_person
       email = params[:email].to_s
-      person = ::Person.find_by_email(email) || (email.match?(/\A\d+\z/) && ::Person.find_by(id: email))
+      person = ::Person.find_public_by_email(email)
+      if person.nil? && email.match?(/\A\d+\z/)
+        candidate = ::Person.find_by(id: email)
+        person = candidate if candidate&.public_profile?
+      end
       person or raise ActiveRecord::RecordNotFound
     end
 

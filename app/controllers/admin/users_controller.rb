@@ -16,6 +16,7 @@ class Admin::UsersController < Admin::BaseController
 
     @users_total_count = scope.count
     @users = scope.order(created_at: :desc).page(params[:page]).per(PER_PAGE)
+    Person.preload_public_visibility(@users.filter_map(&:person))
   end
 
   def toggle_admin

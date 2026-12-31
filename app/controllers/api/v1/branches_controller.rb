@@ -54,7 +54,7 @@ module Api
         email = author_param
         return scope if email.nil?
 
-        person = Person.find_by_email(email)
+        person = Person.find_public_by_email(email)
         person ? scope.joins(:message).where(messages: { sender_person_id: person.id }) : scope.none
       end
 

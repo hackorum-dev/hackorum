@@ -5,6 +5,7 @@ module Api
 
       def show
         person = Person.preload(PersonSerializer::PRELOAD).find(find_person!.id)
+        Person.preload_public_visibility([ person ])
         render json: PersonSerializer.new(person, context).full
       end
 
@@ -29,7 +30,7 @@ module Api
       private
 
       def find_person!
-        Person.find_by_email(path_param(:email)) || raise(ActiveRecord::RecordNotFound)
+        Person.find_public_by_email(path_param(:email)) || raise(ActiveRecord::RecordNotFound)
       end
 
       def listed_topics
