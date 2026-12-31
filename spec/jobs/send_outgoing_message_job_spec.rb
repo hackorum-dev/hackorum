@@ -31,6 +31,151 @@ RSpec.describe SendOutgoingMessageJob do
     allow(Outgoing::MessageBuilder).to receive(:build).with(draft).and_return(builder_result)
   end
 
+  it 'drops the in-memory increment when the sender counter deadlocks' do
+    expect(Gmail::SendClient).to receive(:send_raw).once
+    attempts = 0
+    allow(Alias).to receive(:update_counters).and_wrap_original do |original, *args|
+      attempts += 1
+      raise ActiveRecord::Deadlocked if attempts == 1
+      original.call(*args)
+    end
+    described_class.perform_now(draft.id)
+    expect(attempts).to eq(2)
+    expect(sender.reload.sender_count).to eq(1)
+  end
+
+  it 'retries a deadlocked completion without another Gmail call or duplicate writes' do
+    expect(Gmail::SendClient).to receive(:send_raw).once
+    attempts = 0
+    allow_any_instance_of(MessageActivityBuilder).to receive(:process!).and_wrap_original do |original|
+      original.call
+      attempts += 1
+      raise ActiveRecord::Deadlocked if attempts == 1
+    end
+
+    expect { described_class.perform_now(draft.id) }.to change(Message, :count).by(1)
+    expect(attempts).to eq(2)
+    expect(draft.reload).to be_sent
+    expect(draft.sent_message).to be_pending
+    expect(sender.reload.sender_count).to eq(1)
+    expect(TopicStar.where(user: user, topic: topic).count).to eq(1)
+  end
+
+  it 'stops after three completion retries and keeps the id for stale recovery' do
+    expect(Gmail::SendClient).to receive(:send_raw).once
+    expect(Message).to receive(:create!).exactly(4).times.and_raise(ActiveRecord::Deadlocked)
+    expect { described_class.perform_now(draft.id) }.to raise_error(ActiveRecord::Deadlocked)
+    expect(draft.reload).to have_attributes(status: 'sending', rfc_message_id: builder_result.message_id)
+  end
+
+  it 'locks the current parent topic before the draft after a merge during delivery' do
+    target = create(:topic)
+    create(:message, topic: target)
+    allow(Outgoing::MessageBuilder).to receive(:build).and_call_original
+    allow(Outgoing::RecipientResolver).to receive(:for).and_return(
+      Outgoing::RecipientResolver::Recipients.new(to: [ 'test@example.com' ], cc: []))
+    expect(Gmail::SendClient).to receive(:send_raw).once do
+      merge = TopicMergeService.new(source_topic: topic, target_topic: target, merged_by: nil, automatic: true)
+      expect(merge.call.success?).to be(true)
+    end
+
+    queries = captured_queries { described_class.perform_now(draft.id) }
+    expect(draft.reload).to be_sent
+    expect(draft.sent_message.topic_id).to eq(target.id)
+    completion = queries.drop_while { |sql| !sql.match?(/FROM "users".*FOR SHARE/) }
+    expect(completion.grep(/FROM "(topics|outgoing_drafts)".*FOR (KEY SHARE|UPDATE)/).first(2))
+      .to match([ /FROM "topics".*FOR KEY SHARE/, /FROM "outgoing_drafts".*FOR UPDATE/ ])
+  end
+
+  describe 'after losing the session lock' do
+    before { draft.update!(send_generation: 1, sending_started_at: 21.minutes.ago) }
+
+    def reset_send
+      described_class.reopen(draft.reload, 'Send was stuck.')
+      expect(draft.reload).to be_idle
+    end
+
+    [ Gmail::TransientError, Gmail::UncertainError, nil ].each do |error|
+      it "ignores a late #{error || 'success'} after a new send starts" do
+        expect(Gmail::SendClient).to receive(:send_raw).once do
+          reset_send
+          draft.update!(status: 'sending', send_generation: 3, sending_started_at: Time.current,
+                        last_send_error: nil, rfc_message_id: '<new@x>')
+          raise error if error
+          { 'id' => 'ok' }
+        end
+        perform_enqueued_jobs { described_class.perform_later(draft.id, 1) }
+        expect(draft.reload).to have_attributes(status: 'sending', send_generation: 3,
+                                               rfc_message_id: '<new@x>', last_send_error: nil)
+        expect(Message.where(message_id: '<m@x>')).to be_empty
+      end
+    end
+
+    it 'keeps the submitted files when the draft was deleted' do
+      create(:draft_attachment, outgoing_draft: draft, file_name: 'a.txt', content: 'sent')
+      id = draft.id
+      expect(Gmail::SendClient).to receive(:send_raw) { draft.destroy! }
+      described_class.perform_now(id, 1)
+      expect(OutgoingDraft.exists?(id)).to be(false)
+      expect(Message.find_by!(message_id: '<m@x>').attachments.sole.decoded_body).to eq('sent')
+    end
+
+    [ :unchanged, :body, :files, :recipient ].each do |change|
+      it "rechecks the idle draft on late success (#{change})" do
+        allow(Outgoing::MessageBuilder).to receive(:build).and_call_original
+        recipients = Outgoing::RecipientResolver::Recipients.new(to: [ 'test@example.com' ], cc: [])
+        allow(Outgoing::RecipientResolver).to receive(:for).and_return(recipients)
+        expect(Gmail::SendClient).to receive(:send_raw) do
+          reset_send
+          case change
+          when :body then draft.update!(body: 'edited')
+          when :files then create(:draft_attachment, outgoing_draft: draft, content: 'new')
+          when :recipient
+            allow(Outgoing::RecipientResolver).to receive(:for).and_return(
+              Outgoing::RecipientResolver::Recipients.new(to: [ 'other@example.com' ], cc: []))
+          else draft.touch
+          end
+          { 'id' => 'ok' }
+        end
+        described_class.perform_now(draft.id, 1)
+        if change == :unchanged
+          expect(draft.reload).to be_sent
+          expect(draft.sent_message).to be_pending
+        else
+          expect(draft.reload).to be_idle
+          expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
+          expect(Message.where(message_id: draft.rfc_message_id)).to be_empty
+        end
+      end
+    end
+  end
+
+  it 'holds the reset lock across Gmail without starting a transaction' do
+    connection = ActiveRecord::Base.lease_connection
+    depth = connection.open_transactions
+    expect(Gmail::SendClient).to receive(:send_raw) do
+      expect(connection.open_transactions).to eq(depth)
+      a, b = AdvisoryLock.send(:hash_to_two_ints, "outgoing_draft:#{draft.id}")
+      PG.connect(connection.raw_connection.conninfo_hash.compact) do |other|
+        expect(other.exec_params('SELECT pg_try_advisory_lock($1, $2)', [ a, b ]).getvalue(0, 0)).to eq('f')
+      end
+    end
+    described_class.perform_now(draft.id)
+    expect(draft.reload).to be_sent
+  end
+
+  it 'does not submit a replayed job after interruption at Gmail' do
+    expect(Gmail::SendClient).to receive(:send_raw).once.and_raise('interrupted')
+    expect { described_class.perform_now(draft.id) }.to raise_error('interrupted')
+    described_class.perform_now(draft.id)
+    expect(draft.reload).to be_sending
+    travel 21.minutes do
+      ResetStaleSendingDraftsJob.perform_now
+    end
+    expect(draft.reload).to be_idle
+    expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
+  end
+
   it "handles a 503 whose gzip body cannot be decoded" do
     require "stringio"
     http = double("http")
@@ -40,7 +185,7 @@ RSpec.describe SendOutgoingMessageJob do
       io = Net::BufferedIO.new(StringIO.new(wire.b))
       res = Net::HTTPResponse.read_new(io)
       res.decode_content = req.decode_content
-      res.reading_body(io, req.response_body_permitted?) {}
+      res.reading_body(io, req.response_body_permitted?) { }
       res
     end
     expect { described_class.perform_now(draft.id) }.not_to have_enqueued_job(described_class)
@@ -61,13 +206,21 @@ RSpec.describe SendOutgoingMessageJob do
     expect(draft.last_send_error).to end_with(described_class::NOT_SENT)
   end
 
-  it 'keeps earlier uncertainty after repeated rate limits' do
+  it 'does not automatically resubmit a retained id from before the migration' do
     draft.update_columns(rfc_message_id: builder_result.message_id)
+    expect(Gmail::SendClient).not_to receive(:send_raw)
+    described_class.perform_now(draft.id)
+    expect(draft.reload).to have_attributes(status: 'idle', rfc_message_id: builder_result.message_id)
+    expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
+  end
+
+  it 'keeps earlier uncertainty after repeated rate limits' do
+    draft.update_columns(rfc_message_id: builder_result.message_id, send_generation: 1)
     http = double('Net::HTTP')
     allow(Net::HTTP).to receive(:start).and_yield(http)
     expect(http).to receive(:request).exactly(5).times.and_return(double(code: '429', body: ''))
 
-    perform_enqueued_jobs { described_class.perform_later(draft.id) }
+    perform_enqueued_jobs { described_class.perform_later(draft.id, draft.send_generation) }
 
     expect(draft.reload.rfc_message_id).to eq(builder_result.message_id)
     expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
@@ -171,10 +324,10 @@ RSpec.describe SendOutgoingMessageJob do
       described_class.new.perform(draft.id)
       first = draft.reload.rfc_message_id
       expect(first).to be_present
-      draft.update!(status: 'sending')
+      draft.update!(status: 'sending', send_generation: draft.send_generation + 1)
       allow(Gmail::SendClient).to receive(:send_raw).and_raise(refusal, 'no')
       allow(OAuth::TokenRefresher).to receive(:call) { |login| login.update!(access_token: 'new') }
-      described_class.new.perform(draft.id)
+      described_class.new.perform(draft.id, draft.send_generation)
       expect(draft.reload).to be_idle
       expect(draft.rfc_message_id).to eq(first)
       expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
@@ -259,6 +412,71 @@ RSpec.describe SendOutgoingMessageJob do
       expect(draft.rfc_message_id).to be_nil
     end
 
+    def during_draft_lock_wait(&change)
+      allow(Outgoing::MessageBuilder).to receive(:build).with(draft) do |sending|
+        allow(sending).to receive(:with_current_send).and_wrap_original do |original, &block|
+          change.call
+          original.call(&block)
+        end
+        builder_result
+      end
+    end
+
+    it 'checks the feature after the draft lock wait even with a retained id' do
+      draft.update_columns(send_generation: 1, rfc_message_id: builder_result.message_id)
+      during_draft_lock_wait { elsewhere("DELETE FROM user_features") }
+
+      described_class.new.perform(draft.id, 1)
+
+      expect(Gmail::SendClient).not_to have_received(:send_raw)
+      expect(draft.reload).to have_attributes(status: 'idle', rfc_message_id: builder_result.message_id)
+      expect(draft.last_send_error).to include('may not send mail', described_class::IN_DOUBT)
+    end
+
+    it 'refreshes the replacement login after a disconnect during the draft lock wait' do
+      draft
+      other = create(:identity, user: user, email: 'a@b', refresh_token: nil)
+      during_draft_lock_wait do
+        if Identity.exists?(identity.id)
+          elsewhere("DELETE FROM identities WHERE id = #{identity.id}")
+          other.update!(refresh_token: 'replacement', access_token: nil)
+        end
+      end
+      token_answer(200, { access_token: 'new', expires_in: 3600 })
+
+      perform
+
+      expect(OAuth::GoogleHttp).to have_received(:post_form).once
+      expect(Gmail::SendClient).to have_received(:send_raw).once.with(have_attributes(id: other.id, access_token: 'new'), anything)
+      expect(draft.reload.sent_message.sent_via_identity_id).to eq(other.id)
+    end
+
+    it 'bounds changes of the access token during the draft lock wait' do
+      changes = 0
+      during_draft_lock_wait do
+        changes += 1
+        identity.update!(access_token: "changed-#{changes}")
+      end
+
+      expect { perform }.to raise_error(Gmail::TransientError, 'send authorization kept changing')
+      expect(changes).to eq(3)
+      expect(Gmail::SendClient).not_to have_received(:send_raw)
+      expect(draft.reload.rfc_message_id).to be_nil
+    end
+
+    it 'checks the grant after the draft lock wait on the second submission' do
+      refreshed = false
+      during_draft_lock_wait { identity.take_grant! if refreshed }
+      token_answer(200, { access_token: 'new', expires_in: 3600 }) { refreshed = true }
+      allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::UnauthorizedError, '401')
+
+      perform
+
+      expect(Gmail::SendClient).to have_received(:send_raw).once
+      expect(draft.reload).to have_attributes(status: 'idle', rfc_message_id: nil)
+      expect(draft.last_send_error).to include('not authorized', described_class::NOT_SENT)
+    end
+
     it 'does not ask google without the feature, the grant stays' do
       identity.update!(access_token_expires_at: 1.minute.ago)
       enrollment.destroy!
@@ -299,6 +517,18 @@ RSpec.describe SendOutgoingMessageJob do
 
       expect(draft.reload).to be_sent
       expect(Message.find_by!(message_id: '<m@x>').sent_via_identity_id).to be_nil
+    end
+
+    it 'rechecks the send after a token refresh' do
+      identity.update!(access_token: nil)
+      token_answer(200, { access_token: 'new', expires_in: 3600 }) do
+        elsewhere("UPDATE outgoing_drafts SET send_generation = send_generation + 1 WHERE id = #{draft.id}")
+      end
+
+      ActiveRecord::Base.cache { perform }
+
+      expect(Gmail::SendClient).not_to have_received(:send_raw)
+      expect(draft.reload).to have_attributes(status: 'sending', last_send_error: nil, rfc_message_id: nil)
     end
 
     it 'does not send when the feature is taken away while google answers' do
@@ -441,10 +671,10 @@ RSpec.describe SendOutgoingMessageJob do
     end
 
     it 'keeps the doubt of an earlier attempt when the conditions are gone' do
-      draft.update_columns(rfc_message_id: '<old@x>')
+      draft.update_columns(rfc_message_id: '<old@x>', send_generation: 1)
       enrollment.destroy!
 
-      perform
+      described_class.new.perform(draft.id, draft.send_generation)
 
       expect(draft.reload.last_send_error).to include('may not send mail').and end_with(described_class::IN_DOUBT)
       expect(draft.rfc_message_id).to eq('<old@x>')

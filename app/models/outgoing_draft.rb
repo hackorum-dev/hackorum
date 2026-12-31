@@ -42,10 +42,33 @@ class OutgoingDraft < ApplicationRecord
   def sent?    = status == STATUS_SENT
   def active?  = idle? || sending?
 
+  # Use the same loaded files for encoding and for completion after Gmail.
+  def ordered_files = draft_attachments.to_a.sort_by(&:id)
+
   def attachment_bytes = draft_attachments.sum(:byte_size)
 
   # changes with every edit of the text or the files
   def version = updated_at.utc.iso8601(6)
+
+  # A session lock lets the reset job skip a slow send without keeping a
+  # transaction open while Gmail answers.
+  def self.with_send_lock(id, generation, wait: true)
+    uncached do
+      AdvisoryLock.with_lock("outgoing_draft:#{id}", wait: wait) do
+        draft = sending.find_by(id: id, send_generation: generation)
+        yield draft if draft
+      end
+    end
+  end
+
+  # A reconnect loses the session lock. Check ownership again with each write.
+  def with_current_send
+    self.class.transaction do
+      current = self.class.sending.lock.find_by(id: id, send_generation: send_generation,
+                                               sending_started_at: sending_started_at)
+      yield current if current
+    end
+  end
 
   # The login to send with. It goes by the address, not by the login the draft was made with.
   # Uncached: the conditions can change in another process while a job or request runs.

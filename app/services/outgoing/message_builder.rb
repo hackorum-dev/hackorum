@@ -4,7 +4,7 @@ require "set"
 
 module Outgoing
   class MessageBuilder
-    Result = Struct.new(:encoded, :message_id, :subject, :recipient,
+    Result = Struct.new(:encoded, :message_id, :subject, :recipient, :recipients,
                         keyword_init: true)
     DEFAULT_DOMAIN = "hackorum.dev"
 
@@ -27,7 +27,8 @@ module Outgoing
       end
       mail.cc = recipients.cc if recipients.cc.any?
 
-      attachments = draft.draft_attachments.order(:id).to_a
+      draft.draft_attachments.reset
+      attachments = draft.ordered_files
       if attachments.empty?
         mail.body draft.body
         mail.content_type "text/plain; charset=UTF-8"
@@ -46,7 +47,7 @@ module Outgoing
       mail.references  = build_references(draft.reply_to_message)
 
       Result.new(encoded: mail.encoded, message_id: msg_id,
-                 subject: draft.subject, recipient: recipients.all.join(", "))
+                 subject: draft.subject, recipients: recipients, recipient: recipients.all.join(", "))
     end
 
     def self.build_references(parent)

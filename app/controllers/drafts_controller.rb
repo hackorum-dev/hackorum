@@ -49,10 +49,12 @@ class DraftsController < ApplicationController
   end
 
   def update
-    return head :conflict if @draft.sending?
-    @draft.assign_attributes(draft_params)
-    @draft.last_edited_via_token = nil if @draft.changed?
-    @draft.save!
+    @draft.with_lock do
+      return head :conflict unless @draft.idle?
+      @draft.assign_attributes(draft_params)
+      @draft.last_edited_via_token = nil if @draft.changed?
+      @draft.save!
+    end
     response.headers["X-Draft-Version"] = @draft.version
     head :no_content
   end
@@ -99,6 +101,7 @@ class DraftsController < ApplicationController
         authorized.call
         @draft.update!(
           status: OutgoingDraft::STATUS_SENDING,
+          send_generation: @draft.send_generation + 1,
           sending_started_at: Time.current,
           last_send_error: nil
         )
@@ -112,7 +115,7 @@ class DraftsController < ApplicationController
       # (success), reset to idle with last_send_error (permanent), or still in
       # sending status (transient — retry_on rescued and re-enqueued the job).
       # The composer partial renders a "Sending…" placeholder for that last case.
-      SendOutgoingMessageJob.perform_now(@draft.id)
+      SendOutgoingMessageJob.perform_now(@draft.id, @draft.send_generation)
     end
     redirect_to topic_path(@draft.topic, anchor: "message-#{@draft.reply_to_message_id}")
   rescue OutgoingDraft::NotSendable => e

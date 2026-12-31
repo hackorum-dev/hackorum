@@ -2,12 +2,12 @@ class ResetStaleSendingDraftsJob < ApplicationJob
   queue_as :default
 
   def perform
-    OutgoingDraft.stale_sending.find_each do |draft|
-      draft.update!(
-        status: OutgoingDraft::STATUS_IDLE,
-        last_send_error: "Send was stuck — please try again",
-        sending_started_at: nil
-      )
+    OutgoingDraft.stale_sending.select(:id, :send_generation, :sending_started_at).find_each do |stale|
+      OutgoingDraft.with_send_lock(stale.id, stale.send_generation, wait: false) do |draft|
+        next unless draft.sending_started_at == stale.sending_started_at
+
+        SendOutgoingMessageJob.reopen(draft, "Send was stuck.")
+      end
     end
   end
 end

@@ -281,17 +281,37 @@ RSpec.describe DraftsController, type: :request do
   end
 
   describe 'POST /drafts/:id/send_now' do
+    include ActiveJob::TestHelper
+
     let(:draft) {
       create(:outgoing_draft, user: user, topic: topic,
              reply_to_message: parent, identity: identity, sender_alias: sender)
     }
 
     it 'transitions to sending and runs the job inline' do
-      expect(SendOutgoingMessageJob).to receive(:perform_now).with(draft.id)
+      expect(SendOutgoingMessageJob).to receive(:perform_now).with(draft.id, 1)
       post send_now_draft_path(draft), params: { version: draft.version }
       draft.reload
       expect(draft.status).to eq('sending')
+      expect(draft.send_generation).to eq(1)
       expect(draft.sending_started_at).not_to be_nil
+    end
+
+    it 'ignores a queued retry after reset even during a new send' do
+      with_env('HACKORUM_DEV_REPLY_TO' => 'test@example.com') do
+        expect(Gmail::SendClient).to receive(:send_raw).twice.and_raise(Gmail::TransientError)
+        post send_now_draft_path(draft), params: { version: draft.version }
+        retry_job = enqueued_jobs.find { |job| job[:job] == SendOutgoingMessageJob }
+        expect(retry_job).to be_present
+
+        travel 21.minutes do
+          ResetStaleSendingDraftsJob.perform_now
+          expect(draft.reload).to be_idle
+          post send_now_draft_path(draft), params: { version: draft.version }
+          expect(draft.reload).to be_sending
+          expect { ActiveJob::Base.execute(retry_job) }.not_to change { draft.reload.attributes }
+        end
+      end
     end
 
     it 'refuses without the feature and says so, the draft stays' do
