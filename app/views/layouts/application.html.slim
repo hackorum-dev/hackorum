@@ -165,7 +165,7 @@ html data-theme="light"
           - flash.each do |type, message|
             .flash class=type data-controller="flash"
               = flash_icon(type)
-              span.flash-message = message
+              span.flash-message = flash_message(message)
               button.flash-close type="button" aria-label="Dismiss message" data-action="flash#dismiss" x
           = yield
     - else
@@ -173,6 +173,6 @@ html data-theme="light"
         - flash.each do |type, message|
           .flash class=type data-controller="flash"
             = flash_icon(type)
-            span.flash-message = message
+            span.flash-message = flash_message(message)
             button.flash-close type="button" aria-label="Dismiss message" data-action="flash#dismiss" x
         = yield

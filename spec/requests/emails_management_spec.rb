@@ -526,11 +526,11 @@ RSpec.describe 'Emails management', type: :request do
       sign_in(email: 'me@example.com')
 
       expect {
-        delete settings_email_path(secondary)
+        delete address_settings_email_path(secondary)
       }.to change { Alias.count }.by(-1)
 
       expect(response).to redirect_to(settings_account_path)
-      expect(flash[:notice]).to eq('Alias removed.')
+      expect(flash[:notice]).to include('other@example.com was removed')
       expect(Alias.find_by(id: secondary.id)).to be_nil
     end
 
@@ -546,7 +546,7 @@ RSpec.describe 'Emails management', type: :request do
       }.not_to change { user.person.aliases.count }
 
       expect(response).to redirect_to(settings_account_path)
-      expect(flash[:alert]).to match(/message history/)
+      expect(flash[:alert]).to match(/draft uses/)
     end
 
     it 'blocks removing alias with CC mentions' do
@@ -565,7 +565,7 @@ RSpec.describe 'Emails management', type: :request do
       }.not_to change { user.person.aliases.count }
 
       expect(response).to redirect_to(settings_account_path)
-      expect(flash[:alert]).to match(/message history/)
+      expect(flash[:alert]).to match(/draft uses/)
     end
 
     it 'blocks removing primary alias' do

@@ -52,6 +52,10 @@ module Drafts
     # in a savepoint: a unique violation must not abort the caller's transaction
     def create(identity, sender, text)
       draft = OutgoingDraft.transaction(requires_new: true) do
+        # the address can be removed meanwhile
+        User.lock(TeamRoster::USER_LOCK).find(@user.id)
+        raise NoSendIdentity unless Identity.uncached { @user.identities.send_authorized.exists?(id: identity.id) }
+
         @user.outgoing_drafts.create!(
           topic: @parent.topic,
           reply_to_message: @parent,

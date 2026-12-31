@@ -29,6 +29,26 @@ class Alias < ApplicationRecord
   scope :with_sent_messages, -> { where("sender_count > 0") }
   scope :mention_only, -> { where(sender_count: 0) }
 
+  def same_address?(other)
+    email.to_s.strip.casecmp?(other&.email.to_s.strip)
+  end
+
+  def in_use?
+    sender_count.positive? || Message.exists?(sender_id: id) || Mention.exists?(alias_id: id) ||
+      OutgoingDraft.exists?(sender_alias_id: id)
+  end
+
+  # Takes it away from its account. What is still used stays on the person.
+  def release!
+    return detach! if in_use?
+
+    begin
+      self.class.transaction(requires_new: true) { delete }
+    rescue ActiveRecord::InvalidForeignKey
+      detach!
+    end
+  end
+
   def mention_only?
     sender_count == 0
   end
@@ -123,6 +143,10 @@ class Alias < ApplicationRecord
   end
 
   private
+
+  def detach!
+    update_columns(user_id: nil, verified_at: nil)
+  end
 
   def queue_person_id_propagation
     return unless person_id.present?

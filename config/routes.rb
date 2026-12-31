@@ -251,6 +251,7 @@ Rails.application.routes.draw do
     patch "password/current", to: "passwords#update_current", as: :update_current_password
     resources :emails, only: [ :create, :destroy ] do
       post :primary, on: :member
+      delete :address, on: :member
     end
     resources :identities, only: [ :destroy ]
     delete "send_auth/:identity_id", to: "send_auth#destroy", as: :send_auth

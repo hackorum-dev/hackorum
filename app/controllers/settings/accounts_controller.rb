@@ -13,6 +13,9 @@ module Settings
 
       # Preload mention counts (CC/TO) for all aliases
       alias_ids = @aliases.map(&:id)
+      @names_in_drafts = OutgoingDraft.where(sender_alias_id: alias_ids).distinct.pluck(:sender_alias_id).to_set
+      # address => its verified names
+      @verified = @aliases.select { |al| al.user_id == current_user.id && al.verified_at }.group_by { |al| al.email.strip.downcase }
       @mention_counts = alias_ids.any? ? Mention.where(alias_id: alias_ids).group(:alias_id).count : {}
     end
 

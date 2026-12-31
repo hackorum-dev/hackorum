@@ -387,6 +387,165 @@ RSpec.describe "Access to an account", type: :request do
     end
   end
 
+  describe "removing an address" do
+    let!(:work) { create(:alias, user: user, person: user.person, name: "Owner", email: "work@example.com", verified_at: 1.day.ago) }
+    let(:other_name) { create(:alias, user: user, person: user.person, name: "O.", email: "Work@example.com ", verified_at: 1.day.ago) }
+
+    before do
+      allow(OAuth::GoogleHttp).to receive(:post_form)
+      sign_in
+    end
+
+    it "removes all its names, keeps the used ones on the profile", :aggregate_failures do
+      message = create(:message, sender: work, sender_person_id: user.person_id)
+      other_name
+      browser = open_session
+      sign_in(browser: browser)
+
+      delete address_settings_email_path(other_name)
+
+      expect(flash[:notice]).to include("work@example.com was removed")
+      expect(Alias.exists?(other_name.id)).to be(false)
+      expect(work.reload).to have_attributes(person_id: user.person_id, user_id: nil, verified_at: nil)
+      expect(message.reload.sender).to eq(work)
+      expect(Alias.claimed_by_other?("work@example.com", create(:user))).to be(true)
+      expect(signed_in?).to be(true)
+      expect(response.body).to include("work@example.com")
+      expect(signed_in?(browser)).to be(false)
+      delete session_path
+      post session_path, params: { email: "work@example.com", password: "oldsecret" }
+      expect(session[:user_id]).to be_nil
+    end
+
+    it "ends the open links to it, also when it is added again", :aggregate_failures do
+      _, reset = UserToken.issue!(purpose: "reset_password", user: user, email: "work@example.com")
+      _, add = UserToken.issue!(purpose: "add_alias", user: user, email: "work@example.com")
+      _, stays = UserToken.issue!(purpose: "reset_password", user: user, email: "me@example.com")
+
+      delete address_settings_email_path(work)
+      create(:alias, user: user, person: user.person, email: "work@example.com", verified_at: Time.current)
+
+      expect(UserToken.find_usable(reset)).to be_nil
+      expect(UserToken.find_usable(add)).to be_nil
+      expect(UserToken.find_usable(stays)).to be_present
+      get edit_password_path(token: reset)
+      expect(response).to redirect_to(new_password_path)
+    end
+
+    it "makes the address that was verified first the primary one" do
+      newer = create(:alias, user: user, person: user.person, email: "newer@example.com", verified_at: 1.hour.ago)
+      expect(user.person.reload.default_alias).to eq(address)
+      create(:message, sender: address, sender_person_id: user.person_id)
+
+      delete address_settings_email_path(address)
+
+      expect(user.person.reload.default_alias).to eq(work)
+      expect(flash[:notice]).to include("Your primary address is work@example.com now")
+      expect(newer.reload.verified_at).to be_present
+    end
+
+    it "revokes the authorization to send, the Google login stays", :aggregate_failures do
+      identity = create(:identity, user: user, email: "work@example.com", refresh_token: "r")
+      mine = create(:identity, user: user, email: "me@example.com", refresh_token: "mine")
+
+      delete address_settings_email_path(work)
+
+      expect(flash[:notice]).to include("Google login with this address is still connected")
+      expect(identity.reload.refresh_token).to be_nil
+      expect(mine.reload.refresh_token).to eq("mine")
+      expect(OAuth::GoogleHttp).to have_received(:post_form).once.with(Identity::REVOKE_URL, token: "r")
+    end
+
+    it "refuses the last verified address and one that is not verified", :aggregate_failures do
+      archive = create(:alias, person: user.person, email: "archive@example.com")
+      delete address_settings_email_path(archive)
+      expect(flash[:alert]).to include("not a verified address")
+      delete address_settings_email_path(work)
+      delete address_settings_email_path(address)
+      expect(flash[:alert]).to include("last verified address")
+      expect(user.verified_address?("me@example.com")).to be(true)
+    end
+
+    it "refuses an address of an unsent draft and links to it" do
+      sent = create(:outgoing_draft, user: user, sender_alias: work, status: "sent")
+      draft = create(:outgoing_draft, user: user, sender_alias: work, status: "sending")
+
+      delete address_settings_email_path(work)
+      expect(user.verified_address?("work@example.com")).to be(true)
+      follow_redirect!
+      expect(response.body).to include(%(href="#{draft_path(draft)}"))
+
+      draft.delete
+      delete address_settings_email_path(work)
+      expect(work.reload.verified_at).to be_nil
+      expect(sent.reload.sender_alias).to eq(work)
+    end
+
+    it "refuses it without another way to sign in" do
+      user.update_columns(password_digest: nil)
+      allow_any_instance_of(ApplicationController).to receive(:session_current?).and_return(true)
+      allow_any_instance_of(ApplicationController).to receive(:current_user).and_return(user)
+      delete address_settings_email_path(work)
+      expect(flash[:alert]).to include("no way to sign in")
+      expect(work.reload.verified_at).to be_present
+    end
+
+    it "needs a confirmation" do
+      travel(11.minutes) { delete address_settings_email_path(work) }
+      expect(response).to redirect_to(settings_confirmation_path)
+      expect(work.reload.verified_at).to be_present
+    end
+
+    it "removes a single name without a confirmation", :aggregate_failures do
+      other_name
+      travel 11.minutes do
+        delete settings_email_path(other_name)
+        expect(Alias.exists?(other_name.id)).to be(false)
+        expect(signed_in?).to be(true)
+        delete settings_email_path(work)
+        expect(flash[:alert]).to include("only name of a verified address")
+      end
+    end
+
+    it "keeps a single name that a draft uses" do
+      other_name
+      create(:outgoing_draft, user: user, sender_alias: other_name)
+      delete settings_email_path(other_name)
+      expect(flash[:alert]).to include("draft uses")
+      expect(Alias.exists?(other_name.id)).to be(true)
+    end
+
+    it "needs a confirmation to make another address the primary one, not for a name", :aggregate_failures do
+      name = create(:alias, user: user, person: user.person, name: "Me", email: "ME@example.com", verified_at: 1.day.ago)
+      travel 11.minutes do
+        post primary_settings_email_path(name)
+        expect(user.person.reload.default_alias).to eq(name)
+        post primary_settings_email_path(work)
+        expect(response).to redirect_to(settings_confirmation_path)
+        expect(user.person.reload.default_alias).to eq(name)
+        confirm
+        post primary_settings_email_path(work)
+        expect(user.person.reload.default_alias).to eq(work)
+      end
+    end
+
+    it "makes no draft with an address that was removed meanwhile" do
+      create(:user_feature, user: user, feature: "email_sending")
+      identity = create(:identity, user: user, email: "work@example.com", refresh_token: "r")
+      creator = Drafts::Creator.new(user: user, reply_to_message: create(:message))
+      allow(creator).to receive(:quoted) { identity.take_grant! && "" }
+      expect { creator.call }.to raise_error(Drafts::Creator::NoSendIdentity)
+      expect(user.outgoing_drafts).to be_empty
+    end
+  end
+
+  it "tells an account without a verified address to add one" do
+    sign_in
+    address.update_columns(verified_at: nil)
+    get settings_account_path
+    expect(response.body).to include("has no verified address")
+  end
+
   it "signs in only with an address that is verified" do
     create(:alias, user: user, person: user.person, email: "old@example.com", verified_at: nil)
     post session_path, params: { email: "old@example.com", password: "oldsecret" }

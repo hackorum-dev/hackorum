@@ -68,6 +68,14 @@ class User < ApplicationRecord
     aliases.verified.by_email(email).exists?
   end
 
+  # The best name of the address that was verified first.
+  def oldest_verified_alias(except: nil)
+    scope = aliases.verified.where(person_id: person_id)
+    scope = scope.where.not(id: Alias.by_email(except)) if except
+    first = scope.order(:verified_at, :id).first
+    first && scope.by_email(first.email).min_by { |al| [ -al.name_rank, -al.sender_count, al.created_at, al.id ] }
+  end
+
   # Under the lock of the account. Without the login or the address that goes away.
   def sign_in_way_left?(without_identity: nil, without_address: nil)
     return true if identities.where.not(id: without_identity).exists?

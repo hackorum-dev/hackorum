@@ -53,32 +53,63 @@ module Settings
       redirect_to settings_account_path, notice: "Verification email sent."
     end
 
+    # one name, the address stays
     def destroy
-      al = current_user.person.aliases.find(params[:id])
-
-      if current_user.person&.default_alias_id == al.id
-        return redirect_to settings_account_path, alert: "Cannot remove primary alias."
-      end
-
-      mention_count = Mention.where(alias_id: al.id).count
-      if al.sender_count > 0 || mention_count > 0
-        return redirect_to settings_account_path, alert: "Cannot remove alias with message history."
-      end
-
       change_access do |authorized|
+        al = current_user.person.aliases.find(params[:id])
+        check_name!(al)
         authorized.call
         al.destroy!
       end
       redirect_to settings_account_path, notice: "Alias removed."
     end
 
-    def primary
-      al = current_user.person.aliases.find(params[:id])
-      change_access do |authorized|
+    def address
+      email = current_user.person.aliases.find(params[:id]).email
+      result = nil
+      EmailClaimLock.with_lock(email, target_user: current_user) do |normalized_email, authorized|
+        verify_access!(confirmed: true)
+        removal = AddressRemoval.new(current_user, normalized_email)
+        removal.check!
         authorized.call
-        current_user.person&.update!(default_alias_id: al.id)
+        result = removal.call
+      end
+      renew_session
+      result.refresh_tokens.each { |token| Identity.revoke_remotely(token) }
+      redirect_to settings_account_path, notice: removed_notice(result)
+    rescue AddressRemoval::Refused => e
+      alert = e.message
+      alert = { text: alert, label: "Open the draft", path: draft_path(e.draft) } if e.draft
+      redirect_to settings_account_path, alert: alert
+    end
+
+    def primary
+      change_access do |authorized|
+        person = current_user.person.lock!
+        al = person.aliases.find(params[:id])
+        verify_access!(confirmed: true) unless al.same_address?(person.default_alias)
+        authorized.call
+        person.update!(default_alias_id: al.id)
       end
       redirect_to settings_account_path, notice: "Primary email updated."
+    end
+
+    private
+
+    def check_name!(al)
+      raise AccountAccess::Refused, "Cannot remove primary alias." if current_user.person.default_alias_id == al.id
+      raise AccountAccess::Refused, "Cannot remove a name that a message, mention or draft uses." if al.in_use?
+      return unless current_user.verified_address?(al.email)
+      return if current_user.aliases.verified.by_email(al.email).where.not(id: al.id).exists?
+
+      raise AccountAccess::Refused, "This is the only name of a verified address, remove the address instead."
+    end
+
+    def removed_notice(result)
+      parts = [ "#{result.email} was removed, you are signed out everywhere else." ]
+      parts << "Your primary address is #{result.new_primary.email} now." if result.new_primary
+      parts << "The Google login with this address is still connected." if result.google_login
+      parts.join(" ")
     end
   end
 end

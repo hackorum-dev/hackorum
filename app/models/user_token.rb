@@ -37,6 +37,12 @@ class UserToken < ApplicationRecord
               .update_all(consumed_at: now, updated_at: now)
   end
 
+  # all open links of the account to an address
+  def self.end_links!(user, email)
+    now = Time.current
+    unconsumed.where(user: user).for_email(email).update_all(consumed_at: now, updated_at: now)
+  end
+
   def self.end_password_resets!(user)
     now = Time.current
     unconsumed.where(purpose: "reset_password", user: user).update_all(consumed_at: now, updated_at: now)

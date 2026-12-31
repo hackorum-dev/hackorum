@@ -94,28 +94,14 @@ class AccountDeletionService
 
   def handle_aliases(person)
     Alias.where(user_id: user.id).find_each do |al|
-      if in_archive?(al)
-        al.update_columns(user_id: nil, verified_at: nil)
-      else
-        Person.where(default_alias_id: al.id).update_all(default_alias_id: nil)
-        delete_or_detach(al)
-      end
+      Person.where(default_alias_id: al.id).update_all(default_alias_id: nil) unless al.in_use?
+      al.release!
     end
 
     if person && person.reload.default_alias_id.nil?
       fallback = person.aliases.order(sender_count: :desc).first
       person.update_columns(default_alias_id: fallback.id) if fallback
     end
-  end
-
-  def in_archive?(al)
-    al.sender_count.positive? || Message.exists?(sender_id: al.id) || Mention.exists?(alias_id: al.id)
-  end
-
-  def delete_or_detach(al)
-    ActiveRecord::Base.transaction(requires_new: true) { al.delete }
-  rescue ActiveRecord::InvalidForeignKey
-    al.update_columns(user_id: nil, verified_at: nil)
   end
 
   def delete_person(person)

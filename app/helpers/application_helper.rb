@@ -136,6 +136,14 @@ module ApplicationHelper
     end
   end
 
+  # text, or a hash that has a link too
+  def flash_message(message)
+    return message unless message.is_a?(Hash)
+
+    message = message.with_indifferent_access
+    safe_join([ message[:text], link_to(message[:label], message[:path]) ], " ")
+  end
+
   def flash_icon(type)
     icon_class = case type.to_s
     when "alert"   then "fa-solid fa-triangle-exclamation"
