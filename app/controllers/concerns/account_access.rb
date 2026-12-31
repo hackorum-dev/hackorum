@@ -41,9 +41,10 @@ module AccountAccess
   end
 
   # under the lock of the account
-  def verify_access!(confirmed: false, admin: false)
+  def verify_access!(confirmed: false, admin: false, feature: nil)
     raise SessionEnded unless session_current?
     raise NotAdmin if admin && !current_user.admin?
+    raise Refused, "Not authorized." if feature && !current_user.has_feature?(feature)
     raise ConfirmationMissing if confirmed && !recently_confirmed?
   end
 

@@ -16,6 +16,7 @@ class AgenticReviewModerationsController < ApplicationController
   def disable
     reviewer = AgenticReviewer.find(params[:id])
     change_access(admin: true) do |authorized|
+      reviewer.lock!
       authorized.call
       reviewer.disable!(by: current_user)
     end
@@ -25,6 +26,7 @@ class AgenticReviewModerationsController < ApplicationController
   def enable
     reviewer = AgenticReviewer.find(params[:id])
     change_access(admin: true) do |authorized|
+      reviewer.lock!
       authorized.call
       reviewer.enable!(by: current_user)
     end

@@ -12,6 +12,62 @@ RSpec.describe "Settings::AgenticReviewers", type: :request do
     AgenticReviewer.create!(user: owner, name: name, category_colors: colors)
   end
 
+  # Another request changes something after this one read the account. Not over ActiveRecord, that would empty the query cache.
+  def before_the_lock(sql)
+    allow(User).to receive(:lock_accounts).and_wrap_original do |original, *users|
+      ActiveRecord::Base.connection.raw_connection.exec(sql)
+      original.call(*users)
+    end
+  end
+
+  describe "what is taken away while the request runs" do
+    let(:foreign) { make_reviewer(create(:user)) }
+    let(:own) { make_reviewer(with_feature(user)) }
+
+    it "does not change reviewers of others without the admin rights", :aggregate_failures do
+      user.update!(admin: true)
+      token = ApiToken.issue!(user: foreign.user, name: "runner", agentic_reviewer: foreign).first
+      sign_in_as(user)
+      before_the_lock("UPDATE users SET admin = false WHERE id = #{user.id}")
+      requests = [
+        -> { post disable_settings_agentic_reviewer_path(foreign) },
+        -> { post enable_settings_agentic_reviewer_path(foreign) },
+        -> { delete settings_agentic_reviewer_token_path(foreign, token) }
+      ]
+      requests.each do |request|
+        user.update_columns(admin: true)
+        expect { request.call }.not_to change { [ foreign.reload.attributes, token.reload.revoked_at ] }
+        expect(response).to redirect_to(root_path)
+      end
+    end
+
+    it "neither creates a token nor enables a reviewer without the feature", :aggregate_failures do
+      own.disable!(by: user)
+      sign_in_as(user)
+      before_the_lock("DELETE FROM user_features")
+      requests = [
+        -> { post settings_agentic_reviewer_tokens_path(own), params: { name: "runner" } },
+        -> { post enable_settings_agentic_reviewer_path(own) }
+      ]
+      requests.each do |request|
+        UserFeature.find_or_create_by!(user: user, feature: "agentic_reviews")
+        expect { request.call }.not_to change { [ own.reload.disabled_at, ApiToken.count, AccessMail.count ] }
+        expect(response).to redirect_to(settings_agentic_reviewers_path)
+        expect(flash[:alert]).to eq("Not authorized.")
+      end
+    end
+
+    it "does not lift what an admin disabled meanwhile" do
+      own.disable!(by: user)
+      admin = create(:user, admin: true)
+      sign_in_as(user)
+      before_the_lock("UPDATE agentic_reviewers SET disabled_by_id = #{admin.id}")
+      post enable_settings_agentic_reviewer_path(own)
+      expect(flash[:alert]).to eq("Only an admin can enable this reviewer.")
+      expect(own.reload.disabled_at).to be_present
+    end
+  end
+
   it "redirects guests to sign in" do
     get settings_agentic_reviewers_path
     expect(response).to redirect_to(new_session_path)

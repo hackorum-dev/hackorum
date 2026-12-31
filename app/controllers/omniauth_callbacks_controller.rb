@@ -73,7 +73,7 @@ class OmniauthCallbacksController < ApplicationController
 
     outcome = nil
     EmailClaimLock.with_lock(email, target_user: current_user) do |normalized_email, authorized|
-      verify_access!
+      verify_access!(feature: :email_sending)
 
       if Alias.claimed_by_other?(normalized_email, current_user)
         outcome = :claimed

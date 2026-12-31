@@ -42,7 +42,8 @@ module Settings
     end
 
     def disable
-      change_access do |authorized|
+      change_access(admin: !own_reviewer?) do |authorized|
+        @reviewer.lock!
         authorized.call
         @reviewer.disable!(by: current_user)
       end
@@ -52,7 +53,8 @@ module Settings
     end
 
     def enable
-      change_access do |authorized|
+      change_access(admin: !own_reviewer?, feature: :agentic_reviews) do |authorized|
+        @reviewer.lock!
         authorized.call
         @reviewer.enable!(by: current_user)
       end
@@ -62,6 +64,8 @@ module Settings
     end
 
     private
+
+    def access_page = settings_agentic_reviewers_path
 
     def load_reviewer
       @reviewer = agentic_reviewer_scope.find(params[:id])

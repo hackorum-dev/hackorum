@@ -170,6 +170,17 @@ RSpec.describe "Access to an account", type: :request do
       end
     end
 
+    it "stores no authorization to send when the feature is removed meanwhile", :aggregate_failures do
+      create(:user_feature, user: user, feature: "email_sending")
+      sign_in
+      before_the_lock { ActiveRecord::Base.connection.raw_connection.exec("DELETE FROM user_features") }
+
+      expect { return_from_google("send=1") }.not_to change { [ Identity.with_stored_tokens.count, AccessMail.count ] }
+
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:alert]).to eq("Not authorized.")
+    end
+
     it "does not sign in with a login that was disconnected meanwhile" do
       mock_google_oauth(uid: "mine", email: "me@example.com")
       allow(User).to receive(:active).and_wrap_original do |original|

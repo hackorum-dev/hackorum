@@ -27,6 +27,8 @@ module Settings
       current_user.agentic_reviewers
     end
 
+    def own_reviewer? = @reviewer.user_id == current_user.id
+
     def active_settings_section
       :account
     end

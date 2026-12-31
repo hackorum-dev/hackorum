@@ -12,7 +12,7 @@ module Settings
         return redirect_to settings_agentic_reviewers_path, alert: "Unknown expiry."
       end
 
-      change_access do |authorized|
+      change_access(feature: :agentic_reviews) do |authorized|
         @reviewer.lock!
         if @reviewer.api_tokens.active.count < ApiToken::MAX_PER_USER
           allow_change!(:token_change_times, authorized)
@@ -31,7 +31,7 @@ module Settings
     end
 
     def destroy
-      change_access do |authorized|
+      change_access(admin: !own_reviewer?) do |authorized|
         token = @reviewer.api_tokens.where(revoked_at: nil).find(params[:id])
         authorized.call
         token.revoke!
