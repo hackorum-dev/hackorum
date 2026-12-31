@@ -61,6 +61,19 @@ RSpec.describe PatchsetArchive do
       expect(names.uniq.size).to eq(names.size)
     end
 
+    it "keeps an empty patch as an empty file" do
+      create(:attachment, :patch_file, message: patch_message, file_name: "0003-empty.patch", body: "")
+      create(:attachment, :patch_file, message: patch_message, file_name: "0004-null.patch", body: nil)
+
+      sizes = {}
+      Zlib::GzipReader.wrap(StringIO.new(result[:data])) do |gz|
+        Gem::Package::TarReader.new(gz) { |tar| tar.each { |e| sizes[e.full_name] = e.header.size } }
+      end
+
+      expect(sizes).to include("0003-empty.patch" => 0, "0004-null.patch" => 0)
+      expect(sizes["0001-foo.patch"]).to be_positive
+    end
+
     it "returns nil when the message has no patch attachments" do
       bare = create(:message, topic: topic, sender: creator)
       expect(described_class.build(message: bare, attachment_number: 1)).to be_nil

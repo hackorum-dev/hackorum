@@ -19,7 +19,7 @@ class PatchsetArchive
         end
         used = Set["hackorum.json"]
         patches.each_with_index do |patch, idx|
-          content = patch.decoded_body
+          content = patch.decoded_body.to_s
           tar.add_file_simple(entry_name(patch.file_name, idx, used), 0644, content.bytesize) do |io|
             io.write(content)
           end
