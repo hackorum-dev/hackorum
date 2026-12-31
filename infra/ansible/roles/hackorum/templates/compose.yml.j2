@@ -98,7 +98,14 @@ services:
       CI_REPO_DIR: /ci/repo
       CI_WORKTREE_DIR: /ci/worktree
       HACKORUM_PG_REPO: /ci/repo
-      GIT_SSH_COMMAND: ssh -i /root/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new
+      HACKORUM_DEPLOY_KEY_DEST: /tmp/ssh/deploy_key
+      # an image from before the app had its own user runs as root, git needs this there
+      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_KEY_0: safe.directory
+      GIT_CONFIG_VALUE_0: /ci/repo
+      GIT_CONFIG_KEY_1: safe.directory
+      GIT_CONFIG_VALUE_1: /ci/worktree
+      GIT_SSH_COMMAND: ssh -i /tmp/ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/tmp/ssh/known_hosts
     volumes:
       - {{ bulk_root }}/hackorum/ci:/ci
       - {{ hackorum_root }}/secrets/ci_deploy_key:/run/hackorum_deploy_key:ro

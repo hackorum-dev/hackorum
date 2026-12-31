@@ -201,6 +201,8 @@ services:
     # reaps what a killed git leaves behind
     init: true
     build: ..
+    # the volume and /root/.ssh belong to root here
+    user: "0:0"
     logging: *logging-default
     env_file: .env
     entrypoint: ["./bin/orchestrator-entrypoint"]

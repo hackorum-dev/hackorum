@@ -5,7 +5,7 @@
 - name: Flush platform handlers
   ansible.builtin.meta: flush_handlers
 
-- name: Hackorum-mail group (web/jobs write dms config, mailserver reads it)
+- name: Hackorum-mail group (jobs writes dms config, mailserver reads it)
   ansible.builtin.group:
     name: hackorum-mail
     gid: 1500
@@ -22,7 +22,6 @@
     - { path: "{{ hackorum_root }}/postgres/init" }
     - { path: "{{ hackorum_root }}/data/postgres", owner: "999", group: "999", mode: "0700" }
     - { path: "{{ hackorum_root }}/data/mail-state" }
-    - { path: "{{ hackorum_root }}/data/lineage_bundles" }
     - { path: "{{ hackorum_root }}/data/roundcube", owner: "33", group: "33", mode: "0750" }
     - { path: "{{ hackorum_root }}/dms/config", group: hackorum-mail, mode: "2775" }
     - { path: "{{ hackorum_root }}/dms/config/rspamd", group: hackorum-mail, mode: "2775" }
@@ -32,7 +31,17 @@
     - { path: "{{ hackorum_dumps_root }}/daily", mode: "0750" }
     - { path: "{{ hackorum_dumps_root }}/public" }
     - { path: "{{ hackorum_dumps_root }}/private", mode: "0750" }
-    - { path: "{{ bulk_root }}/hackorum/ci" }
+
+- name: User of the app containers
+  ansible.builtin.import_tasks: user.yml
+
+# create only: deploy.yml changes the owner once the old containers are stopped
+- name: Dirs of the app
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    mode: "0755"
+  loop: "{{ hackorum_app_dirs }}"
 
 # create only: DMS chowns /var/mail (5000) and /var/log/mail (syslog) on every start
 - name: Mail data dirs
@@ -47,7 +56,8 @@
   ansible.builtin.copy:
     content: "{{ ci_deploy_ssh_private_key | trim }}\n"
     dest: "{{ hackorum_root }}/secrets/ci_deploy_key"
-    mode: "0600"
+    owner: hackorum-app
+    mode: "0400"
   when: orchestrator_enabled
   no_log: true
 

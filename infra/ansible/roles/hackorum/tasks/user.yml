@@ -1,0 +1,14 @@
+# same uid as in the Dockerfile
+- name: Group of the app containers
+  ansible.builtin.group:
+    name: hackorum-app
+    gid: "{{ hackorum_app_uid }}"
+
+- name: User of the app containers
+  ansible.builtin.user:
+    name: hackorum-app
+    uid: "{{ hackorum_app_uid }}"
+    group: hackorum-app
+    home: /nonexistent
+    create_home: false
+    shell: /usr/sbin/nologin

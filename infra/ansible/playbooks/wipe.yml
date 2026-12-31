@@ -13,6 +13,12 @@
           - confirm_wipe is defined and confirm_wipe == inventory_hostname
         fail_msg: "wipe is staging only and needs -e confirm_wipe=<inventory hostname>"
 
+    # a taken uid stops here, before anything is deleted
+    - name: User of the app containers
+      ansible.builtin.import_role:
+        name: hackorum
+        tasks_from: user
+
     - name: Wipe marker (restore timer skips while this is fresh)
       ansible.builtin.file:
         path: "{{ platform_root }}/restic/.wipe-in-progress"

@@ -147,8 +147,15 @@ Caddy access logs: `/srv/bulk/logs/caddy/access.log`, rolled at 250MiB, 100 kept
 - Textfile metrics go in `/srv/platform/textfile`, written atomically (tmp file + mv).
   Metric names are listed in `roles/platform/files/rules/backup.yml`.
 
-### Secrets and networks of the app
+### User, secrets and networks of the app
 
+- The app containers run as uid 1600 (`hackorum-app` on the host, `hackorum_app_uid`), not as root.
+  It owns `/srv/bulk/hackorum/ci`, `/srv/hackorum/data/lineage_bundles` and `/srv/hackorum/secrets/ci_deploy_key`.
+  A deploy gives it files that belong to somebody else there. `docker compose exec -u 0 <service> sh` is a root shell.
+  If somebody else has the uid or gid, every playbook that deploys stops before it writes anything.
+- The app user has no home, so `bin/rails console` warns that `/nonexistent` is not a directory. This is fine.
+- Back to a version from before that: `scope=site`, then `chown -hR 0:0 /srv/bulk/hackorum/ci` and
+  `docker compose restart orchestrator`. An older image alone needs nothing.
 - Env files in `/srv/hackorum/compose`: `app.env` (all app containers), `web_jobs.env`, `web.env`, `imap.env`,
   `orchestrator.env`. `.env` is only for the variables in `compose.yml`, no container gets it.
   A new secret goes into the smallest file that works.
@@ -362,6 +369,7 @@ Set WORK to the absolute path of a private writable directory for the
 manifest and plans, and ARCHIVES to a separate directory of trusted mbox
 files. Keep both outside the web root and published dumps. Only an operator
 who can inspect the originals should run this. Keep the output private.
+The container runs as uid 1600, so first `sudo chown -R 1600:1600 "$WORK" "$ARCHIVES"`.
 
     repair_mail() {
       sudo env IMAGE_TAG="${TAG:?}" docker compose -f /srv/hackorum/compose/compose.yml \

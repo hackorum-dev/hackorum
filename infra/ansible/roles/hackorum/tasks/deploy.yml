@@ -16,6 +16,9 @@
     quiet: true
     fail_msg: "{{ hackorum_compose }} is from another version, run scope=site"
 
+- name: User of the app containers
+  ansible.builtin.import_tasks: user.yml
+
 - name: Env files
   ansible.builtin.import_tasks: env.yml
 
@@ -50,6 +53,34 @@
     cmd: docker compose -f {{ hackorum_compose }} run --rm --no-deps -l autoheal=false web bin/rails db:prepare
   register: hackorum_prepare
   changed_when: "'migrating' in hackorum_prepare.stdout or 'Created database' in hackorum_prepare.stdout"
+
+# Files of a version that ran as another user. A container that still does can write more
+# until it is stopped. The running ones change the files, git most of all.
+- name: App files with another owner
+  ansible.builtin.shell:
+    cmd: |
+      {% if item.service %}
+      test "$(docker compose -f {{ hackorum_compose }} exec -T {{ item.service }} id -u < /dev/null)" = {{ hackorum_app_uid }} || echo {{ item.service }}
+      {% endif %}
+      find {{ item.path }} -ignore_readdir_race \( -not -uid {{ hackorum_app_uid }} -o -not -gid {{ hackorum_app_uid }} \) -print -quit
+  loop: "{{ hackorum_app_dirs }}"
+  loop_control: { label: "{{ item.path }}" }
+  register: hackorum_foreign_files
+  changed_when: false
+
+# web can delete a bundle meanwhile
+- name: Give them to the app
+  ansible.builtin.shell:
+    cmd: >-
+      {% if item.item.service %}docker compose -f {{ hackorum_compose }} stop {{ item.item.service }} && {% endif %}
+      chown -hR {{ hackorum_app_uid }}:{{ hackorum_app_uid }} {{ item.item.path }}
+  loop: "{{ hackorum_foreign_files.results | selectattr('stdout') }}"
+  loop_control: { label: "{{ item.item.path }}" }
+  register: hackorum_chown
+  until: hackorum_chown is succeeded
+  retries: 3
+  delay: 2
+  changed_when: true
 
 - name: Up
   ansible.builtin.command:

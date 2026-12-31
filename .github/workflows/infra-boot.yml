@@ -51,10 +51,25 @@ jobs:
         working-directory: rendered/ci/hackorum/compose
         run: |
           docker network create edge
+          # like the role: the app writes these as its own user
+          mkdir -p ../data/lineage_bundles
+          sudo chown 1600:1600 ../data/lineage_bundles
+          sudo chgrp -R 1500 ../dms/config
+          sudo chmod -R g+rwX ../dms/config
           docker compose up -d --wait db
           docker compose exec -T db psql -X -q -U hackorum -d postgres < ../secrets/db_roles.sql
           docker compose run --rm --no-deps web bin/rails db:prepare
           docker compose up -d web jobs
+
+      - name: App is not root
+        working-directory: rendered/ci/hackorum/compose
+        run: |
+          test "$(docker compose exec -T web id -u)" = 1600
+          test "$(docker compose exec -T jobs id -u)" = 1600
+          docker compose exec -T web sh -c 'test ! -w config && test -w tmp'
+          # nothing else in the image, gems and home too
+          test -z "$(docker compose exec -T web find / -xdev \( -path /tmp -o -path /var/tmp -o -path /run/lock -o -path /lineage-bundles \
+            -o -path /app/log -o -path /app/storage -o -path /app/tmp \) -prune -o -writable ! -type l -print)"
 
       - name: App is no superuser and cannot become one
         working-directory: rendered/ci/hackorum/compose

@@ -43,5 +43,11 @@ WORKDIR /app
 COPY --from=base /usr/local/bundle /usr/local/bundle
 COPY --from=base /app /app
 
+# same uid as hackorum_app_uid in infra/ansible. No home and no writable gems: bundler reads its config there
+RUN groupadd -g 1600 hackorum && useradd -u 1600 -g 1600 -M -d /nonexistent -s /usr/sbin/nologin hackorum && \
+    mkdir -p log storage tmp && chown -R hackorum:hackorum log storage tmp && \
+    find /usr/local/bundle -perm -o+w ! -type l -exec chmod o-w {} +
+USER hackorum
+
 EXPOSE 3000
 CMD ["bundle", "exec", "puma", "-C", "config/puma.rb"]

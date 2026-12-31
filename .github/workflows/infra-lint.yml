@@ -32,6 +32,20 @@ jobs:
             done
           done
       - run: bash roles/backup/files/tests/restore_test.sh
+      - name: A taken uid stops each deployment before it changes anything
+        run: |
+          r=$RUNNER_TEMP/rendered
+          ansible-playbook -i inventory/ci.yml playbooks/render.yml -e "render_dir=$r"
+          sudo groupadd -g 1600 taken
+          for p in site platform wipe deploy; do
+            if ansible-playbook -i inventory/ci.yml playbooks/$p.yml -e render_only=true -e env_name=staging \
+              -e confirm_wipe=ci.hackorum.test -e "platform_root=$r/ci/platform" -e "hackorum_root=$r/ci/hackorum" \
+              -e "bulk_root=$r/ci/bulk" > "$r/log"; then exit 1; fi
+            cat "$r/log"
+            grep -q "GID '1600' already exists" "$r/log"
+            grep -q 'changed=0 ' "$r/log"
+          done
+          sudo groupdel taken
       - name: Restore guard
         run: |
           rm inventory/group_vars/staging/vault.yml inventory/group_vars/prod/vault.yml

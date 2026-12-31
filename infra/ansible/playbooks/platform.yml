@@ -1,6 +1,13 @@
 - name: Platform layer
   hosts: all
   become: true
+  pre_tasks:
+    # a taken uid stops here, before a role writes a secret
+    - name: User of the app containers
+      ansible.builtin.import_role:
+        name: hackorum
+        tasks_from: user
+      tags: [always]
   roles:
     - { role: base, tags: [base] }
     - { role: firewall, tags: [firewall] }

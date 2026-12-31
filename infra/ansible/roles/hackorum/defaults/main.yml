@@ -19,6 +19,12 @@ hackorum_required_secrets:
 hackorum_orchestrator_secrets:
   - ci_deploy_ssh_private_key
   - hackorum_github_token
+# uid and gid of the app in its image (Dockerfile)
+hackorum_app_uid: 1600
+# with the service that creates files there
+hackorum_app_dirs:
+  - { path: "{{ bulk_root }}/hackorum/ci", service: "{{ 'orchestrator' if orchestrator_enabled and not orchestrator_hold | bool else '' }}" }
+  - { path: "{{ hackorum_root }}/data/lineage_bundles", service: jobs }
 hackorum_env_files: "{{ ['env', 'app.env', 'web_jobs.env', 'web.env', 'imap.env'] + (['orchestrator.env'] if orchestrator_enabled else []) }}"
 # caddy cert dir of mail_host (issuer pinned in the platform Caddyfile)
 hackorum_mail_cert_dir: "/caddy-certs/caddy/certificates/acme-v02.api.letsencrypt.org-directory/{{ mail_host }}"
