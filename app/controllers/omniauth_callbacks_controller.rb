@@ -93,14 +93,12 @@ class OmniauthCallbacksController < ApplicationController
       identity.assign_attributes(
         user: current_user,
         email: normalized_email,
-        raw_info: scrub_credentials(auth).to_json,
         access_token: creds["token"],
         refresh_token: creds["refresh_token"],
         access_token_expires_at: (creds["expires_at"] ? Time.at(creds["expires_at"].to_i) : nil),
         scopes: scopes,
         send_authorized_at: Time.current,
         send_revoked_at: nil,
-        last_send_error: nil,
         last_used_at: Time.current
       )
       identity.save!
@@ -166,7 +164,6 @@ class OmniauthCallbacksController < ApplicationController
         provider: provider,
         uid: uid,
         email: normalized_email,
-        raw_info: scrub_credentials(auth).to_json,
         last_used_at: Time.current
       )
       outcome = :ok
@@ -246,7 +243,6 @@ class OmniauthCallbacksController < ApplicationController
         provider: provider,
         uid: uid,
         email: normalized_email,
-        raw_info: scrub_credentials(auth).to_json,
         last_used_at: Time.current
       )
       outcome = :created
@@ -296,11 +292,5 @@ class OmniauthCallbacksController < ApplicationController
       )
       person.update!(default_alias_id: al.id) if person.default_alias_id.nil?
     end
-  end
-
-  def scrub_credentials(auth)
-    scrubbed = auth.deep_dup
-    scrubbed["credentials"] = nil if scrubbed["credentials"]
-    scrubbed
   end
 end

@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_31_120000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_31_180000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -540,7 +540,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_31_120000) do
     t.string "provider", null: false
     t.string "uid", null: false
     t.string "email"
-    t.text "raw_info"
     t.datetime "last_used_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
@@ -550,7 +549,6 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_31_120000) do
     t.text "scopes"
     t.datetime "send_authorized_at"
     t.datetime "send_revoked_at"
-    t.text "last_send_error"
     t.index "lower(TRIM(BOTH FROM email))", name: "index_identities_on_lower_trim_email"
     t.index ["provider", "uid"], name: "index_identities_on_provider_and_uid", unique: true
     t.index ["user_id"], name: "index_identities_on_user_id"

@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: 30 December 2026
+Last updated: 31 December 2026
 
 This policy explains how Hackorum ("we", "us") processes personal data, and what rights you have under the EU General Data Protection Regulation (GDPR).
 
@@ -35,8 +35,8 @@ From this we derive additional data: which email addresses belong to the same pe
 If you register, we process:
 
 - **Identification data:** username, email addresses you add or verify, the display names you choose for them, and a hash of your password if you set one.
-- **Google sign-in data**, if you use it: your Google account ID, email address, and basic profile information provided by Google.
-- **Email sending authorization**, only if you enable sending replies through Hackorum: OAuth tokens for your Google account, limited to the permission to send email.
+- **Google sign-in data**, if you use it: your Google account ID and email address. If the address is new to Hackorum, the name of your Google account becomes its display name. We do not store the rest of your Google profile.
+- **Email sending authorization**, only if you enable sending replies through Hackorum: OAuth tokens for your Google account with the permission to send email, when they expire, and which permissions Google gave. You can revoke this in the settings at any time.
 - **Content you create:** notes, tags, saved searches, teams, invitations to teams, and email drafts.
 - **Usage data:** which messages you have read, starred and ignored threads, notifications, preferences, and the time of your last login.
 - **Administrative records:** a log of actions administrators take on accounts (for example attaching an email address to an account, or merging two people).
