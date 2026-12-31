@@ -9,7 +9,7 @@ class SendOutgoingMessageJob < ApplicationJob
                   "If this happens again, revoke it in the settings and authorize sending again."
   REVOKED = "Google does not accept the authorization any more. Please authorize sending again in the settings."
   UNREADABLE = "The stored authorization can not be read any more. Please authorize sending again in the settings."
-  UNCERTAIN = "Connection lost during send."
+  UNCERTAIN = "Could not confirm whether Gmail accepted the mail."
   GAVE_UP = "Google had a problem and all attempts failed."
 
   NOT_SENT = "The mail was not sent."
@@ -122,7 +122,7 @@ class SendOutgoingMessageJob < ApplicationJob
     first = draft.rfc_message_id.blank?
     draft.update_columns(rfc_message_id: rfc.message_id) if first
     Gmail::SendClient.send_raw(identity, rfc.encoded)
-  rescue Gmail::PermanentError
+  rescue Gmail::PermanentError, Gmail::TransientError
     draft.update_columns(rfc_message_id: nil) if first
     raise
   end

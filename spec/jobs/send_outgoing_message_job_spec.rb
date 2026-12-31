@@ -31,6 +31,48 @@ RSpec.describe SendOutgoingMessageJob do
     allow(Outgoing::MessageBuilder).to receive(:build).with(draft).and_return(builder_result)
   end
 
+  it "handles a 503 whose gzip body cannot be decoded" do
+    require "stringio"
+    http = double("http")
+    allow(Net::HTTP).to receive(:start).and_yield(http)
+    expect(http).to receive(:request).once do |req|
+      wire = "HTTP/1.1 503 Service Unavailable\r\nContent-Encoding: gzip\r\nContent-Length: 4\r\n\r\ndown"
+      io = Net::BufferedIO.new(StringIO.new(wire.b))
+      res = Net::HTTPResponse.read_new(io)
+      res.decode_content = req.decode_content
+      res.reading_body(io, req.response_body_permitted?) {}
+      res
+    end
+    expect { described_class.perform_now(draft.id) }.not_to have_enqueued_job(described_class)
+    expect(draft.reload.sending_started_at).to be_nil
+    expect(draft).to be_idle
+    expect(draft.rfc_message_id).to eq(builder_result.message_id)
+    expect(draft.last_send_error).to include(described_class::IN_DOUBT)
+  end
+
+  it 'reports no send after a 429 followed by a 403' do
+    http = double('Net::HTTP')
+    allow(Net::HTTP).to receive(:start).and_yield(http)
+    expect(http).to receive(:request).twice.and_return(double(code: '429', body: ''), double(code: '403', body: ''))
+
+    perform_enqueued_jobs { described_class.perform_later(draft.id) }
+
+    expect(draft.reload.rfc_message_id).to be_nil
+    expect(draft.last_send_error).to end_with(described_class::NOT_SENT)
+  end
+
+  it 'keeps earlier uncertainty after repeated rate limits' do
+    draft.update_columns(rfc_message_id: builder_result.message_id)
+    http = double('Net::HTTP')
+    allow(Net::HTTP).to receive(:start).and_yield(http)
+    expect(http).to receive(:request).exactly(5).times.and_return(double(code: '429', body: ''))
+
+    perform_enqueued_jobs { described_class.perform_later(draft.id) }
+
+    expect(draft.reload.rfc_message_id).to eq(builder_result.message_id)
+    expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
+  end
+
   it 'copies draft attachments onto the pending message' do
     create(:draft_attachment, outgoing_draft: draft, file_name: 'fix.patch',
            content_type: 'text/x-diff', content: "diff --git a/x b/x\n+ok\n")
@@ -124,37 +166,29 @@ RSpec.describe SendOutgoingMessageJob do
   end
 
   [ Gmail::PermanentError, Gmail::ScopeError, Gmail::UnauthorizedError ].each do |refusal|
-    [ Gmail::TransientError, Gmail::UncertainError ].each do |earlier|
-      it "keeps the message id and the doubt when #{refusal} comes after #{earlier}" do
-        allow(Gmail::SendClient).to receive(:send_raw).and_raise(earlier, 'down')
-        begin
-          described_class.new.perform(draft.id)
-        rescue Gmail::TransientError
-        end
-        first = draft.reload.rfc_message_id
-        expect(first).to be_present
-        draft.update!(status: 'sending')
-
-        allow(Gmail::SendClient).to receive(:send_raw).and_raise(refusal, 'no')
-        allow(OAuth::TokenRefresher).to receive(:call) { |login| login.update!(access_token: 'new') }
-        described_class.new.perform(draft.id)
-
-        expect(draft.reload).to be_idle
-        expect(draft.rfc_message_id).to eq(first)
-        expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
-        expect(draft.last_send_error).not_to include(described_class::NOT_SENT)
-      end
+    it "keeps the message id and the doubt when #{refusal} follows an uncertain send" do
+      allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::UncertainError, 'down')
+      described_class.new.perform(draft.id)
+      first = draft.reload.rfc_message_id
+      expect(first).to be_present
+      draft.update!(status: 'sending')
+      allow(Gmail::SendClient).to receive(:send_raw).and_raise(refusal, 'no')
+      allow(OAuth::TokenRefresher).to receive(:call) { |login| login.update!(access_token: 'new') }
+      described_class.new.perform(draft.id)
+      expect(draft.reload).to be_idle
+      expect(draft.rfc_message_id).to eq(first)
+      expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
+      expect(draft.last_send_error).not_to include(described_class::NOT_SENT)
     end
   end
 
-  it 'fixes the message id before the first send attempt' do
-    allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::TransientError, 'down')
+  it 'records the id before handover and releases it on a definite failure' do
+    expect(Gmail::SendClient).to receive(:send_raw) do
+      expect(draft.reload.rfc_message_id).to eq(builder_result.message_id)
+      raise Gmail::TransientError, 'down'
+    end
     expect { described_class.new.perform(draft.id) }.to raise_error(Gmail::TransientError)
-    first = draft.reload.rfc_message_id
-    expect(first).to match(/\A<.+@.+>\z/)
-
-    expect { described_class.new.perform(draft.id) }.to raise_error(Gmail::TransientError)
-    expect(draft.reload.rfc_message_id).to eq(first)
+    expect(draft.reload.rfc_message_id).to be_nil
   end
 
   it 'does not retry an uncertain send, keeps the message id' do
@@ -166,6 +200,17 @@ RSpec.describe SendOutgoingMessageJob do
     expect(draft).to be_idle
     expect(draft.last_send_error).to include('may have gone out')
     expect(draft.rfc_message_id).to be_present
+  end
+
+  it 'leaves a 503 from the send endpoint for the user to check' do
+    http = double('Net::HTTP')
+    allow(Net::HTTP).to receive(:start).and_yield(http)
+    expect(http).to receive(:request).once.and_return(double(code: '503', body: 'down'))
+
+    expect { described_class.perform_now(draft.id) }.not_to have_enqueued_job(described_class)
+    expect(draft.reload).to be_idle
+    expect(draft.rfc_message_id).to eq(builder_result.message_id)
+    expect(draft.last_send_error).to include(described_class::IN_DOUBT)
   end
 
   it 'lets TransientError propagate so ActiveJob can retry' do
@@ -363,15 +408,15 @@ RSpec.describe SendOutgoingMessageJob do
       expect(draft.reload.last_send_error).to include('may not send mail')
     end
 
-    it 'opens the draft again after the last attempt and keeps the message id' do
+    it 'opens the draft again after exhausting retries without a possible send' do
       allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::TransientError, 'down')
 
       perform_enqueued_jobs { described_class.perform_later(draft.id) }
 
       expect(Gmail::SendClient).to have_received(:send_raw).exactly(5).times
       expect(draft.reload).to have_attributes(status: 'idle', sending_started_at: nil,
-                                              last_send_error: "#{described_class::GAVE_UP} #{described_class::IN_DOUBT}")
-      expect(draft.rfc_message_id).to be_present
+                                              last_send_error: "#{described_class::GAVE_UP} #{described_class::NOT_SENT}")
+      expect(draft.rfc_message_id).to be_nil
       expect(stored.refresh_token).to eq('r')
     end
 

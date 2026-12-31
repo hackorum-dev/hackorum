@@ -30,10 +30,10 @@ RSpec.describe Gmail::SendClient do
       .to raise_error(Gmail::PermanentError)
   end
 
-  it 'raises TransientError on 5xx' do
+  it 'raises UncertainError on 5xx' do
     stub_response(code: 503, body: 'down')
     expect { described_class.send_raw(identity, rfc822) }
-      .to raise_error(Gmail::TransientError)
+      .to raise_error(Gmail::UncertainError)
   end
 
   it 'raises TransientError on 429' do
@@ -50,11 +50,26 @@ RSpec.describe Gmail::SendClient do
       .to raise_error(Gmail::UncertainError, /network error: Net::ReadTimeout/)
   end
 
-  [ OpenSSL::SSL::SSLError, Net::HTTPBadResponse, Errno::EPIPE, Errno::ECONNRESET ].each do |error|
-    it "maps #{error} to UncertainError" do
+  [ OpenSSL::SSL::SSLError, Errno::ECONNRESET, EOFError, Errno::ECONNREFUSED ].each do |error|
+    it "retries #{error} while connecting" do
       allow(Net::HTTP).to receive(:start).and_raise(error)
-      expect { described_class.send_raw(identity, rfc822) }.to raise_error(Gmail::UncertainError, /network error/)
+      expect { described_class.send_raw(identity, rfc822) }.to raise_error(Gmail::TransientError)
     end
+  end
+
+  [ OpenSSL::SSL::SSLError, Net::HTTPBadResponse, Errno::EPIPE, Errno::ECONNRESET,
+    Net::ProtocolError, Timeout::Error, Net::WriteTimeout, Errno::ETIMEDOUT, Errno::ECONNREFUSED ].each do |error|
+    it "does not retry #{error} during the request" do
+      http = double('Net::HTTP')
+      allow(http).to receive(:request).and_raise(error)
+      allow(Net::HTTP).to receive(:start).and_yield(http)
+      expect { described_class.send_raw(identity, rfc822) }.to raise_error(Gmail::UncertainError)
+    end
+  end
+
+  it 'treats a broken success response as uncertain' do
+    stub_response(code: 200, body: '{')
+    expect { described_class.send_raw(identity, rfc822) }.to raise_error(Gmail::UncertainError)
   end
 
   it 'maps Net::OpenTimeout to TransientError' do

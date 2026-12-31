@@ -1,6 +1,7 @@
 require "net/http"
 require "json"
 require "base64"
+require "zlib"
 
 module Gmail
   class SendClient
@@ -15,25 +16,29 @@ module Gmail
       req["Content-Type"]  = "application/json"
       req.body = { raw: raw }.to_json
 
+      submitting = false
       res =
         begin
-          Net::HTTP.start(uri.host, uri.port, use_ssl: true) { |h| h.request(req) }
-        rescue Net::OpenTimeout, Net::WriteTimeout, SocketError, Errno::ECONNREFUSED,
-               Errno::ETIMEDOUT, Errno::EHOSTUNREACH, Errno::ENETUNREACH => e
-          raise TransientError, "network error: #{e.class}: #{e.message}"
-        rescue Net::ReadTimeout, SystemCallError, IOError, OpenSSL::SSL::SSLError,
-               Net::HTTPBadResponse, Net::HTTPHeaderSyntaxError => e
-          raise UncertainError, "network error: #{e.class}: #{e.message}"
+          Net::HTTP.start(uri.host, uri.port, use_ssl: true) do |http|
+            submitting = true
+            http.request(req)
+          end
+        rescue Timeout::Error, SocketError, SystemCallError, IOError, OpenSSL::SSL::SSLError,
+               Net::ProtocolError, Net::HTTPBadResponse, Net::HTTPHeaderSyntaxError, Zlib::Error => e
+          error = submitting ? UncertainError : TransientError
+          raise error, "network error: #{e.class}: #{e.message}"
         end
 
       case res.code.to_i
-      when 200      then JSON.parse(res.body)
+      when 200      then JSON.parse(res.body.to_s)
       when 401      then raise UnauthorizedError, res.body
       when 403      then raise ScopeError,       res.body
       when 429      then raise TransientError,   res.body
       when 400..499 then raise PermanentError,   res.body
-      else               raise TransientError,   res.body
+      else               raise UncertainError, "unexpected Gmail send status #{res.code}"
       end
+    rescue JSON::ParserError
+      raise UncertainError, "invalid Gmail send response"
     end
   end
 end
