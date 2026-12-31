@@ -131,6 +131,14 @@ RSpec.describe PatchCi::RunStats do
       expect(by_bucket[Time.zone.parse("2026-07-20 01:00:00")][:concurrency]).to be_within(0.001).of(0.25)
     end
 
+    it "includes the full first bucket and stops open runs at now" do
+      run(queued_at: now - 4.hours, completed_at: now - 90.minutes)
+      run(queued_at: now - 80.minutes, completed_at: nil, status: "running")
+      run(queued_at: now + 2.hours, completed_at: now + 3.hours)
+      rows = stats(gran: "hour", since: now - 70.minutes).average_concurrency
+      expect(rows.map { |r| r[:concurrency] }).to eq([ 50.0 / 60, 1.0, 0.0 ])
+    end
+
     it "reports zero, not nil, for an empty bucket and skips a run with no queued_at" do
       run(queued_at: now - 3.hours, completed_at: now - 3.hours + 5.minutes)
       run(queued_at: nil)

@@ -101,21 +101,27 @@ module PatchCi
       return [] if from.nil?
 
       sql = ActiveRecord::Base.sanitize_sql_array(
-        [ <<~SQL, unit: @gran, from: from, to: @now, step: "1 #{@gran}", now: @now ]
-          SELECT b.bucket,
-                 COALESCE(SUM(extract(epoch from (
-                   LEAST(COALESCE(r.completed_at, :now::timestamp), b.bucket + :step::interval)
-                   - GREATEST(r.queued_at, b.bucket)
-                 ))) FILTER (WHERE r.id IS NOT NULL), 0) / extract(epoch from :step::interval) AS concurrency
+        [ <<~SQL, unit: @gran, from: from, step: "1 #{@gran}", now: @now ]
+          WITH totals AS (
+            SELECT bucket, SUM(extract(epoch from (
+              LEAST(COALESCE(completed_at, :now::timestamp), bucket + :step::interval)
+              - GREATEST(queued_at, bucket)
+            ))) AS seconds
+            FROM patch_ci_runs
+            CROSS JOIN LATERAL generate_series(
+              GREATEST(date_trunc(:unit, queued_at), date_trunc(:unit, :from::timestamp)),
+              LEAST(completed_at, :now::timestamp), :step::interval
+            ) AS slots(bucket)
+            WHERE queued_at IS NOT NULL
+              AND queued_at < date_trunc(:unit, :now::timestamp) + :step::interval
+              AND COALESCE(completed_at, :now::timestamp) >= date_trunc(:unit, :from::timestamp)
+            GROUP BY bucket
+          )
+          SELECT bucket, COALESCE(seconds, 0) / extract(epoch from :step::interval) AS concurrency
           FROM generate_series(date_trunc(:unit, :from::timestamp),
-                               :to::timestamp,
-                               :step::interval) AS b(bucket)
-          LEFT JOIN patch_ci_runs r
-            ON r.queued_at IS NOT NULL
-           AND r.queued_at < b.bucket + :step::interval
-           AND COALESCE(r.completed_at, :now::timestamp) >= b.bucket
-          GROUP BY b.bucket
-          ORDER BY b.bucket
+                               :now::timestamp, :step::interval) AS buckets(bucket)
+          LEFT JOIN totals USING (bucket)
+          ORDER BY bucket
         SQL
       )
       select_rows(sql).map { |row| { bucket: row["bucket"], concurrency: row["concurrency"].to_f } }
