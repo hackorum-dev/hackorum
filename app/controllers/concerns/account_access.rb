@@ -7,6 +7,7 @@ module AccountAccess
   class Error < StandardError; end
   class SessionEnded < Error; end
   class ConfirmationMissing < Error; end
+  class NotAdmin < Error; end
   # the message is for the user
   class Refused < Error; end
 
@@ -19,26 +20,30 @@ module AccountAccess
   included do
     rescue_from SessionEnded, with: :session_ended
     rescue_from ConfirmationMissing, with: :ask_for_confirmation
+    rescue_from NotAdmin, with: :refuse_admin
     rescue_from(Refused) { |error| redirect_to access_page, alert: error.message }
     helper_method :recently_confirmed?
   end
 
   private
 
-  # yields what ends the time limit of the checks, see WebDatabaseBudget.write_scope
-  def change_access(confirmed: false)
+  # Yields what ends the time limit of the checks, see WebDatabaseBudget.write_scope.
+  # accounts: others that it changes, admins: it can take an admin away.
+  def change_access(*accounts, admins: false, **checks)
     WebDatabaseBudget.write_scope do |authorized|
       User.transaction do
-        User.lock_accounts(current_user)
-        verify_access!(confirmed:)
+        User.lock_admins if admins
+        User.lock_accounts(current_user, *accounts)
+        verify_access!(**checks)
         yield authorized
       end
     end
   end
 
   # under the lock of the account
-  def verify_access!(confirmed: false)
+  def verify_access!(confirmed: false, admin: false)
     raise SessionEnded unless session_current?
+    raise NotAdmin if admin && !current_user.admin?
     raise ConfirmationMissing if confirmed && !recently_confirmed?
   end
 
@@ -62,6 +67,10 @@ module AccountAccess
   def session_ended
     reset_session
     redirect_to new_session_path, alert: SESSION_ENDED
+  end
+
+  def refuse_admin
+    redirect_to root_path, alert: "You do not have permission to access this page"
   end
 
   def ask_for_confirmation

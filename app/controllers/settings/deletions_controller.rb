@@ -13,6 +13,8 @@ module Settings
       AccountDeletionService.new(current_user).call { verify_access!(confirmed: true) }
       reset_session
       redirect_to root_path, notice: "Your account has been deleted."
+    rescue AccountDeletionService::LastSiteAdmin
+      redirect_to settings_deletion_path, alert: "You are the only admin of this site. Make somebody else admin first."
     rescue AccountDeletionService::LastAdmin => e
       redirect_to settings_deletion_path,
                   alert: "You are the only admin of #{e.teams.map(&:name).join(', ')}. Hand over admin or delete the team first."

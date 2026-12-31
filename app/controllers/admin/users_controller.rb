@@ -23,7 +23,10 @@ class Admin::UsersController < Admin::BaseController
       return redirect_to admin_users_path, alert: "You cannot change your own admin status."
     end
 
-    @user.update!(admin: !@user.admin?)
+    change_account(@user, admins: true) do |authorized|
+      authorized.call
+      @user.update!(admin: !@user.admin?)
+    end
     redirect_to admin_users_path, notice: "#{@user.username || 'User'} is #{@user.admin? ? 'now' : 'no longer'} an admin."
   end
 
@@ -52,9 +55,11 @@ class Admin::UsersController < Admin::BaseController
     end
 
     outcome = nil
-    EmailClaimLock.with_lock(email, target_user: @user) do |normalized_email, authorized|
-      if @user.deleted_at.present?
-        outcome = :deleted_user
+    EmailClaimLock.with_lock(email, target_user: @user, actor: current_user) do |normalized_email, authorized|
+      verify_access!(confirmed: true, admin: true)
+
+      unless @user.active?
+        outcome = :inactive_target
         raise ActiveRecord::Rollback
       end
 
@@ -113,8 +118,8 @@ class Admin::UsersController < Admin::BaseController
     end
 
     case outcome
-    when :deleted_user
-      return redirect_to admin_users_path, alert: "Cannot associate email with a deleted user."
+    when :inactive_target
+      return redirect_to admin_users_path, alert: "Cannot associate email with an account that is not active."
     when :claimed
       return redirect_to admin_users_path, alert: "Email is linked to another account. Cannot associate."
     when :inactive_user_conflict
@@ -129,6 +134,10 @@ class Admin::UsersController < Admin::BaseController
   end
 
   private
+
+  def access_page
+    action_name == "add_email" ? new_email_admin_user_path(@user) : admin_users_path
+  end
 
   def set_user
     @user = User.find(params[:id])

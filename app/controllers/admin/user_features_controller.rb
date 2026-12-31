@@ -24,17 +24,25 @@ class Admin::UserFeaturesController < Admin::BaseController
       return redirect_to admin_user_features_path(@user), alert: "Unknown feature."
     end
 
-    @user.user_features.find_or_create_by!(feature: feature)
+    change_account(@user, confirmed: false) do |authorized|
+      authorized.call
+      @user.user_features.find_or_create_by!(feature: feature)
+    end
     redirect_to admin_user_features_path(@user), notice: "#{Feature.label(feature)} enabled for #{@user.username || 'user'}."
   end
 
   def destroy
     feature = params[:name].to_s
-    @user.user_features.where(feature: feature).destroy_all
+    change_account(@user, confirmed: false) do |authorized|
+      authorized.call
+      @user.user_features.where(feature: feature).destroy_all
+    end
     redirect_to admin_user_features_path(@user), notice: "Feature removed."
   end
 
   private
+
+  def access_page = admin_user_features_path(@user)
 
   def set_user
     @user = User.find(params[:user_id])

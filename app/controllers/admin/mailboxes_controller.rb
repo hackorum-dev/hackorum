@@ -25,11 +25,14 @@ class Admin::MailboxesController < Admin::BaseController
       return render :new, status: :unprocessable_content
     end
 
-    mailbox = Mailbox.grant!(
-      user: user,
-      login: @form[:login].presence || user.username,
-      quota_mb: @form[:quota_mb].presence || Mailbox::DEFAULT_QUOTA_MB
-    )
+    mailbox = change_account(user) do |authorized|
+      authorized.call
+      Mailbox.grant!(
+        user: user,
+        login: @form[:login].presence || user.username,
+        quota_mb: @form[:quota_mb].presence || Mailbox::DEFAULT_QUOTA_MB
+      )
+    end
     redirect_to edit_admin_mailbox_path(mailbox), notice: "Mailbox created"
   rescue ActiveRecord::RecordInvalid => e
     @errors = e.record.errors.full_messages
@@ -51,17 +54,20 @@ class Admin::MailboxesController < Admin::BaseController
   end
 
   def destroy
-    @mailbox.destroy!
+    change_mailbox do
+      raise AccountAccess::Refused, "Disable the mailbox first" unless @mailbox.disabled?
+      @mailbox.destroy!
+    end
     redirect_to admin_mailboxes_path, notice: "Mailbox deleted"
   end
 
   def disable
-    @mailbox.disable!
+    change_mailbox { @mailbox.disable! }
     redirect_to admin_mailboxes_path, notice: "Mailbox disabled"
   end
 
   def enable
-    if @mailbox.enable!
+    if change_mailbox { @mailbox.enable! }
       redirect_to admin_mailboxes_path, notice: "Mailbox enabled"
     else
       redirect_to admin_mailboxes_path, alert: "User is deleted"
@@ -69,6 +75,17 @@ class Admin::MailboxesController < Admin::BaseController
   end
 
   private
+
+  def access_page = action_name == "create" ? new_admin_mailbox_path : admin_mailboxes_path
+
+  # also of a deleted account
+  def change_mailbox
+    change_access(@mailbox.user, confirmed: true, admin: true) do |authorized|
+      @mailbox.lock!
+      authorized.call
+      yield
+    end
+  end
 
   def set_mailbox
     @mailbox = Mailbox.find(params[:id])

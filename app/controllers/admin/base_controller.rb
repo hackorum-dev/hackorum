@@ -14,9 +14,17 @@ class Admin::BaseController < ApplicationController
   private
 
   def require_admin
-    unless current_admin?
-      return redirect_to root_path, alert: "You do not have permission to access this page"
-    end
+    return refuse_admin unless current_admin?
+
     allow_model_writes
+  end
+
+  # Under the locks of both accounts, only as long as the other one is active.
+  def change_account(account, confirmed: true, **options)
+    change_access(account, confirmed:, admin: true, **options) do |authorized|
+      raise AccountAccess::Refused, "This account is not active." unless account.active?
+
+      yield authorized
+    end
   end
 end

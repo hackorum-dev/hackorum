@@ -143,6 +143,15 @@ class User < ApplicationRecord
     connection.clear_query_cache
   end
 
+  # Before the locks of the accounts, for everything that can take away an admin.
+  def self.lock_admins
+    connection.execute("SELECT pg_advisory_xact_lock(hashtextextended('site_admins', 0))")
+  end
+
+  def last_admin?
+    admin? && User.active.where(admin: true).where.not(id: id).none?
+  end
+
   def self.from_session(session)
     uid = session[:user_id]
     user = uid && active.find_by(id: uid)

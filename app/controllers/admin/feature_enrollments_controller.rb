@@ -14,17 +14,25 @@ class Admin::FeatureEnrollmentsController < Admin::BaseController
       return redirect_to admin_feature_path(@feature), alert: "No user matched '#{identifier}'."
     end
 
-    user.user_features.find_or_create_by!(feature: @feature)
+    change_account(user, confirmed: false) do |authorized|
+      authorized.call
+      user.user_features.find_or_create_by!(feature: @feature)
+    end
     redirect_to admin_feature_path(@feature), notice: "Enrolled #{user.username || user.id}."
   end
 
   def destroy
     user = User.find(params[:user_id])
-    user.user_features.where(feature: @feature).destroy_all
+    change_account(user, confirmed: false) do |authorized|
+      authorized.call
+      user.user_features.where(feature: @feature).destroy_all
+    end
     redirect_to admin_feature_path(@feature), notice: "Removed enrollment."
   end
 
   private
+
+  def access_page = admin_feature_path(@feature)
 
   def set_feature
     @feature = params[:feature_name].to_s

@@ -4,6 +4,8 @@
 # audit logs and the username reservation keep pointing somewhere.
 # Aliases seen in the archive are detached, the rest are deleted.
 class AccountDeletionService
+  class LastSiteAdmin < StandardError; end
+
   class LastAdmin < StandardError
     attr_reader :teams
 
@@ -26,8 +28,11 @@ class AccountDeletionService
     identities = person = nil
 
     ActiveRecord::Base.transaction do
+      User.lock_admins
       User.lock_accounts(user)
       check&.call
+      raise LastSiteAdmin if user.last_admin?
+
       check_teams
       authorized.call
       identities = Identity.where(user_id: user.id).to_a
