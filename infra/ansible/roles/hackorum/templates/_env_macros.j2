@@ -1,0 +1,7 @@
+{#- compose dotenv, double quoted: \ " $ and newlines escaped, value stays literal -#}
+{%- macro q(v) -%}
+"{{ v | string | replace('\\', '\\\\') | replace('"', '\\"') | replace('$', '$$') | replace('\n', '\\n') }}"
+{%- endmacro -%}
+{%- macro u(v) -%}
+{{ v | string | urlencode | replace('/', '%2F') }}
+{%- endmacro -%}

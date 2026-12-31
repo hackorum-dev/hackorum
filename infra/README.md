@@ -147,6 +147,14 @@ Caddy access logs: `/srv/bulk/logs/caddy/access.log`, rolled at 250MiB, 100 kept
 - Textfile metrics go in `/srv/platform/textfile`, written atomically (tmp file + mv).
   Metric names are listed in `roles/platform/files/rules/backup.yml`.
 
+### Secrets and networks of the app
+
+- Env files in `/srv/hackorum/compose`: `app.env` (all app containers), `web_jobs.env`, `web.env`, `imap.env`,
+  `orchestrator.env`. `.env` is only for the variables in `compose.yml`, no container gets it.
+  A new secret goes into the smallest file that works.
+- The orchestrator is in a network with only the database. Only `jobs` can write the mail config, so
+  `bin/rails mail:render` has to run there.
+
 ### Database roles
 
 - `hackorum` is the superuser of the cluster. Only the role setup, the start of a restore and an administrator use it.
@@ -177,7 +185,7 @@ the vault keys into `authorized_keys` (exclusive, the vault list is the full set
 Runs: Actions -> Deploy -> Run workflow, pick environment and scope.
 `wipe` and `restore` cannot be dispatched on prod.
 Prod runs of `site` and `deploy` need an explicit `image_tag`, an empty one is refused.
-`scope=deploy` only re-renders `.env` (image tag, secrets), pulls, migrates and restarts. Changes to compose.yml,
+`scope=deploy` only re-renders the env files (image tag, secrets), pulls, migrates and restarts. Changes to compose.yml,
 templates, mail/postgres config, Caddy snippets or units need `scope=site`.
 It refuses to run, before it changes anything, while `compose.yml` on the host is not the one of this version:
 run `scope=site` then. This is also the case after a revert.
@@ -395,7 +403,7 @@ On staging only mailboxes of admins are rendered.
 - Sender checks: a login sends only as its own addresses. Envelope: `SPOOF_PROTECTION=1` (Postfix), with
   `postfix-main.cf` adding `sender-login-app.pcre` so `app@` may use any sender of the domain.
   `From:` header: the rspamd prefilter `FROM_OWNER_CHECK` (`from_owner.lua`) against `sender-login.map`, `app@` exempt.
-  It fails closed: without the map no mailbox login can send (`rails mail:render` writes it), `app@` still can.
+  It fails closed: without the map no mailbox login can send (`rails mail:render` in `jobs` writes it), `app@` still can.
   rspamd notices a changed map within a few minutes, so a new alias cannot send right away.
   Both this rule and the rate limit run in rspamd: while rspamd is down Postfix accepts mail on 465 and 587 without them
   (`milter_default_action = accept`, DMS default), only the envelope check is left. Port 25 answers 4xx then.
@@ -453,7 +461,7 @@ Robot firewall (465, 587, 993) come before the playbook run.
 12. `receiver@` in a mail client and the webmail, read a few mails, ingestion keeps going.
 13. `mail_user_rate_limit: 3` on staging: the 4th recipient within the hour gets a 4xx, `app@` does not.
 14. Move `sender-login.map` away: a mailbox login cannot send, a password reset mail still goes out.
-    `rails mail:render` puts it back.
+    `rails mail:render` in `jobs` puts it back.
 15. A few mails from outside to an address that does not exist: `fail2ban-client status postfix` stays empty
     (rejected recipients must not ban, list servers hit removed addresses).
 
@@ -612,7 +620,7 @@ The old public monthly dumps are not in restic, "Prod cutover" phase 2 step 15 c
 restores the latest dumps from `<dumps root>/daily`, drops and recreates all databases with their roles, loads the
 dumps as `hackorum_app` and `umami`, runs `db:prepare`, on staging `staging:sanitize` and a receiver INBOX purge,
 starts everything, waits for `/up`,
-runs `mail:render` (the restored DB has other mailboxes than the files on disk),
+runs `mail:render` in `jobs` (the restored DB has other mailboxes than the files on disk),
 writes `/srv/platform/textfile/restore.prom` and pings `vault_healthchecks_restore_url`.
 While it runs, an Alertmanager silence (3h, expired at the end, best effort) mutes `SiteProbeFailing`, `TargetDown`,
 `SmtpBannerDown`, `MailTlsPortDown`, `WebmailDown` and `ImapWorkerIdle`. `RestoreDrill*` alerts are never silenced.
@@ -739,7 +747,7 @@ and login limits. An address means one IPv4 address (including IPv4-mapped IPv6)
 
 ### Knobs
 
-Group vars (`all.yml`, override per env in `group_vars/<env>/vars.yml`), rendered into `.env` by `scope=deploy`:
+Group vars (`all.yml`, override per env in `group_vars/<env>/vars.yml`), rendered into `web.env` by `scope=deploy`:
 
 - `bot_guard_mode`: `"on"` | `"log"` | `"off"`. `log` decides everything and logs `would_shed`/`would_throttle`
   instead of answering 503/429. Keep it quoted, but an unquoted `off` (a YAML boolean) works too.
@@ -766,9 +774,9 @@ Grafana dashboard "Bot guard": requests by tier, sheds by reason and tier, UA fl
 The `reason=visitor_cap` sheds are one visitor hogging a worker, a few are normal.
 Alert `BotGuardShedding`: capacity sheds (`*_cap` reasons, `visitor_cap` too) above 1/s for 10 minutes, so an attack is going on.
 
-Emergency off without a deploy (the next deploy renders `.env` again, so commit `bot_guard_mode: "off"` too):
+Emergency off without a deploy (the next deploy renders `web.env` again, so commit `bot_guard_mode: "off"` too):
 
-    sudo sed -i 's/^BOT_GUARD=.*/BOT_GUARD=off/' /srv/hackorum/compose/.env
+    sudo sed -i 's/^BOT_GUARD=.*/BOT_GUARD=off/' /srv/hackorum/compose/web.env
     $DCH up -d web
 
 ### Rollout of the browser check (2026-12, delete once done)
@@ -801,7 +809,7 @@ The Caddy UA block (`/srv/platform/caddy/sites/zz-block.caddy`) stays until step
    `scope=deploy` would not render `postgresql.conf`, the Prometheus rule or the dashboard.
    What happens:
    - platform role: `app.yml` rule copied, Prometheus HUP; `bot-guard.json` copied, Grafana restart.
-   - hackorum role: `.env` gets `RAILS_MAX_THREADS=5`, `BOT_GUARD=on`, `BOT_GUARD_CLUSTER=log`;
+   - hackorum role: `web.env` gets `RAILS_MAX_THREADS=5`, `BOT_GUARD=on`, `BOT_GUARD_CLUSTER=log`;
      `postgresql.conf` gets `max_connections = 200`, so the db container is recreated
      (`--force-recreate db`). The site errors for the seconds the db restarts, do it at a quiet hour.
    - then `db:prepare` (no migrations in this change), web/jobs restart, wait for `/up`.
@@ -1158,7 +1166,7 @@ From here there is no staging until phase 4.
 12. Optional: old prod sends its transactional mail through the box.
     Real registrations then prove prod outbound before the night.
     `MAIL_FROM` has to be an `@hackorum.dev` address first: `app@` may only send as the domain, anything else gets a 553, and with `deliver_now` that is a 500 on registration and password reset.
-    In the old `.env` comment out the `MAIL_FROM` and `SMTP_*` lines, copy those lines from `/srv/hackorum/compose/.env` on the box (`mail.hackorum.dev:587`, `app@hackorum.dev`), then `docker compose up -d web`.
+    In the old `.env` comment out the `MAIL_FROM` and `SMTP_*` lines, copy those lines from `/srv/hackorum/compose/web_jobs.env` on the box (`mail.hackorum.dev:587`, `app@hackorum.dev`), then `docker compose up -d web`.
     A password reset to yourself right after.
     Revert is the old lines and `docker compose up -d web`.
 13. Parallel days: for mail received since step 9, the copy has to hold every `message_id` old prod has (it should have more, Gmail drops some).

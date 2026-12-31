@@ -7,13 +7,6 @@
 - name: Env files
   ansible.builtin.import_tasks: env.yml
 
-- name: Imap worker env file
-  ansible.builtin.template:
-    src: imap.env.j2
-    dest: "{{ hackorum_root }}/compose/imap.env"
-    mode: "0600"
-  no_log: true
-
 # rspamd reads it before it drops root
 - name: List mark key
   ansible.builtin.copy:

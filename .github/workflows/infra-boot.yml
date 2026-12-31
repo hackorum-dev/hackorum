@@ -121,7 +121,7 @@ jobs:
         working-directory: rendered/ci/hackorum
         run: |
           cmp dms/config/postfix-accounts.system.cf dms/config/postfix-accounts.cf
-          docker compose -f compose/compose.yml exec -T web bin/rails mail:render
+          docker compose -f compose/compose.yml exec -T jobs bin/rails mail:render
           grep -q '^receiver@ci.hackorum.test|' dms/config/postfix-accounts.cf
           grep -q '^app@ci.hackorum.test|' dms/config/postfix-accounts.cf
           grep -qx 'receiver@ci.hackorum.test receiver@ci.hackorum.test' dms/config/sender-login.map

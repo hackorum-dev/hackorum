@@ -6,13 +6,9 @@ x-log: &log
 
 x-app: &app
   image: ${APP_IMAGE}:${IMAGE_TAG}
-  env_file: .env
+  env_file: [app.env]
   logging: *log
-  group_add: ["1500"]
-  volumes:
-    - {{ hackorum_root }}/dms/config:/dms-config
-    - {{ hackorum_root }}/data/lineage_bundles:/lineage-bundles
-  networks: [default, edge]
+  security_opt: ["no-new-privileges:true"]
   depends_on:
     db:
       condition: service_healthy
@@ -22,6 +18,10 @@ x-app: &app
 services:
   web:
     <<: *app
+    env_file: [app.env, web_jobs.env, web.env]
+    volumes:
+      - {{ hackorum_root }}/data/lineage_bundles:/lineage-bundles
+    networks: [default, edge]
     logging:
       driver: local
       options: { max-size: "250m", max-file: "100", compress: "true" }
@@ -35,10 +35,21 @@ services:
   # no ps in the image: scan /proc, [x] keeps grep from matching itself
   jobs:
     <<: *app
+    env_file: [app.env, web_jobs.env]
+    # the group may write the accounts of the mailserver
+    group_add: ["1500"]
+    volumes:
+      - {{ hackorum_root }}/dms/config:/dms-config
+      - {{ hackorum_root }}/data/lineage_bundles:/lineage-bundles
+{% if mailpit_enabled | bool %}
+    # mailpit is there
+    networks: [default, edge]
+{% endif %}
     command: ["bin/jobs"]
     # db pool size: solid queue wants its worker threads (3, config/queue.yml) + 2, puma's value is too small
     environment:
       RAILS_MAX_THREADS: "5"
+      JOB_CONCURRENCY: "{{ job_concurrency }}"
     healthcheck:
       test: ["CMD-SHELL", "grep -qs '[s]olid-queue-' /proc/[0-9]*/cmdline"]
       interval: 30s
@@ -50,7 +61,7 @@ services:
     <<: *app
     command: ["bundle", "exec", "ruby", "script/imap_idle.rb"]
     # the list mark key is only for this container
-    env_file: [.env, imap.env]
+    env_file: [app.env, imap.env]
     environment:
       IMAP_HOST: mailserver
       IMAP_PORT: "143"
@@ -74,6 +85,9 @@ services:
     # reaps what a killed git leaves behind
     init: true
     <<: *app
+    env_file: [app.env, orchestrator.env]
+    # only the database and the internet
+    networks: [orchestrator]
     entrypoint: ["./bin/orchestrator-entrypoint"]
     command: ["bin/orchestrator", "--repo", "/ci/repo", "--worktree", "/ci/worktree"]
 {% if orchestrator_hold | bool %}
@@ -124,6 +138,9 @@ services:
       retries: 5
       # crash recovery after an unclean stop must not be killed by autoheal
       start_period: 300s
+{% if orchestrator_enabled %}
+    networks: [default, orchestrator]
+{% endif %}
     stop_grace_period: 2m
     shm_size: {{ (pg_ram_gb / 4) | round | int }}g
     restart: unless-stopped
@@ -240,7 +257,7 @@ services:
   psql:
     image: {{ images_app.postgres }}
     logging: *log
-    entrypoint: ["psql", "${DATABASE_URL}"]
+    entrypoint: ["psql", "${APP_DATABASE_URL}"]
     depends_on:
       db:
         condition: service_healthy
@@ -248,5 +265,8 @@ services:
 
 networks:
   default:
+{% if orchestrator_enabled %}
+  orchestrator:
+{% endif %}
   edge:
     external: true

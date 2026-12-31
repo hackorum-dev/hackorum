@@ -159,7 +159,7 @@ for i in $(seq 1 24); do
   sleep 5
 done
 # the restored db has other mailboxes than the files on disk; after the apps are up, a failure here must not leave them down
-$COMPOSE exec -T web bin/rails mail:render
+$COMPOSE exec -T jobs bin/rails mail:render
 
 unsilence
 metric 0
