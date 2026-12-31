@@ -136,7 +136,7 @@ RSpec.describe TeamRoster, "with two sessions" do
     anna, bert = new_user("race-anna"), new_user("race-bert")
     team = new_team("race-team", admins: [ anna, bert ])
     id = membership(team, bert).id
-    other_process = PG.connect(dbname: ActiveRecord::Base.connection_db_config.database)
+    other_process = PG.connect(ActiveRecord::Base.lease_connection.raw_connection.conninfo_hash.compact)
 
     ActiveRecord::Base.cache do
       expect(team.admin?(bert)).to be(true)
