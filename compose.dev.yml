@@ -49,6 +49,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # reaps what the app or a spec leaves behind
+    init: true
     entrypoint: ["./bin/container-entrypoint"]
     command: ["./bin/dev"]
 
