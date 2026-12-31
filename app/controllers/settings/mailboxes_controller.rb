@@ -29,9 +29,11 @@ module Settings
 
     private
 
+    def confirmation_return_path = settings_mailbox_path
+
     # an admin can disable or delete it meanwhile
     def change_mailbox
-      change_access do |authorized|
+      change_access(confirmed: true) do |authorized|
         @mailbox.lock!
         raise ActiveRecord::RecordNotFound if @mailbox.disabled?
 

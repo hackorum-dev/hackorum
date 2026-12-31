@@ -1,0 +1,29 @@
+- content_for :title, "Settings - Confirm"
+
+.settings-page
+  h1 Confirm who you are
+
+  .settings-section
+    p This is needed for changes of the access to an account. It is valid for 10 minutes in this browser.
+
+    - if current_user.password_digest.present?
+      = form_with url: settings_confirmation_path, method: :post, local: true, data: { turbo: false } do
+        .form-group
+          = label_tag :password, "Current password"
+          = password_field_tag :password, nil, required: true, autofocus: true, autocomplete: "current-password"
+        = submit_tag "Confirm", class: "button-primary"
+
+  - if @identities.any?
+    .settings-section
+      h2 With Google
+      p.settings-hint
+        ' Use a login that is connected already:
+        = @identities.map { |identity| identity.email.presence || identity.uid }.join(", ")
+      = button_to "Confirm with Google", "/auth/google_oauth2?confirm=1", class: "button-secondary", form: { data: { turbo: false } }
+
+  - if current_user.password_digest.blank? && @identities.empty?
+    .settings-section
+      p.settings-hint
+        ' Your account has no password and no Google login.
+        => link_to "Send a reset link", new_password_path
+        ' to one of your verified addresses, set a password with it and sign in again.

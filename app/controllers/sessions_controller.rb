@@ -20,8 +20,9 @@ class SessionsController < ApplicationController
     rescue StandardError
       nil
     end
-    user = normalized_email && Alias.by_email(normalized_email).includes(:user).first&.user
-    verified_alias = user&.aliases&.by_email(normalized_email)&.where&.not(verified_at: nil)&.exists?
+    # the names that the account has verified come first
+    user = normalized_email && Alias.by_email(normalized_email).where.not(user_id: nil).order(:verified_at, :id).first&.user
+    verified_alias = user&.verified_address?(normalized_email)
 
     if user.nil? || user.password_digest.blank?
       # same bcrypt cost as a real check, timing must not tell registered emails apart

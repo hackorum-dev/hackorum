@@ -3,11 +3,8 @@
 
   .settings-section
     h2 Change password
+    = render "settings/confirmation_hint", from: "password"
     = form_with url: settings_update_current_password_path, method: :patch, local: true, data: { turbo: false } do
-      - if current_user.password_digest.present?
-        .form-group
-          = label_tag :current_password, "Current password"
-          = password_field_tag :current_password, nil, required: true
       .form-group
         = label_tag :password, "New password"
         = password_field_tag :password, nil, required: true

@@ -1,0 +1,4 @@
+- unless recently_confirmed?
+  p.settings-hint
+    ' Changes of the access to your account need your password or Google login again.
+    = link_to "Confirm now", settings_confirmation_path(from: from)

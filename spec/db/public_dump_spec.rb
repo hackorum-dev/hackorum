@@ -84,12 +84,12 @@ RSpec.describe "db/public_dump/dump.sh" do
 
   def filler(type, hidden)
     case type
+    when /\[\]\z/ then hidden && type.start_with?("character", "text", "timestamp") ? "{#{filler(type.delete_suffix('[]'), true)}}" : "{}"
     when "bigint", "integer", "smallint", "double precision", /\Anumeric/ then hidden ? (type == "smallint" ? 7777 : 777_777) : 1
     when "boolean" then hidden
     when "jsonb" then hidden ? '{"hidden": 1}' : "{}"
     when "date" then hidden ? "2007-07-07" : "2020-01-01"
     when /\Atimestamp/ then hidden ? "2007-07-07 07:07:07" : "2020-01-01 00:00:00"
-    when /\[\]\z/ then hidden && type.start_with?("character", "text") ? "{hidden}" : "{}"
     when /\A(character|text|bytea)/ then hidden ? "hidden" : "x"
     when "uuid" then SecureRandom.uuid
     else @db.exec("SELECT enumlabel FROM pg_enum WHERE enumtypid = '#{type}'::regtype ORDER BY enumsortorder LIMIT 1").getvalue(0, 0)

@@ -25,6 +25,7 @@ class Alias < ApplicationRecord
       scope.where(person_id: User.active.where.not(id: user&.id).select(:person_id)).exists?
   end
 
+  scope :verified, -> { where.not(verified_at: nil) }
   scope :with_sent_messages, -> { where("sender_count > 0") }
   scope :mention_only, -> { where(sender_count: 0) }
 

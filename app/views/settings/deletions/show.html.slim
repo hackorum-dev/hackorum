@@ -6,6 +6,7 @@
     =< link_to "the privacy policy", help_path('privacy', anchor: 'deleting-your-account')
     |  for the details.
   p This action is permanent.
+  = render "settings/confirmation_hint", from: "deletion"
 
   = form_with url: settings_deletion_path, method: :post, data: { turbo: false } do
     .form-group

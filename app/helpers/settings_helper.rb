@@ -8,6 +8,10 @@ module SettingsHelper
     classes.join(" ")
   end
 
+  def utc_time(time)
+    time.utc.strftime("%H:%M UTC")
+  end
+
   def active_settings_section
     controller.respond_to?(:active_settings_section) ? controller.active_settings_section : :account
   end

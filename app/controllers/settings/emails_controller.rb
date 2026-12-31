@@ -24,7 +24,7 @@ module Settings
       end
 
       existing_in_db = Alias.by_email(email)
-      user_has_verified = current_user.aliases.by_email(email).where.not(verified_at: nil).exists?
+      user_has_verified = current_user.verified_address?(email)
 
       # Case 1: No aliases exist in DB for this email - require a name
       if !existing_in_db.exists? && name.blank?
@@ -45,7 +45,7 @@ module Settings
 
       # Case 3: Email exists in DB but not associated with user - send verification
       metadata = { name: name }.to_json if name.present?
-      token, raw = change_access do |authorized|
+      token, raw = change_access(confirmed: true) do |authorized|
         authorized.call
         UserToken.issue!(purpose: "add_alias", user: current_user, email: email, ttl: 1.hour, metadata: metadata)
       end

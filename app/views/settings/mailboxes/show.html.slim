@@ -41,6 +41,7 @@
       p Mail is not available on this server.
 
   - unless @mailbox.disabled?
+    = render "settings/confirmation_hint", from: "mailbox"
     - if @generated_password
       .settings-section
         h2 New mail password

@@ -14,6 +14,22 @@ RSpec.describe "Access to an account", type: :request do
     browser.response.status == 200
   end
 
+  def state
+    [ User, Alias, Identity, ApiToken, UserToken, Mailbox, MailboxAddress, Person, AgenticReviewer ].map do |model|
+      model.order(:id).map { |row| row.attributes.except("updated_at", "session_generation") }
+    end
+  end
+
+  def confirm(password: "oldsecret")
+    post settings_confirmation_path, params: { password: password }
+  end
+
+  def return_from_google(mode, uid: "mine", email: "me@example.com")
+    mock_google_oauth(uid: uid, email: email, credentials: { token: "a", refresh_token: "r", scope: OAuth::Scopes::SEND })
+    post "/auth/google_oauth2?#{mode}"
+    follow_redirect!
+  end
+
   # another request changes the account after this one read it
   def before_the_lock
     done = false
@@ -22,6 +38,13 @@ RSpec.describe "Access to an account", type: :request do
       done = true
       original.call(*users)
     end
+  end
+
+  it "signs in with an address that also has names without an account" do
+    create(:alias, user: nil, person: user.person, name: "Archive", email: "work@example.com")
+    create(:alias, user: user, person: user.person, name: "Unverified", email: "work@example.com", verified_at: nil)
+    create(:alias, user: user, person: user.person, name: "Current", email: "work@example.com", verified_at: 1.day.ago)
+    sign_in(email: "work@example.com")
   end
 
   describe "sessions" do
@@ -53,7 +76,7 @@ RSpec.describe "Access to an account", type: :request do
       _, raw = UserToken.issue!(purpose: "reset_password", user: user, email: "me@example.com")
 
       patch settings_update_current_password_path,
-            params: { current_password: "oldsecret", password: "newsecret", password_confirmation: "newsecret" }
+            params: { password: "newsecret", password_confirmation: "newsecret" }
 
       expect(signed_in?).to be(true)
       expect(signed_in?(other)).to be(false)
@@ -84,7 +107,7 @@ RSpec.describe "Access to an account", type: :request do
 
     {
       "signing out the others" => -> { delete settings_sessions_path },
-      "the password" => -> { patch settings_update_current_password_path, params: { current_password: "oldsecret", password: "newsecret", password_confirmation: "newsecret" } },
+      "the password" => -> { patch settings_update_current_password_path, params: { password: "newsecret", password_confirmation: "newsecret" } },
       "the mailbox password" => -> { patch settings_mailbox_path, params: { password: "mail secret one", password_confirmation: "mail secret one" } },
       "a generated mailbox password" => -> { post generate_settings_mailbox_path },
       "a new token" => -> { post settings_api_tokens_path, params: { name: "late" } },
@@ -104,8 +127,7 @@ RSpec.describe "Access to an account", type: :request do
         Mailbox.grant!(user: user, login: "owner")
         reviewer
         identity
-        state = -> { [ User, Alias, Identity, ApiToken, UserToken, Mailbox, Person, AgenticReviewer ].map { |model| model.order(:id).map { |row| row.attributes.except("updated_at", "session_generation") } } }
-        before = state.call
+        before = state
         before_the_lock { User.where(id: user.id).update_all("session_generation = session_generation + 1") }
 
         instance_exec(&request)
@@ -113,7 +135,7 @@ RSpec.describe "Access to an account", type: :request do
         expect(response).to redirect_to(new_session_path)
         expect(flash[:alert]).to include("session has ended")
         expect(session[:user_id]).to be_nil
-        expect(state.call).to eq(before)
+        expect(state).to eq(before)
       end
     end
 
@@ -160,6 +182,129 @@ RSpec.describe "Access to an account", type: :request do
 
       expect(response).to redirect_to(new_session_path)
       expect(session[:user_id]).to be_nil
+    end
+  end
+
+  describe "confirming" do
+    before do
+      create(:user_feature, user: user, feature: "email_sending")
+      Mailbox.grant!(user: user, login: "owner")
+      sign_in
+    end
+
+    {
+      "the password" => [ -> { patch settings_update_current_password_path, params: { password: "newsecret", password_confirmation: "newsecret" } }, "/settings/password" ],
+      "the mailbox password" => [ -> { patch settings_mailbox_path, params: { password: "mail secret one", password_confirmation: "mail secret one" } }, "/settings/mailbox" ],
+      "a generated mailbox password" => [ -> { post generate_settings_mailbox_path }, "/settings/mailbox" ],
+      "a new address" => [ -> { post settings_emails_path, params: { email: "new@example.com", name: "New" } }, "/settings/account" ],
+      "a new Google login" => [ -> { return_from_google("link=1", uid: "new", email: "new@example.com") }, "/settings/account" ],
+      "sending with a new login" => [ -> { return_from_google("send=1", uid: "new", email: "me@example.com") }, "/settings/account" ],
+      "sending with a login whose address is not verified" => [ -> { return_from_google("send=1", uid: "removed", email: "removed@example.com") }, "/settings/account" ],
+      "deleting the account" => [ -> { post settings_deletion_path, params: { confirmation: "DELETE" } }, "/settings/deletion" ]
+    }.each do |name, (request, page)|
+      it "is needed for #{name}", :aggregate_failures do
+        create(:identity, user: user, uid: "removed", email: "removed@example.com")
+        before = state
+
+        travel 11.minutes do
+          instance_exec(&request)
+          expect(response).to redirect_to(settings_confirmation_path)
+          expect(state).to eq(before)
+
+          confirm
+          expect(response).to redirect_to(page)
+          instance_exec(&request)
+          expect(response).not_to redirect_to(settings_confirmation_path)
+          expect(state).not_to eq(before)
+        end
+      end
+    end
+
+    it "is not needed for sending with a connected login and a verified address" do
+      identity = create(:identity, user: user, uid: "mine", email: "me@example.com")
+      travel 11.minutes do
+        return_from_google("send=1")
+        expect(response).to redirect_to(settings_account_path)
+        expect(identity.reload.refresh_token).to eq("r")
+      end
+    end
+
+    it "is not needed for another name of a verified address and for tokens" do
+      travel 11.minutes do
+        post settings_emails_path, params: { email: "me@example.com", name: "Another" }
+        post settings_api_tokens_path, params: { name: "tool" }
+      end
+      expect(user.aliases.pluck(:name)).to include("Another")
+      expect(user.api_tokens.count).to eq(1)
+    end
+
+    it "is over after 10 minutes, a renewed session does not extend it" do
+      travel(9.minutes) { delete settings_sessions_path }
+      travel 11.minutes do
+        post generate_settings_mailbox_path
+        expect(response).to redirect_to(settings_confirmation_path)
+      end
+    end
+
+    it "is not extended by a changed password" do
+      travel(9.minutes) { patch settings_update_current_password_path, params: { password: "newsecret", password_confirmation: "newsecret" } }
+      travel 11.minutes do
+        post generate_settings_mailbox_path
+        expect(response).to redirect_to(settings_confirmation_path)
+      end
+    end
+
+    it "works with a connected Google login" do
+      create(:identity, user: user, uid: "mine", email: "me@example.com")
+      travel 11.minutes do
+        get settings_confirmation_path(from: "mailbox")
+        expect(response.body).to include("Confirm with Google")
+        return_from_google("confirm=1")
+        expect(response).to redirect_to(settings_mailbox_path)
+        post generate_settings_mailbox_path
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
+    it "refuses the login of somebody else and one that is not connected", :aggregate_failures do
+      create(:identity, uid: "theirs", email: "other@example.com")
+      travel 11.minutes do
+        %w[theirs unknown].each do |uid|
+          before = state
+          return_from_google("confirm=1", uid: uid, email: "#{uid}@example.com")
+          expect(response).to redirect_to(settings_confirmation_path)
+          expect(state).to eq(before)
+          expect(session[:user_id]).to eq(user.id)
+          post generate_settings_mailbox_path
+          expect(response).to redirect_to(settings_confirmation_path)
+        end
+      end
+    end
+
+    it "does not sign in when the session ended at Google" do
+      create(:identity, user: user, uid: "mine", email: "me@example.com")
+      user.update_columns(session_generation: 1)
+      return_from_google("confirm=1")
+      expect(response).to redirect_to(new_session_path)
+      expect(signed_in?).to be(false)
+    end
+
+    it "limits wrong passwords for the account, not signing in", :aggregate_failures do
+      travel 11.minutes do
+        10.times { confirm(password: "wrong") }
+        expect(flash[:alert]).to eq("The password is wrong.")
+        confirm
+        expect(response).to redirect_to(settings_confirmation_path)
+        expect(flash[:alert]).to include("Too many wrong passwords")
+
+        sign_in
+        post generate_settings_mailbox_path
+        expect(response).to have_http_status(:ok)
+      end
+      travel 27.minutes do
+        confirm
+        expect(response).to redirect_to(settings_account_path)
+      end
     end
   end
 

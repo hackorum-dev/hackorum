@@ -6,36 +6,52 @@ module AccountAccess
 
   class Error < StandardError; end
   class SessionEnded < Error; end
+  class ConfirmationMissing < Error; end
+
+  CONFIRMATION_TTL = 10.minutes
+  CONFIRMED_KEY = :confirmed_at
+  CONFIRM_RETURN_KEY = :confirm_return_to
 
   SESSION_ENDED = "Your session has ended, nothing was changed. Please sign in again."
 
   included do
     rescue_from SessionEnded, with: :session_ended
+    rescue_from ConfirmationMissing, with: :ask_for_confirmation
+    helper_method :recently_confirmed?
   end
 
   private
 
   # yields what ends the time limit of the checks, see WebDatabaseBudget.write_scope
-  def change_access
+  def change_access(confirmed: false)
     WebDatabaseBudget.write_scope do |authorized|
       User.transaction do
         User.lock_accounts(current_user)
-        verify_access!
+        verify_access!(confirmed:)
         yield authorized
       end
     end
   end
 
   # under the lock of the account
-  def verify_access!
+  def verify_access!(confirmed: false)
     raise SessionEnded unless session_current?
+    raise ConfirmationMissing if confirmed && !recently_confirmed?
   end
 
   def session_current?
     current_user.session_current?(session)
   end
 
-  # after the commit of a change that ended the sessions
+  def confirmed!
+    session[CONFIRMED_KEY] = Time.current.to_i
+  end
+
+  def recently_confirmed?
+    session[CONFIRMED_KEY].is_a?(Integer) && session[CONFIRMED_KEY] > CONFIRMATION_TTL.ago.to_i
+  end
+
+  # After the commit of a change that ended the sessions. The time of the last confirmation stays.
   def renew_session
     session[:auth_fp] = current_user.session_fingerprint
   end
@@ -43,5 +59,16 @@ module AccountAccess
   def session_ended
     reset_session
     redirect_to new_session_path, alert: SESSION_ENDED
+  end
+
+  def ask_for_confirmation
+    session[CONFIRM_RETURN_KEY] = confirmation_return_path
+    redirect_to settings_confirmation_path, alert: "Confirm who you are first. Nothing was changed yet, repeat the change after that."
+  end
+
+  def confirmation_return_path = settings_account_path
+
+  def redirect_to_confirmed
+    redirect_to session.delete(CONFIRM_RETURN_KEY) || settings_account_path, notice: "Confirmed, you can make the change now."
   end
 end

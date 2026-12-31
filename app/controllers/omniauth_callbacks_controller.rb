@@ -12,6 +12,10 @@ class OmniauthCallbacksController < ApplicationController
     # omniauth-google-oauth2 leaves email nil when google has not verified it
     return redirect_back_from_google("Google did not provide a verified email.") if email.blank?
 
+    if omniauth_params["confirm"].present?
+      return handle_confirmation(provider, uid)
+    end
+
     if sending
       return handle_sending(auth, provider, uid, info, email)
     end
@@ -44,6 +48,17 @@ class OmniauthCallbacksController < ApplicationController
     redirect_to user_signed_in? ? settings_account_path : new_session_path, alert: alert
   end
 
+  def handle_confirmation(provider, uid)
+    return redirect_to new_session_path, alert: SESSION_ENDED unless user_signed_in?
+
+    unless current_user.identities.exists?(provider: provider, uid: uid)
+      return redirect_to settings_confirmation_path, alert: "That Google login is not connected to your account."
+    end
+
+    confirmed!
+    redirect_to_confirmed
+  end
+
   def handle_sending(auth, provider, uid, info, email)
     return redirect_to new_session_path, alert: SESSION_ENDED unless user_signed_in?
     return redirect_to settings_account_path, alert: "Not authorized." unless current_user.has_feature?(:email_sending)
@@ -70,6 +85,7 @@ class OmniauthCallbacksController < ApplicationController
         outcome = :other_user
         raise ActiveRecord::Rollback
       end
+      verify_access!(confirmed: true) unless identity && current_user.verified_address?(normalized_email)
 
       status, other_people = ArchivePersonClaim.locked_prepare_self_service!(
         normalized_email,
@@ -134,6 +150,7 @@ class OmniauthCallbacksController < ApplicationController
         outcome = :already_linked
         raise ActiveRecord::Rollback
       end
+      verify_access!(confirmed: true)
 
       if Alias.claimed_by_other?(normalized_email, current_user)
         outcome = :claimed

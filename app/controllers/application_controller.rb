@@ -31,6 +31,7 @@ class ApplicationController < ActionController::Base
     reset_session
     session[:user_id] = user.id
     session[:auth_fp] = user.session_fingerprint
+    confirmed!
     user.update_columns(last_login_at: Time.current)
   end
 

@@ -10,7 +10,7 @@ module Settings
         return redirect_to settings_deletion_path, alert: "Please type DELETE to confirm."
       end
 
-      AccountDeletionService.new(current_user).call { verify_access! }
+      AccountDeletionService.new(current_user).call { verify_access!(confirmed: true) }
       reset_session
       redirect_to root_path, notice: "Your account has been deleted."
     rescue AccountDeletionService::LastAdmin => e
@@ -19,6 +19,8 @@ module Settings
     end
 
     private
+
+    def confirmation_return_path = settings_deletion_path
 
     def active_settings_section
       :deletion

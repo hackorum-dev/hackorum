@@ -64,6 +64,10 @@ class User < ApplicationRecord
            .first
   end
 
+  def verified_address?(email)
+    aliases.verified.by_email(email).exists?
+  end
+
   def can_send_email?
     has_feature?(:email_sending) && identities.send_authorized.exists?
   end
@@ -140,6 +144,23 @@ class User < ApplicationRecord
     OpenSSL::HMAC.hexdigest("SHA256", Rails.application.secret_key_base, data)[0, 32]
   end
 
+  # Column with the times => how many in which period. wrong_password_times is only about
+  # confirming, a limit for sign ins would let anybody lock out others.
+  LIMITS = {
+    wrong_password_times: [ 10, 15.minutes ]
+  }.freeze
+
+  # When the next one is allowed, or nil. This and count! are called under the lock of the account.
+  def limited_until(column)
+    count, period = LIMITS.fetch(column)
+    recent = recent_times(column)
+    recent[-count] + period if recent.size >= count
+  end
+
+  def count!(column)
+    update_columns(column => recent_times(column) << Time.current)
+  end
+
   # under the lock of the account
   def end_sessions!
     update_columns(session_generation: session_generation + 1, updated_at: Time.current)
@@ -159,6 +180,11 @@ class User < ApplicationRecord
   end
 
   private
+
+  def recent_times(column)
+    since = LIMITS.fetch(column).last.ago
+    self[column].select { |time| time > since }
+  end
 
   def username_available_in_reservations
     return if username.blank? || !will_save_change_to_username?

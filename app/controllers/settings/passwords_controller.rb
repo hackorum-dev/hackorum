@@ -7,7 +7,7 @@ module Settings
 
     def update_current
       error = nil
-      change_access do |authorized|
+      change_access(confirmed: true) do |authorized|
         error = change_password(authorized)
       end
       return redirect_to settings_password_path, alert: error if error
@@ -18,13 +18,11 @@ module Settings
 
     private
 
+    def confirmation_return_path = settings_password_path
+
     # returns what is wrong
     def change_password(authorized)
       user = current_user
-      if user.password_digest.present? && !user.authenticate(params[:current_password])
-        return "Current password is incorrect"
-      end
-
       user.assign_attributes(password: params[:password], password_confirmation: params[:password_confirmation])
       return user.errors.full_messages.to_sentence unless user.valid?(:password_change)
 
