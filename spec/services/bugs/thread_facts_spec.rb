@@ -16,6 +16,7 @@ RSpec.describe Bugs::ThreadFacts do
     end
   end
   let!(:committed_at) { 5.days.ago.change(usec: 0) }
+  let!(:triage_fixed_at) { 9.days.ago.change(usec: 0) }
   let!(:linked) do
     bug_topic.tap do |t|
       create(:commit_topic, topic: t, commit: create(:commit, committed_at: committed_at))
@@ -32,7 +33,7 @@ RSpec.describe Bugs::ThreadFacts do
       run = create(:triage_run, topic: t)
       create(:bug_state, topic: t, triage_run: run)
       create(:triage_commit, triage_run: run, topic: t, role: "fix",
-             commit: create(:commit, committed_at: 9.days.ago.change(usec: 0)))
+             commit: create(:commit, committed_at: triage_fixed_at))
       create(:triage_commit, triage_run: run, topic: t, role: "introduced",
              commit: create(:commit, committed_at: 20.days.ago))
     end
@@ -52,7 +53,7 @@ RSpec.describe Bugs::ThreadFacts do
     r = row(linked)
     expect([ r.has_replies, r.has_patch, r.in_commitfest ]).to eq([ false, false, false ])
     expect(r.fixed_at).to be_within(1.second).of(committed_at)
-    expect(row(triaged).fixed_at).to be_within(1.second).of(9.days.ago)
+    expect(row(triaged).fixed_at).to eq(triage_fixed_at)
   end
 
   it "uses the classification state" do
