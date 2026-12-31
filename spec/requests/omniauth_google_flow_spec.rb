@@ -118,4 +118,47 @@ RSpec.describe "OmniAuth Google OAuth2 full flow", :webmock, type: :request do
     expect(Identity.find_by!(uid: "google-flow-link-1").user).to eq(user)
     expect(session.keys.grep(/\Aomniauth\./)).to be_empty
   end
+
+  describe "cancelled at google" do
+    def cancel(path)
+      stub_google_exchange(uid: "cancelled", email: "cancelled@example.com")
+      post path
+      state = Rack::Utils.parse_query(URI.parse(response.location).query)["state"]
+      get "/auth/google_oauth2/callback", params: { error: "access_denied", state: state }
+      follow_redirect!
+    end
+
+    it "goes back to the account settings when signed in" do
+      sign_in_as(create(:user))
+      cancel("/auth/google_oauth2?send=1")
+      expect(response).to redirect_to(settings_account_path)
+      expect(flash[:alert]).to eq("Cancelled at Google. Nothing was changed.")
+      expect(Identity.count).to eq(0)
+    end
+
+    it "goes back to the sign in page and keeps a verification that waits" do
+      user = create(:user)
+      _, raw = UserToken.issue!(purpose: "add_alias", user: user, email: "new@example.com", ttl: 1.hour)
+      get verification_path(token: raw)
+      follow_redirect!
+      expect(session[:return_to_verify]).to be_present
+
+      cancel("/auth/google_oauth2")
+
+      expect(response).to redirect_to(new_session_path)
+      expect(session[:pending_verification_token]).to eq(raw)
+      expect(session[:return_to_verify]).to be_present
+      follow_redirect!
+      expect(response.body).to include("Cancelled at Google")
+    end
+
+    it "has a message for other errors, without text from the address" do
+      get "/auth/failure", params: { message: "<b>call this number</b>" }
+      expect(response).to redirect_to(new_session_path)
+      expect(flash[:alert]).to eq("Google reported an error. Nothing was changed, please try again.")
+
+      get "/auth/failure", params: { message: { a: 1 } }
+      expect(response).to redirect_to(new_session_path)
+    end
+  end
 end

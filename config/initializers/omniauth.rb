@@ -21,6 +21,8 @@ Rails.application.config.middleware.use OmniAuth::Builder do
 end
 
 OmniAuth.config.allowed_request_methods = [ :post ]
+# development shows /auth/failure too, not an exception
+OmniAuth.config.failure_raise_out_environments = []
 
 # gem only delegates csrf config to ActionController::Base on rails >= 8.1,
 # below that it keeps its own defaults (no per-form tokens) and rejects button_to tokens

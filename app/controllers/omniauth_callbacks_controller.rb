@@ -10,7 +10,7 @@ class OmniauthCallbacksController < ApplicationController
     sending = omniauth_params["send"].present?
 
     # omniauth-google-oauth2 leaves email nil when google has not verified it
-    return redirect_to new_session_path, alert: "Google did not provide a verified email." if email.blank?
+    return redirect_back_from_google("Google did not provide a verified email.") if email.blank?
 
     if sending
       return handle_sending(auth, provider, uid, info, email)
@@ -23,10 +23,24 @@ class OmniauthCallbacksController < ApplicationController
     handle_sign_in(auth, provider, uid, info, email, omniauth_params)
   rescue => e
     Rails.logger.error("OIDC error: #{e.class}: #{e.message}")
-    redirect_to new_session_path, alert: "Could not sign in with Google."
+    redirect_back_from_google("Something went wrong with Google. Please try again.")
+  end
+
+  # the session is not touched, a verification that waits for the sign in stays
+  def failure
+    message = if params[:message] == "access_denied"
+      "Cancelled at Google. Nothing was changed."
+    else
+      "Google reported an error. Nothing was changed, please try again."
+    end
+    redirect_back_from_google(message)
   end
 
   private
+
+  def redirect_back_from_google(alert)
+    redirect_to user_signed_in? ? settings_account_path : new_session_path, alert: alert
+  end
 
   def handle_sending(auth, provider, uid, info, email)
     return redirect_to new_session_path, alert: "Sign in first." unless current_user

@@ -402,6 +402,7 @@ Rails.application.routes.draw do
 
   # OmniAuth callbacks
   get "/auth/:provider/callback", to: "omniauth_callbacks#google_oauth2"
+  get "/auth/failure", to: "omniauth_callbacks#failure"
 
   post "messages/:id/read", to: "messages#read", as: :read_message
   get "messages/:id/content", to: "messages#content", as: :message_content
