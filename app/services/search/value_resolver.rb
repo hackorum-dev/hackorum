@@ -4,6 +4,7 @@ module Search
   # Resolves special values in search queries to actual database IDs.
   # Handles: me, team names, contributor types, email/name detection
   class ValueResolver
+    AUTHOR_LIST_LIMIT = 5000
     CONTRIBUTOR_TYPES = %w[
       contributor
       committer
@@ -21,7 +22,7 @@ module Search
       end
 
       def self.persons(ids, warnings: [])
-        new(type: :persons, person_ids: Array(ids), alias_ids: [], user_ids: [], warnings: warnings)
+        new(type: :persons, person_ids: ids, alias_ids: [], user_ids: [], warnings: warnings)
       end
 
       def self.aliases(ids, warnings: [])
@@ -114,13 +115,9 @@ module Search
     def resolve_contributor_type(value)
       normalized = value.to_s.downcase
 
-      person_ids = if normalized == "contributor"
-        # Match any contributor type
-        ContributorMembership.distinct.pluck(:person_id)
-      else
-        # Match specific contributor type
-        ContributorMembership.where(contributor_type: normalized).pluck(:person_id)
-      end
+      scope = ContributorMembership.all
+      scope = scope.where(contributor_type: normalized) unless normalized == "contributor"
+      person_ids = matching_people(scope)
 
       if person_ids.empty?
         Result.empty(warning: "No contributors found for type: #{value}")
@@ -133,11 +130,7 @@ module Search
       team = find_accessible_team(value)
       return nil unless team
 
-      # Get all person_ids for team members
-      person_ids = User.joins(:team_members)
-                       .where(team_members: { team_id: team.id })
-                       .pluck(:person_id)
-                       .compact
+      person_ids = matching_people(User.joins(:team_members).where(team_members: { team_id: team.id }))
 
       if person_ids.empty?
         Result.empty(warning: "Team '#{value}' has no members")
@@ -156,6 +149,12 @@ module Search
       end
     end
 
+    def matching_people(scope)
+      ids = scope.where.not(person_id: nil).distinct.select(:person_id)
+      sample = ids.limit(AUTHOR_LIST_LIMIT + 1).pluck(:person_id)
+      sample.size <= AUTHOR_LIST_LIMIT ? sample : ids
+    end
+
     def resolve_email(value, quoted:)
       aliases = if quoted
         Alias.where("LOWER(email) = LOWER(?)", value)
@@ -163,7 +162,7 @@ module Search
         Alias.where("email ILIKE ?", "%#{sanitize_like(value)}%")
       end
 
-      person_ids = aliases.where.not(person_id: nil).distinct.pluck(:person_id)
+      person_ids = matching_people(aliases)
 
       if person_ids.empty?
         Result.empty(warning: "No matching email found: #{value}")
@@ -180,7 +179,7 @@ module Search
         Alias.where("name ILIKE ? OR email ILIKE ?", pattern, pattern)
       end
 
-      person_ids = aliases.where.not(person_id: nil).distinct.pluck(:person_id)
+      person_ids = matching_people(aliases)
 
       if person_ids.empty?
         Result.empty(warning: "No matching author found: #{value}")

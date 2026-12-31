@@ -55,6 +55,8 @@ Lists answer `{"data": [...], "next_cursor": ...}`. `limit` sets the page size: 
 
 ## Reading a thread economically
 
+Without a token, searches allow 32 terms including dependent conditions. A quoted phrase counts as one term. Longer queries return 400 `invalid_query`.
+
 1. Find the thread: `GET /topics?q=...`. Without `q` it lists threads by last activity. `q` is the search language of the site, at most 500 characters:
    - Bare words match titles and message bodies, `"two words"` is a phrase.
    - Terms are joined with AND. `OR`, parentheses and a leading `-` for "not" work.

@@ -290,7 +290,7 @@ module Search
       @transform = Transform.new
     end
 
-    def parse(query_string)
+    def parse(query_string, limit_terms: false)
       return nil if query_string.blank?
       raise TooComplex, "Query is too long" if query_string.length > MAX_LENGTH
       raise TooComplex, "Query is nested too deeply" if nesting_depth(query_string) > MAX_DEPTH
@@ -304,10 +304,21 @@ module Search
 
       return nil if ast.nil? || ast == "" || ast == {}
 
-      normalize_ast(ast)
+      ast = normalize_ast(ast)
+      if limit_terms && terms(ast) > 32
+        raise TooComplex, "Search allows up to 32 terms. Try fewer terms."
+      end
+      ast
     end
 
     private
+
+    def terms(node)
+      return 0 unless node
+      return node[:children].sum { |child| terms(child) } if node[:children]
+
+      1 + Array(node[:conditions]).size
+    end
 
     def nesting_depth(query_string)
       depth = max = 0

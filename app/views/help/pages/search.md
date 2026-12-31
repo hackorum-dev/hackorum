@@ -1,5 +1,7 @@
 # Advanced Search Guide
 
+Web searches allow up to 32 terms, including conditions inside brackets. A quoted phrase counts as one term.
+
 Hackorum's search supports powerful query syntax that lets you find exactly what you're looking for in the PostgreSQL Hackers mailing list archive. This guide covers all available search operators and shows you how to combine them for precise results.
 
 ## Quick Start

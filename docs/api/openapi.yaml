@@ -644,6 +644,7 @@ paths:
         - name: q
           in: query
           description: |
+            Without a token, at most 32 terms including dependent conditions (400 `invalid_query` if exceeded).
             A query in the site's search language, at most 500 characters;
             a longer one is answered with `invalid_query`. In short:
 

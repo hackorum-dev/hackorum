@@ -68,6 +68,8 @@ class TopicsController < ApplicationController
     refresh_path = search_query.present? ? search_topics_path(**refresh_params) : topics_path
 
     render partial: "new_topics_banner", locals: { count: @new_topics_count, viewing_since: @viewing_since, refresh_path: refresh_path }
+  rescue Parslet::ParseFailed => e
+    render html: helpers.tag.p(format_parse_error(e), role: "alert"), status: :unprocessable_content
   end
 
   # Rows never disappear here: no not_ignored_by, an ignored
@@ -502,22 +504,7 @@ class TopicsController < ApplicationController
     @search_warnings = []
 
     begin
-      # Parse the search query
-      parser = Search::QueryParser.new
-      ast = parser.parse(@search_query)
-
-      # Validate and collect warnings
-      validator = Search::QueryValidator.new(ast)
-      validated = validator.validate
-      @search_warnings += validated.warnings
-
-      # Build the ActiveRecord query
-      builder = Search::QueryBuilder.new(ast: validated.ast, user: current_user)
-      result = builder.build
-      @search_warnings += result.warnings
-
-      # Load results
-      load_search_results(result.relation)
+      load_search_results(build_search_query(@search_query))
     rescue Parslet::ParseFailed => e
       @search_error = format_parse_error(e)
       @topics = []
@@ -900,25 +887,20 @@ class TopicsController < ApplicationController
   end
 
   def topics_base_query(search_query: nil)
-    return Topic.includes(*TOPIC_LIST_PRELOADS).shown_by_default if search_query.nil?
+    if search_query.nil?
+      scope = Topic.shown_by_default
+      return current_user ? scope.not_ignored_by(current_user) : scope
+    end
 
-    cleaned_query = search_query.to_s.strip
-    return Topic.none if cleaned_query.blank?
-
-    build_search_query(cleaned_query)
+    build_search_query(search_query.to_s.strip)
   end
 
   def build_search_query(query)
-    cleaned_query = query.to_s.strip
-    return Topic.none if cleaned_query.blank?
-
-    search_pattern = "%#{ActiveRecord::Base.sanitize_sql_like(cleaned_query)}%"
-
-    title_sql = Topic.select(:id).where("title ILIKE ?", search_pattern).to_sql
-    message_sql = Message.select(:topic_id).where("body ILIKE ?", search_pattern).to_sql
-    union_sql = "(#{title_sql}) UNION (#{message_sql})"
-
-    Topic.where("topics.id IN (#{union_sql})")
+    ast = Search::QueryParser.new.parse(query, limit_terms: true)
+    validated = Search::QueryValidator.new(ast).validate
+    result = Search::QueryBuilder.new(ast: validated.ast, user: current_user).build
+    @search_warnings = validated.warnings + result.warnings
+    result.relation
   end
 
   def viewing_since_param

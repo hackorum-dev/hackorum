@@ -24,8 +24,9 @@
           = f.hidden_field "saved_search[query]", value: @search_query
           = f.submit "Save", class: "save-search-button"
 
-#new-topics-banner data-controller="new-topics-banner" data-new-topics-banner-url-value=new_topics_count_topics_path(**search_params, viewing_since: @viewing_since.iso8601) data-new-topics-banner-interval-ms-value="180000"
-  = render partial: "new_topics_banner", locals: { count: @new_topics_count, viewing_since: @viewing_since, refresh_path: search_topics_path(**search_params) }
+- unless @search_error.present?
+  #new-topics-banner data-controller="new-topics-banner" data-new-topics-banner-url-value=new_topics_count_topics_path(**search_params, viewing_since: @viewing_since.iso8601) data-new-topics-banner-interval-ms-value="180000"
+    = render partial: "new_topics_banner", locals: { count: @new_topics_count, viewing_since: @viewing_since, refresh_path: search_topics_path(**search_params) }
 
 - if @search_error.present?
   .search-error

@@ -53,7 +53,7 @@ module Api
     def search(query)
       raise InvalidQuery, "Query has a NUL byte" if query.include?("\0")
 
-      validated = Search::QueryValidator.new(Search::QueryParser.new.parse(query)).validate
+      validated = Search::QueryValidator.new(Search::QueryParser.new.parse(query, limit_terms: @user.nil?)).validate
       result = Search::QueryBuilder.new(ast: validated.ast, user: @user).build
       @warnings = (validated.warnings + result.warnings).uniq
       result.relation

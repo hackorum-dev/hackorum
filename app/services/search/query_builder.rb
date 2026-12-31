@@ -13,6 +13,7 @@ module Search
       @ast = ast
       @user = user
       @warnings = []
+      @authors = {}
       @value_resolver = ValueResolver.new(user: user)
     end
 
@@ -241,17 +242,39 @@ module Search
 
     # === Author Selectors ===
 
+    def resolve_author(value, quoted:)
+      @authors[[ value, quoted ]] ||= @value_resolver.resolve_author(value, quoted:)
+    end
+
+    # A short list lets PostgreSQL start with the sender index. For broad
+    # authors combined with text, probe each topic in activity order instead.
+    def only_broad_authors?
+      @ast[:children].none? do |node|
+        next if node[:negated]
+        next unless node[:type] == :selector && %i[from starter last_from].include?(node[:key])
+
+        resolve_author(node[:value], quoted: node[:quoted]).person_ids.is_a?(Array)
+      end
+    end
+
     def apply_from_selector(value, relation, negated:, quoted:, conditions: nil)
-      result = @value_resolver.resolve_author(value, quoted: quoted)
+      result = resolve_author(value, quoted:)
       @warnings.concat(result.warnings)
 
       person_ids = result.person_ids
       return unresolved(relation, negated) if person_ids.empty?
 
       if conditions.blank?
-        # Original behavior - any message from these persons
-        message_topic_ids = Message.where(sender_person_id: person_ids).select(:topic_id)
-        return restrict_topics(relation, message_topic_ids, negated: negated)
+        if @ast[:type] == :and && person_ids.is_a?(ActiveRecord::Relation) && only_broad_authors?
+          # IS TRUE keeps the author set independent of the other joins.
+          matches = Message.where("(messages.sender_person_id IN (#{person_ids.to_sql})) IS TRUE")
+          if @ast[:children].any? { |node| node[:type] == :text }
+            return relation.where("(#{topic_has_message(matches)}) IS #{negated ? "FALSE" : "TRUE"}")
+          end
+        else
+          matches = Message.where(sender_person_id: person_ids)
+        end
+        return restrict_topics(relation, matches.select(:topic_id), negated: negated)
       end
 
       # With conditions: use topic_participants with conditions
@@ -280,7 +303,7 @@ module Search
         base = base.where(topic_id: body_topic_ids)
       end
 
-      if person_ids.size == 1 && agg_conditions.any?
+      if agg_conditions.any? && person_ids.is_a?(Array) && person_ids.one?
         # Single person: can use row-level message_count directly
         agg_conditions.each { |cond| base = apply_participant_row_condition(base, cond) }
         base.select(:topic_id)
@@ -345,7 +368,7 @@ module Search
     end
 
     def apply_starter_selector(value, relation, negated:, quoted:)
-      result = @value_resolver.resolve_author(value, quoted: quoted)
+      result = resolve_author(value, quoted:)
       @warnings.concat(result.warnings)
 
       person_ids = result.person_ids
@@ -359,7 +382,7 @@ module Search
     end
 
     def apply_last_from_selector(value, relation, negated:, quoted:)
-      result = @value_resolver.resolve_author(value, quoted: quoted)
+      result = resolve_author(value, quoted:)
       @warnings.concat(result.warnings)
 
       person_ids = result.person_ids

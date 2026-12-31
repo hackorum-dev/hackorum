@@ -47,8 +47,15 @@ RSpec.describe Api::TopicList do
     end
   end
 
+  it "keeps the existing authenticated term policy" do
+    query = ([ "plan" ] * 32).join(" ")
+    expect(described_class.new(q: query).relation).to be_empty
+    expect { described_class.new(q: query + " plan") }.to raise_error(Api::TopicList::InvalidQuery, /32 terms/)
+    expect(described_class.new(q: query + " plan", user: create(:user)).relation).to be_empty
+  end
+
   it "takes a query of at most 500 characters" do
-    longest = "#{'foo ' * 124}fooo"
+    longest = "f" * 500
 
     expect(described_class.new(q: longest).relation).to be_empty
     [ "#{longest}o", "#{' ' * 499}ab" ].each do |q|
