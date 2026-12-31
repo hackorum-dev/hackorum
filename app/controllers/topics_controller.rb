@@ -187,7 +187,7 @@ class TopicsController < ApplicationController
       .preload(:sender, :sender_person, { sender_person: :default_alias })
       .order(:created_at)
 
-    expires_in 1.year, public: true
+    expires_in 1.year, public: false
     render layout: false
   end
 

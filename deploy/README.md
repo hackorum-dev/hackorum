@@ -123,7 +123,7 @@ Access:
   - `SOLID_QUEUE_IN_PUMA=1` is set in `docker-compose.yml` and is required —
     `SendOutgoingMessageJob` and the every-5-min `ResetStaleSendingDraftsJob`
     run inside the `web` container's Puma process. Do not disable.
-- Rails runtime: `RAILS_ENV=production`, `RAILS_LOG_TO_STDOUT=1`, `RAILS_SERVE_STATIC_FILES=1`
+- Rails runtime: `RAILS_ENV=production`, `RAILS_LOG_TO_STDOUT=1`, `RAILS_SERVE_STATIC_FILES=1`, `CSP_MODE` (`report_only` default, or `enforce`)
 
 ## Local mail server (list ingestion)
 Runs `docker-mailserver` as MX for `hackorum.dev`, receiving list mail at

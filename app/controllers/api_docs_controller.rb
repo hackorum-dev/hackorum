@@ -43,7 +43,8 @@ class ApiDocsController < ApplicationController
     return if user_signed_in? || flash.any?
 
     request.session_options[:skip] = true
-    expires_in 1.hour, public: true
-    fresh_when etag: [ @reference.digest, self.class.chrome_digest, view_context.asset_path("application.css") ]
+    expires_in 1.hour, public: false
+    csp_etag = [ CspPolicy.mode, request.content_security_policy_report_only, request.content_security_policy&.build(self) ]
+    fresh_when etag: [ @reference.digest, self.class.chrome_digest, view_context.asset_path("application.css"), csp_etag ]
   end
 end

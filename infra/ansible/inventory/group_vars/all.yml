@@ -12,6 +12,7 @@ job_concurrency: 1
 bot_guard_mode: "on"
 bot_guard_cluster_mode: "log"
 bot_guard_env: {}   # other knobs, key without prefix: { cluster_ips: 12 } -> BOT_GUARD_CLUSTER_IPS="12"
+csp_mode: "report_only"   # report_only or enforce
 app_image: ghcr.io/hackorum-dev/hackorum
 image_tag: main   # overridden by -e image_tag=<sha> from the deploy workflow
 imap_mailbox_label: INBOX

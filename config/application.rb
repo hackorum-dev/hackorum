@@ -25,7 +25,17 @@ module Hackorum
     require_relative "../app/middleware/verification_security_headers"
     config.middleware.insert_before ActionDispatch::ShowExceptions, VerificationSecurityHeaders
 
+    require_relative "../app/middleware/csp_policy"
     require_relative "../app/middleware/csp_reports"
+
+    initializer "csp.static_html" do |app|
+      if app.config.public_file_server.enabled
+        app.middleware.swap ActionDispatch::Static, CspPolicy::StaticHtml,
+          app.paths["public"].first,
+          index: app.config.public_file_server.index_name,
+          headers: app.config.public_file_server.headers || {}
+      end
+    end
 
     require_relative "../app/middleware/site_method_override"
     config.middleware.swap Rack::MethodOverride, SiteMethodOverride

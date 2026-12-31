@@ -17,7 +17,13 @@ class ApiExceptionsApp
 
   def call(env)
     path = env["action_dispatch.original_path"] || env["PATH_INFO"]
-    return @fallback.call(env) unless API_PATH.match?(path.to_s.b)
+    unless API_PATH.match?(path.to_s.b)
+      status, headers, body = @fallback.call(env)
+      if CspPolicy.html_response?(headers)
+        headers[CspPolicy.header_name] ||= CspPolicy.static_policy
+      end
+      return [ status, headers, body ]
+    end
 
     render(env["PATH_INFO"].to_s.delete_prefix("/").to_i)
   end

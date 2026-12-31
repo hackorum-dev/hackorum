@@ -97,8 +97,9 @@ class PendingMigrationCatcher
     [
       503,
       {
-        "Content-Type" => "text/html; charset=utf-8",
-        "Retry-After" => "30"
+        "content-type" => "text/html; charset=utf-8",
+        "retry-after" => "30",
+        CspPolicy.header_name => CspPolicy.static_policy
       },
       [ html ]
     ]

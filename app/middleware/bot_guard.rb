@@ -98,7 +98,7 @@ class BotGuard
       if settings.mode == :on
         log("shed", request, info.log_value, visitor, verified, reason: "unsupported")
         Metrics.shed("unsupported")
-        return [ 406, { "content-type" => HTML }, [ self.class.page("406-unsupported-browser.html") ] ]
+        return [ 406, { "content-type" => HTML, CspPolicy.header_name => CspPolicy.static_policy }, [ self.class.page("406-unsupported-browser.html") ] ]
       end
       log("would_shed", request, info.log_value, visitor, verified, reason: "unsupported")
     end
@@ -122,7 +122,7 @@ class BotGuard
       log("shed", request, info.log_value, visitor, verified, reason:, tier:)
       Metrics.shed(reason, tier:)
       page = self.class.busy_page(env["hackorum.bot_guard.check"] ? :check : :wait, reload: request.get? || request.head?)
-      return [ 503, { "content-type" => HTML, "retry-after" => "5" }, [ page ] ]
+      return [ 503, { "content-type" => HTML, "retry-after" => "5", CspPolicy.header_name => CspPolicy.busy_policy }, [ page ] ]
     end
     log("would_shed", request, info.log_value, visitor, verified, reason:, tier:)
     :pass

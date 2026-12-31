@@ -74,7 +74,7 @@ RSpec.describe "API reference", type: :request do
     end
 
     it "can be cached, and is not sent again when it did not change" do
-      expect(response.headers["Cache-Control"]).to eq("max-age=3600, public")
+      expect(response.headers["Cache-Control"]).to eq("max-age=3600, private")
       expect(response.headers["ETag"]).to be_present
       expect(response.headers["Set-Cookie"]).to be_blank
 
