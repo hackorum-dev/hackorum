@@ -38,7 +38,7 @@ RSpec.describe "API v1 rate limiting", type: :request do
 
   it "logs a throttled request without the token" do
     headers = bearer(create(:user))
-    token = ApiToken.last
+    user = User.last
     lines = []
     allow(Rails.logger).to receive(:info).and_wrap_original do |original, *args, &block|
       lines << (args.first || block&.call).to_s
@@ -50,7 +50,7 @@ RSpec.describe "API v1 rate limiting", type: :request do
     expect(response).to have_http_status(:too_many_requests)
     throttled = lines.grep(/rack_attack/)
     expect(throttled.size).to eq(1)
-    expect(throttled.first).to include(ApiRateLimitHeaders::TOKEN_THROTTLE, token.id.to_s, "/api/v1/me")
+    expect(throttled.first).to include(ApiRateLimitHeaders::TOKEN_THROTTLE, "discriminator=#{user.id} ", "/api/v1/me")
     expect(throttled.first).not_to include("hko_", "Bearer", "secret")
   end
 
@@ -65,6 +65,21 @@ RSpec.describe "API v1 rate limiting", type: :request do
 
     get "/api/v1/me", headers: bearer(create(:user))
     expect(response).to have_http_status(:ok)
+  end
+
+  it "counts all tokens of an account together, also those of its reviewers" do
+    user = create(:user)
+    reviewer = AgenticReviewer.create!(user: user, name: "bot", category_colors: { "bug" => "red" })
+    _, reviewer_token = ApiToken.issue!(user: user, name: "agent", agentic_reviewer: reviewer)
+
+    2.times { get "/api/v1/me", headers: bearer(user) }
+    expect_budget(limit: 4, remaining: 2)
+
+    2.times { get "/api/v1/topics", headers: { "Authorization" => "Bearer #{reviewer_token}" } }
+    expect_budget(limit: 4, remaining: 0)
+
+    get "/api/v1/me", headers: bearer(user)
+    expect(response).to have_http_status(:too_many_requests)
   end
 
   it "counts invalid tokens against the IP" do

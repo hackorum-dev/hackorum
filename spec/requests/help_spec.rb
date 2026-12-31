@@ -100,7 +100,7 @@ RSpec.describe "Help", type: :request do
           "one draft can have #{size.call(OutgoingDraft::MAX_ATTACHMENT_BYTES)} together",
           "one request #{size.call(Api::RequestBody::MAX_BYTES)}", "at most #{size.call(Api::RequestBody::MAX_BYTES)}",
           "#{Drafts::TokenLimits::ACTIVE_DRAFTS} unsent drafts", "#{size.call(Drafts::TokenLimits::ATTACHMENT_BYTES)} of attachments",
-          "#{Rails.configuration.x.api_rate_limit.anonymous} requests per IP address", "#{Rails.configuration.x.api_rate_limit.token} per token"
+          "#{Rails.configuration.x.api_rate_limit.anonymous} requests per IP address", "#{Rails.configuration.x.api_rate_limit.token} per account"
         )
       end
     end

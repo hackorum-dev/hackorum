@@ -88,7 +88,7 @@ RSpec.describe "API v1 guide", type: :request do
     feed = Api::EventFeed
 
     expect(guide).to include(
-      "#{limits.anonymous} requests a minute per IP address", "#{limits.token} per token",
+      "#{limits.anonymous} requests a minute per IP address", "#{limits.token} per account",
       "default #{Api::CursorPaginator::DEFAULT_LIMIT}", "above #{Api::CursorPaginator::MAX_LIMIT}",
       "longer than #{Rails.configuration.x.api_statement_timeout_ms / 1000} seconds",
       "at most #{Api::TopicList::MAX_QUERY_LENGTH} characters",

@@ -176,7 +176,8 @@ info:
     stored for anyone else.
 
     Rate limits are per minute: 60 requests per IP address without a
-    token, 600 per token with one. These are the defaults, a site can set
+    token, 600 per account with one. All tokens of an account share this
+    limit, also those of its agentic reviewers. These are the defaults, a site can set
     other numbers, and `RateLimit-Limit` says what applies. They are
     counted per server process, so on a site with several processes more
     can get through. Every response has `RateLimit-Limit`,

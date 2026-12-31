@@ -44,7 +44,7 @@ A token that is invalid, expired or revoked is answered with 401 `invalid_token`
   - 409 `conflict`: a draft is being sent, changed since the `updated_at` you gave, or is busy. Read it again and retry.
   - 422 `draft_limit`: too many unsent drafts or attachment bytes. Ask the user to send or delete drafts.
 - `/topics/{id}` and the lists under it answer a merged thread with 301 and no body. `Location` is the same request on the thread it was merged into: follow redirects.
-- Rate limits: 60 requests a minute per IP address without a token, 600 per token with one. These are the defaults, the `RateLimit-Limit` and `RateLimit-Remaining` headers of every response say what applies.
+- Rate limits: 60 requests a minute per IP address without a token, 600 per account with one, shared by all its tokens. These are the defaults, the `RateLimit-Limit` and `RateLimit-Remaining` headers of every response say what applies.
 - No GET changes anything: reading does not mark a thread or a message as read.
 
 ## Paging

@@ -26,7 +26,7 @@ class Rack::Attack
   LOGIN_POSTS = %w[/session /registration /verify /password].freeze
 
   throttle(ApiRateLimitHeaders::TOKEN_THROTTLE, limit: ->(_req) { Rails.configuration.x.api_rate_limit.token }, period: PERIOD) do |req|
-    api_token(req)&.id
+    api_token(req)&.user_id
   end
 
   throttle(ApiRateLimitHeaders::IP_THROTTLE, limit: ->(_req) { Rails.configuration.x.api_rate_limit.anonymous }, period: PERIOD) do |req|

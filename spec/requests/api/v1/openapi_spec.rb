@@ -408,7 +408,7 @@ RSpec.describe "API v1 OpenAPI document", type: :request do
     it "has the rate limits and the time limit of the code" do
       limits = Rails.configuration.x.api_rate_limit
 
-      expect(text).to include("#{limits.anonymous} requests per IP address without a token", "#{limits.token} per token",
+      expect(text).to include("#{limits.anonymous} requests per IP address without a token", "#{limits.token} per account",
                               "counted per server process")
       expect(Rails.configuration.x.api_statement_timeout_ms).to eq(5000)
       expect(text).to include("longer than 5 seconds", "`query_too_expensive`")
