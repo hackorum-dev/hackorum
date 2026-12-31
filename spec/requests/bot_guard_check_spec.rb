@@ -202,4 +202,116 @@ RSpec.describe "Bot guard check endpoints", type: :request do
       expect(response).to have_http_status(:not_found)
     end
   end
+
+  context "with a session from the sign-in form" do
+    let(:session_key) { Rails.application.config.session_options.fetch(:key) }
+
+    around do |example|
+      protection = ActionController::Base.allow_forgery_protection
+      store = Rack::Attack.cache.store
+      ActionController::Base.allow_forgery_protection = true
+      Rack::Attack.cache.store = ActiveSupport::Cache::MemoryStore.new
+      example.run
+    ensure
+      ActionController::Base.allow_forgery_protection = protection
+      Rack::Attack.cache.store = store
+    end
+
+    before do
+      get new_session_path
+      expect(cookies[session_key]).to be_present
+    end
+
+    def cookie_fields
+      Array(response.headers["set-cookie"]).flat_map { |field| field.split("\n") }
+    end
+
+    def expect_session_untouched(status)
+      expect(response).to have_http_status(status)
+      expect(cookie_fields.map { |field| field.split("=", 2).first }).not_to include(session_key)
+    end
+
+    it "only writes the visitor cookie for a new visitor and successful verification" do
+      cookies.delete("hk_v")
+      challenge = fetch_challenge
+      expect_session_untouched(200)
+      expect(read_visitor_cookie.verified_at).to be_nil
+
+      post "/hk/verify", params: { challenge:, nonce: solve(challenge, 4) }
+      expect_session_untouched(204)
+      expect(read_visitor_cookie.verified_at).to be_present
+    end
+
+    it "leaves the session alone on rejected checks" do
+      post "/hk/verify", params: { challenge: "invalid", nonce: "0" }
+      expect_session_untouched(403)
+      post "/hk/verify", headers: { "User-Agent" => "x" * 513 }
+      expect_session_untouched(400)
+      post "/hk/verify", params: "challenge=1&challenge[x]=2"
+      expect_session_untouched(400)
+      cookies.delete("hk_v")
+      post "/hk/verify"
+      expect_session_untouched(400)
+    end
+
+    it "leaves the session alone on unknown paths, wrong methods and disabled checks" do
+      get "/hk/unknown"
+      expect_session_untouched(404)
+      get "/hk/verify"
+      expect_session_untouched(405)
+      use_settings("BOT_GUARD" => "off")
+      get "/hk/challenge"
+      expect_session_untouched(404)
+    end
+
+    it "covers repeated slashes in log mode" do
+      use_settings("BOT_GUARD" => "log")
+      get "http://www.example.com//hk//challenge"
+      expect_session_untouched(200)
+    end
+
+    it "covers the Rack::Attack limit" do
+      freeze_time do
+        30.times { fetch_challenge }
+        get "/hk/challenge"
+        expect_session_untouched(429)
+      end
+    end
+
+    it "covers the verification limit" do
+      allow(BotGuard.state.verify_clusters).to receive(:flagged?).and_return(true)
+      post "/hk/verify"
+      expect_session_untouched(429)
+    end
+
+    it "still renews the session on an ordinary page" do
+      fetch_challenge
+      travel 1.day
+      get "/help"
+      expect(response).to have_http_status(:ok)
+      field = cookie_fields.find { |cookie| cookie.start_with?("#{session_key}=") }
+      expect(Time.httpdate(field[/expires=([^;]+)/i, 1])).to eq(30.days.from_now)
+    end
+
+    %w[challenge verify].each do |endpoint|
+      it "keeps the sign-in when the #{endpoint} response arrives late" do
+        user = create(:user, password: "secret", password_confirmation: "secret")
+        address = create(:alias, user:, verified_at: Time.current)
+        token = response.parsed_body.at_css(".session-form input[name='authenticity_token']")["value"]
+        check = open_session
+        cookies.to_hash.each { |name, value| check.cookies[name] = value }
+        challenge = fetch_challenge(check)
+        if endpoint == "verify"
+          check.post "/hk/verify", params: { challenge:, nonce: solve(challenge, 4) }
+          expect(check.response).to have_http_status(204)
+        end
+
+        post session_path, params: { email: address.email, password: "secret", authenticity_token: token }
+        expect(response).to have_http_status(:found)
+        cookies.merge(check.response.headers["set-cookie"], URI(root_url))
+        get settings_account_path
+        expect(response).to have_http_status(:ok)
+      end
+    end
+  end
 end

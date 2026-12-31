@@ -58,6 +58,9 @@ class BotGuard
   end
 
   def call(env)
+    # A late check must not renew the pre-login session. Rack::Attack collapses slashes downstream.
+    env["rack.session.options"][:skip] = true if %r{\A/+hk/}.match?(env["PATH_INFO"])
+
     state = nil
     verdict = begin
       state = self.class.state
