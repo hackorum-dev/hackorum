@@ -14,7 +14,7 @@ RSpec.describe 'Account deletion', type: :request do
 
   it 'drops team memberships, api tokens and the person, and revokes google grants', :aggregate_failures do
     create(:team_member, team: team, user: create(:user), role: 'admin')
-    allow(Net::HTTP).to receive(:post_form).and_return(double(code: '200', body: ''))
+    allow(OAuth::GoogleHttp).to receive(:post_form).and_return(double(code: '200', body: ''))
     ApiToken.issue!(user: user, name: 'x')
     person = user.person
 
@@ -22,7 +22,7 @@ RSpec.describe 'Account deletion', type: :request do
 
     expect(response).to redirect_to(root_path)
     expect(TeamMember.where(user_id: user.id)).to be_empty
-    expect(Net::HTTP).to have_received(:post_form).with(URI('https://oauth2.googleapis.com/revoke'), token: 'r-tok')
+    expect(OAuth::GoogleHttp).to have_received(:post_form).with(Identity::REVOKE_URL, token: 'r-tok')
     expect(ApiToken.where(user_id: user.id)).to be_empty
     expect(user.reload.person_id).to be_nil
     expect(Person.exists?(person.id)).to be false
@@ -40,7 +40,7 @@ RSpec.describe 'Account deletion', type: :request do
 
   it 'deletes an account that sent mail through the site', :aggregate_failures do
     create(:team_member, team: team, user: create(:user), role: 'admin')
-    allow(Net::HTTP).to receive(:post_form).and_return(double(code: '200', body: ''))
+    allow(OAuth::GoogleHttp).to receive(:post_form).and_return(double(code: '200', body: ''))
     al = user.aliases.first
     identity = user.identities.first
     topic = create(:topic, creator_alias: al)

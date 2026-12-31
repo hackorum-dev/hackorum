@@ -1,6 +1,8 @@
 require 'rails_helper'
 
 RSpec.describe SendOutgoingMessageJob do
+  include ActiveJob::TestHelper
+
   let(:user)     { create(:user) }
   let(:identity) { create(:identity, user: user, email: 'a@b',
                           refresh_token: 'r', access_token: 'at',
@@ -23,8 +25,9 @@ RSpec.describe SendOutgoingMessageJob do
       subject: "Re: hi", recipient: "to@x")
   }
 
+  let!(:enrollment) { create(:user_feature, user: user, feature: 'email_sending') }
+
   before do
-    allow(OAuth::TokenRefresher).to receive(:call)
     allow(Outgoing::MessageBuilder).to receive(:build).with(draft).and_return(builder_result)
   end
 
@@ -94,7 +97,6 @@ RSpec.describe SendOutgoingMessageJob do
   end
 
   it 'on PermanentError persists the error, resets to idle, drops the message id, keeps attachments', :aggregate_failures do
-    draft.update_columns(rfc_message_id: '<old@x>')
     create(:draft_attachment, outgoing_draft: draft)
     allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::PermanentError, 'bad request')
     expect {
@@ -103,21 +105,9 @@ RSpec.describe SendOutgoingMessageJob do
     draft.reload
     expect(draft).to be_idle
     expect(draft.sending_started_at).to be_nil
-    expect(draft.last_send_error).to include('bad request')
+    expect(draft.last_send_error).to eq("#{described_class::NOT_ACCEPTED} #{described_class::NOT_SENT}")
     expect(draft.rfc_message_id).to be_nil
     expect(draft.draft_attachments.count).to eq(1)
-  end
-
-  it 'revokes identity tokens on AuthRevokedError from send' do
-    allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::AuthRevokedError, 'unauthorized')
-    described_class.new.perform(draft.id)
-    identity.reload
-    expect(identity.send_revoked_at).not_to be_nil
-    expect(identity.refresh_token).to be_nil
-    expect(identity.access_token).to be_nil
-    draft.reload
-    expect(draft).to be_idle
-    expect(draft.last_send_error).to include('unauthorized')
   end
 
   it 'does NOT revoke identity tokens on ScopeError (insufficient scope)' do
@@ -130,7 +120,31 @@ RSpec.describe SendOutgoingMessageJob do
     expect(identity.access_token).to eq('at')
     draft.reload
     expect(draft).to be_idle
-    expect(draft.last_send_error).to include('insufficient authentication scopes')
+    expect(draft.last_send_error).to eq("#{described_class::MISSING_SCOPE} #{described_class::NOT_SENT}")
+  end
+
+  [ Gmail::PermanentError, Gmail::ScopeError, Gmail::UnauthorizedError ].each do |refusal|
+    [ Gmail::TransientError, Gmail::UncertainError ].each do |earlier|
+      it "keeps the message id and the doubt when #{refusal} comes after #{earlier}" do
+        allow(Gmail::SendClient).to receive(:send_raw).and_raise(earlier, 'down')
+        begin
+          described_class.new.perform(draft.id)
+        rescue Gmail::TransientError
+        end
+        first = draft.reload.rfc_message_id
+        expect(first).to be_present
+        draft.update!(status: 'sending')
+
+        allow(Gmail::SendClient).to receive(:send_raw).and_raise(refusal, 'no')
+        allow(OAuth::TokenRefresher).to receive(:call) { |login| login.update!(access_token: 'new') }
+        described_class.new.perform(draft.id)
+
+        expect(draft.reload).to be_idle
+        expect(draft.rfc_message_id).to eq(first)
+        expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
+        expect(draft.last_send_error).not_to include(described_class::NOT_SENT)
+      end
+    end
   end
 
   it 'fixes the message id before the first send attempt' do
@@ -167,6 +181,235 @@ RSpec.describe SendOutgoingMessageJob do
     expect(Gmail::SendClient).not_to receive(:send_raw)
     expect { described_class.new.perform(id) }.not_to raise_error
   end
+
+  describe 'conditions and tokens' do
+    # the block runs while google "answers"
+    def token_answer(code, body, &meanwhile)
+      allow(OAuth::GoogleHttp).to receive(:post_form) do |_url, params|
+        meanwhile&.call(params)
+        double('Net::HTTPResponse', code: code.to_s, body: body.to_json)
+      end
+    end
+
+    # as another process does it: the query cache of this one does not notice
+    def elsewhere(sql)
+      ActiveRecord::Base.connection.raw_connection.exec(sql)
+    end
+
+    def stored = Identity.find(identity.id)
+    def perform = described_class.new.perform(draft.id)
+
+    before do
+      stub_const('ENV', ENV.to_h.merge('GOOGLE_CLIENT_ID' => 'id', 'GOOGLE_CLIENT_SECRET' => 'secret'))
+      allow(Gmail::SendClient).to receive(:send_raw).and_return({ "id" => "g" })
+      allow(OAuth::GoogleHttp).to receive(:post_form)
+    end
+
+    def expect_not_sent(message)
+      expect(Gmail::SendClient).not_to have_received(:send_raw)
+      expect(Message.where(message_id: '<m@x>')).to be_empty
+      expect(draft.reload).to have_attributes(status: 'idle', sending_started_at: nil)
+      expect(draft.last_send_error).to include(message)
+      expect(draft.last_send_error).to end_with(described_class::NOT_SENT)
+      expect(draft.rfc_message_id).to be_nil
+    end
+
+    it 'does not ask google without the feature, the grant stays' do
+      identity.update!(access_token_expires_at: 1.minute.ago)
+      enrollment.destroy!
+
+      perform
+
+      expect_not_sent('may not send mail')
+      expect(OAuth::GoogleHttp).not_to have_received(:post_form)
+      expect(stored.refresh_token).to eq('r')
+    end
+
+    it 'does not send with an authorization for another address' do
+      identity.drop_grant!
+      create(:identity, user: user, email: 'other@b', refresh_token: 'r', access_token: 'x', access_token_expires_at: 1.hour.from_now)
+
+      perform
+
+      expect_not_sent('Sending from a@b is not authorized')
+      expect(OAuth::GoogleHttp).not_to have_received(:post_form)
+    end
+
+    it 'sends with another login for the same address and records it' do
+      draft
+      identity.drop_grant!
+      again = create(:identity, user: user, email: ' A@B', refresh_token: 'r', access_token: 'new', access_token_expires_at: 1.hour.from_now)
+
+      perform
+
+      expect(draft.reload).to be_sent
+      expect(Message.find_by!(message_id: '<m@x>').sent_via_identity_id).to eq(again.id)
+    end
+
+    it 'does not send when the feature is taken away while google answers' do
+      identity.update!(access_token: nil)
+      token_answer(200, { access_token: 'new', expires_in: 3600 }) { elsewhere("DELETE FROM user_features") }
+
+      ActiveRecord::Base.cache { perform }
+
+      expect_not_sent('may not send mail')
+    end
+
+    it 'does not send when the user revokes while google answers' do
+      identity.update!(access_token: nil)
+      token_answer(200, { access_token: 'new', expires_in: 3600 }) do
+        elsewhere("UPDATE identities SET refresh_token = NULL, send_revoked_at = now()")
+      end
+
+      ActiveRecord::Base.cache { perform }
+
+      expect_not_sent('Sending from a@b is not authorized')
+      expect(stored.access_token).to be_nil
+    end
+
+    it 'sends with the new authorization when a late invalid_grant is for the old one' do
+      identity.update!(access_token: nil)
+      token_answer(400, { error: 'invalid_grant' }) do
+        stored.update!(refresh_token: 'r2', access_token: 'a2', access_token_expires_at: 1.hour.from_now)
+      end
+
+      perform
+
+      expect(draft.reload).to be_sent
+      expect(Gmail::SendClient).to have_received(:send_raw).with(have_attributes(access_token: 'a2'), anything)
+      expect(stored.refresh_token).to eq('r2')
+    end
+
+    it 'deletes the grant on invalid_grant' do
+      identity.update!(access_token: nil)
+      token_answer(400, { error: 'invalid_grant', error_description: 'Bad Request' })
+
+      perform
+
+      expect_not_sent(described_class::REVOKED)
+      expect(stored.refresh_token).to be_nil
+    end
+
+    it 'keeps the grant on another refusal, the answer is only in the log' do
+      identity.update!(access_token: nil)
+      token_answer(401, { error: 'invalid_client' })
+      allow(Rails.logger).to receive(:error)
+
+      perform
+
+      expect_not_sent(described_class::REFUSED)
+      expect(draft.last_send_error).not_to include('invalid_client')
+      expect(Rails.logger).to have_received(:error).with(/invalid_client/)
+      expect(stored.refresh_token).to eq('r')
+    end
+
+    it 'deletes tokens that can not be decrypted' do
+      draft
+      elsewhere("UPDATE identities SET refresh_token = 'broken', access_token = 'broken'")
+
+      perform
+
+      expect_not_sent(described_class::UNREADABLE)
+      expect(stored.refresh_token).to be_nil
+    end
+
+    it 'asks for a new access token when gmail refuses a fresh one, and sends once more' do
+      used = []
+      allow(Gmail::SendClient).to receive(:send_raw) do |login, _raw|
+        used << login.access_token
+        raise Gmail::UnauthorizedError, 'expired' if used.one?
+      end
+      token_answer(200, { access_token: 'new', expires_in: 3600 })
+
+      perform
+
+      expect(used).to eq(%w[at new])
+      expect(draft.reload).to be_sent
+    end
+
+    it 'keeps the grant when gmail refuses the new access token too' do
+      allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::UnauthorizedError, 'expired')
+      token_answer(200, { access_token: 'new', expires_in: 3600 })
+
+      perform
+
+      expect(Gmail::SendClient).to have_received(:send_raw).twice
+      expect(draft.reload).to have_attributes(status: 'idle', rfc_message_id: nil,
+                                              last_send_error: "#{described_class::UNAUTHORIZED} #{described_class::NOT_SENT}")
+      expect(stored).to have_attributes(refresh_token: 'r', access_token: 'new', send_revoked_at: nil)
+    end
+
+    it 'deletes the grant when the token request after a 401 says invalid_grant' do
+      allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::UnauthorizedError, 'expired')
+      token_answer(400, { error: 'invalid_grant' })
+
+      perform
+
+      expect(Gmail::SendClient).to have_received(:send_raw).once
+      expect(draft.reload.last_send_error).to eq("#{described_class::REVOKED} #{described_class::NOT_SENT}")
+      expect(stored.refresh_token).to be_nil
+    end
+
+    it 'does not send again after a 401 when the feature is gone' do
+      allow(Gmail::SendClient).to receive(:send_raw) do
+        enrollment.destroy!
+        raise Gmail::UnauthorizedError, 'expired'
+      end
+
+      perform
+
+      expect(Gmail::SendClient).to have_received(:send_raw).once
+      expect(OAuth::GoogleHttp).not_to have_received(:post_form)
+      expect(draft.reload.last_send_error).to include('may not send mail')
+    end
+
+    it 'opens the draft again after the last attempt and keeps the message id' do
+      allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::TransientError, 'down')
+
+      perform_enqueued_jobs { described_class.perform_later(draft.id) }
+
+      expect(Gmail::SendClient).to have_received(:send_raw).exactly(5).times
+      expect(draft.reload).to have_attributes(status: 'idle', sending_started_at: nil,
+                                              last_send_error: "#{described_class::GAVE_UP} #{described_class::IN_DOUBT}")
+      expect(draft.rfc_message_id).to be_present
+      expect(stored.refresh_token).to eq('r')
+    end
+
+    it 'says that nothing was sent when no attempt got an access token' do
+      identity.update!(access_token: nil)
+      token_answer(503, {})
+
+      perform_enqueued_jobs { described_class.perform_later(draft.id) }
+
+      expect(OAuth::GoogleHttp).to have_received(:post_form).exactly(5).times
+      expect_not_sent(described_class::GAVE_UP)
+    end
+
+    it 'keeps the doubt of an earlier attempt when the conditions are gone' do
+      draft.update_columns(rfc_message_id: '<old@x>')
+      enrollment.destroy!
+
+      perform
+
+      expect(draft.reload.last_send_error).to include('may not send mail').and end_with(described_class::IN_DOUBT)
+      expect(draft.rfc_message_id).to eq('<old@x>')
+    end
+
+    it 'does not send when a login with unreadable tokens is deleted meanwhile' do
+      other = create(:identity, user: user, email: 'other@b', refresh_token: nil)
+      draft.update_columns(identity_id: other.id)
+      elsewhere("UPDATE identities SET refresh_token = 'broken', access_token = 'broken' WHERE id = #{identity.id}")
+      allow(OAuth::TokenRefresher).to receive(:fresh?).and_wrap_original do |original, login|
+        elsewhere("DELETE FROM identities WHERE id = #{login.id}")
+        original.call(login)
+      end
+
+      perform
+
+      expect_not_sent('Sending from a@b is not authorized')
+    end
+  end
+
   describe 'feed events' do
     before { allow(Gmail::SendClient).to receive(:send_raw).and_return({ "id" => "g" }) }
 

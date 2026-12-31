@@ -38,7 +38,7 @@ module Api
                                       **fields.slice("subject", "body", "quote").symbolize_keys)
         render_draft(result.draft, status: result.created? ? :created : :ok)
       rescue Drafts::Creator::NoSendIdentity
-        render_error :no_send_identity, "The account has no Gmail identity that may send, connect one on the site"
+        render_error :no_send_identity, "The account may not send mail, or has no Gmail identity that may send, connect one on the site"
       rescue Drafts::Creator::NoSenderAlias
         render_error :no_send_identity, "The address of the Gmail identity that may send is not an address of the account"
       rescue Drafts::Creator::LimitReached

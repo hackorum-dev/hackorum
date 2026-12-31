@@ -2,9 +2,11 @@ require 'rails_helper'
 
 RSpec.describe DraftsController, type: :request do
   let(:user) { create(:user) }
+  let!(:enrollment) { create(:user_feature, user: user, feature: 'email_sending') }
   let!(:identity) {
     create(:identity, user: user, email: 'a@b',
-           refresh_token: 'r', send_authorized_at: 1.hour.ago)
+           refresh_token: 'r', access_token: 'at', access_token_expires_at: 1.hour.from_now,
+           send_authorized_at: 1.hour.ago)
   }
   let!(:sender) { create(:alias, user: user, email: 'a@b', name: 'Alice') }
   let(:list)    { create(:mailing_list, post_address: 'real@list.example') }
@@ -255,6 +257,29 @@ RSpec.describe DraftsController, type: :request do
     end
   end
 
+  describe 'a draft of an account that can not send' do
+    let(:draft) {
+      create(:outgoing_draft, user: user, topic: topic,
+             reply_to_message: parent, identity: identity, sender_alias: sender)
+    }
+
+    it 'refuses the confirmation, but can be read, changed and deleted', :aggregate_failures do
+      enrollment.destroy!
+      identity.drop_grant!
+
+      get confirm_draft_path(draft, version: draft.reload.version)
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include('may not send mail')
+
+      get edit_draft_path(draft)
+      expect(response).to have_http_status(:ok)
+      patch draft_path(draft), params: { outgoing_draft: { body: 'new text' } }
+      expect(draft.reload.body).to eq('new text')
+      delete draft_path(draft)
+      expect(OutgoingDraft.exists?(draft.id)).to be(false)
+    end
+  end
+
   describe 'POST /drafts/:id/send_now' do
     let(:draft) {
       create(:outgoing_draft, user: user, topic: topic,
@@ -267,6 +292,29 @@ RSpec.describe DraftsController, type: :request do
       draft.reload
       expect(draft.status).to eq('sending')
       expect(draft.sending_started_at).not_to be_nil
+    end
+
+    it 'refuses without the feature and says so, the draft stays' do
+      enrollment.destroy!
+      expect(SendOutgoingMessageJob).not_to receive(:perform_now)
+
+      post send_now_draft_path(draft), params: { version: draft.version }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include('may not send mail')
+      expect(draft.reload).to be_idle
+    end
+
+    it 'refuses when the address of the draft has no authorization any more' do
+      identity.drop_grant!
+      create(:identity, user: user, email: 'other@b', refresh_token: 'r', send_authorized_at: 1.minute.ago)
+      expect(SendOutgoingMessageJob).not_to receive(:perform_now)
+
+      post send_now_draft_path(draft), params: { version: draft.version }
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include('Sending from a@b is not authorized')
+      expect(draft.reload).to be_idle
     end
 
     it 'returns 409 when already sending' do

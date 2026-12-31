@@ -2,6 +2,7 @@ require "rails_helper"
 
 RSpec.describe Drafts::Creator do
   let(:user) { create(:user) }
+  let!(:enrollment) { create(:user_feature, user: user, feature: "email_sending") }
   let!(:identity) { create(:identity, user: user, email: "a@b", refresh_token: "r", send_authorized_at: 1.hour.ago) }
   let!(:sender) { create(:alias, user: user, email: "a@b", name: "Alice") }
   let(:topic) { create(:topic) }
@@ -77,6 +78,22 @@ RSpec.describe Drafts::Creator do
 
     expect { call }.to raise_error(described_class::NoSendIdentity)
     expect(OutgoingDraft.count).to eq(0)
+  end
+
+  it "needs the feature" do
+    enrollment.destroy!
+
+    expect { call }.to raise_error(described_class::NoSendIdentity)
+    expect(OutgoingDraft.count).to eq(0)
+  end
+
+  it "uses the authorization that was given last" do
+    create(:alias, user: user, email: "new@b", name: "Alice")
+    create(:alias, user: user, email: "old@b", name: "Alice")
+    newest = create(:identity, user: user, email: "new@b", refresh_token: "r", send_authorized_at: 1.minute.ago)
+    create(:identity, user: user, email: "old@b", refresh_token: "r", send_authorized_at: 2.hours.ago)
+
+    expect(call.draft.identity).to eq(newest)
   end
 
   it "needs an alias for the address of the identity" do

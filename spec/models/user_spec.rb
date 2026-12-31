@@ -65,9 +65,15 @@ RSpec.describe User, type: :model do
   describe "#can_send_email?" do
     let(:user) { create(:user) }
 
-    it "is true when at least one identity is send-authorized" do
-      create(:identity, user: user, refresh_token: "r", send_authorized_at: 1.hour.ago)
+    it "needs the feature and an authorized identity" do
+      identity = create(:identity, user: user, refresh_token: "r", send_authorized_at: 1.hour.ago)
+      expect(user.can_send_email?).to be false
+
+      create(:user_feature, user: user, feature: "email_sending")
       expect(user.can_send_email?).to be true
+
+      identity.drop_grant!
+      expect(user.can_send_email?).to be false
     end
   end
 

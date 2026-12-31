@@ -130,7 +130,7 @@ loop:
 
 ## Drafts
 
-The API cannot send mail. It can prepare a reply, and the owner sends it on the site. This needs a token whose account has a Gmail identity that may send (`send_authorized` in `/me`), else the answer is 403 `no_send_identity`.
+The API cannot send mail. It can prepare a reply, and the owner sends it on the site. This needs a token. Making a draft also needs an account that may send (`send_authorized` in `/me`), else the answer is 403 `no_send_identity`.
 
 1. `POST /drafts` with `{"reply_to_message_id": 67890, "body": "..."}` (the id is a placeholder). Optional: `subject` (default: the subject of the message with `Re: `) and `quote`, text of the message that is put in front of `body` as a quotation. The answer is the draft, 201. If the owner already has an unsent draft for that message, it comes back unchanged with 200: change it with PATCH.
 2. `PATCH /drafts/{id}` with `subject`, `body` or both. `body` replaces the whole text. Send the `updated_at` you saw last to not overwrite a change made in between: if the draft changed, the answer is 409 `conflict`.

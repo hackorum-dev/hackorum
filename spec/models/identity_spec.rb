@@ -33,26 +33,53 @@ RSpec.describe Identity, type: :model do
     end
   end
 
-  describe '#send_authorized?' do
-    it 'returns true when refresh_token present and not revoked' do
-      expect(build(:identity, refresh_token: 'r', send_revoked_at: nil)).to be_send_authorized
+  describe '#revoke_grant!' do
+    let(:identity) {
+      create(:identity, refresh_token: 'r', access_token: 'a', access_token_expires_at: 1.hour.from_now, scopes: 'x')
+    }
+
+    it 'deletes the tokens before it tells google' do
+      stored = nil
+      allow(OAuth::GoogleHttp).to receive(:post_form) { stored = Identity.with_stored_tokens.exists?(identity.id) }
+
+      identity.revoke_grant!
+
+      expect(OAuth::GoogleHttp).to have_received(:post_form).with(Identity::REVOKE_URL, token: 'r')
+      expect(stored).to be(false)
+      expect(identity.reload).to have_attributes(refresh_token: nil, access_token: nil, access_token_expires_at: nil, scopes: nil)
+      expect(identity.send_revoked_at).to be_present
     end
 
-    it 'returns false when refresh_token blank' do
-      expect(build(:identity, refresh_token: nil)).not_to be_send_authorized
+    it 'works when google does not answer' do
+      allow(OAuth::GoogleHttp).to receive(:post_form).and_raise(Net::ReadTimeout)
+      identity.revoke_grant!
+      expect(Identity.with_stored_tokens).to be_empty
     end
 
-    it 'returns false when revoked' do
-      expect(build(:identity, refresh_token: 'r', send_revoked_at: Time.current)).not_to be_send_authorized
-    end
+    it 'works with tokens that can not be decrypted' do
+      expect(OAuth::GoogleHttp).not_to receive(:post_form)
+      break_tokens(identity)
 
-    it 'agrees with .send_authorized scope on empty-string refresh_token' do
+      Identity.find(identity.id).revoke_grant!
+
+      expect(Identity.with_stored_tokens).to be_empty
+    end
+  end
+
+  describe '#drop_unreadable_grant!' do
+    it 'keeps tokens that were replaced meanwhile' do
       identity = create(:identity, refresh_token: 'r')
-      Identity.where(id: identity.id).update_all(refresh_token: '')
-      identity.reload
-      scope_includes     = Identity.send_authorized.exists?(id: identity.id)
-      predicate_says_yes = identity.send_authorized?
-      expect(predicate_says_yes).to eq(scope_includes)
+      break_tokens(identity)
+      stale = Identity.find(identity.id)
+      expect { stale.refresh_token }.to raise_error(ActiveRecord::Encryption::Errors::Decryption)
+      identity.update!(refresh_token: 'new', access_token: 'new-a')
+
+      expect(stale.drop_unreadable_grant!).to be(false)
+      expect(identity.reload.refresh_token).to eq('new')
     end
+  end
+
+  def break_tokens(identity)
+    Identity.connection.execute("UPDATE identities SET refresh_token = 'broken', access_token = 'broken' WHERE id = #{identity.id}")
   end
 end

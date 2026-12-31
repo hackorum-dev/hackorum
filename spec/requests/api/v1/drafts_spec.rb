@@ -3,6 +3,7 @@ require "rails_helper"
 RSpec.describe "API v1 drafts", type: :request do
   let(:user) { create(:user, username: "alice") }
   let(:other) { create(:user, username: "bob") }
+  let!(:enrollment) { create(:user_feature, user: user, feature: "email_sending") }
   let!(:identity) { create(:identity, user: user, email: "alice@example.org", refresh_token: "r", send_authorized_at: 1.hour.ago) }
   let!(:sender) { create(:alias, user: user, email: "alice@example.org", name: "Alice A") }
   let(:list) { create(:mailing_list, post_address: "list@example.org") }
@@ -322,6 +323,10 @@ RSpec.describe "API v1 drafts", type: :request do
       sender.update!(email: "elsewhere@example.org")
       post_draft({ reply_to_message_id: parent.id })
       expect_error(:forbidden, "no_send_identity", /address/)
+
+      enrollment.destroy!
+      post_draft({ reply_to_message_id: parent.id })
+      expect_error(:forbidden, "no_send_identity", /may not send/)
 
       expect(OutgoingDraft.count).to eq(0)
     end

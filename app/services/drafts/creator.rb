@@ -26,7 +26,8 @@ module Drafts
     end
 
     def call
-      identity = @user.identities.send_authorized.first
+      raise NoSendIdentity unless @user.can_send_email?
+      identity = @user.identities.send_authorized.newest_grant_first.first
       raise NoSendIdentity if identity.nil?
 
       sender = @user.sender_alias_for(identity.email)

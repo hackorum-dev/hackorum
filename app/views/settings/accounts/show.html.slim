@@ -28,56 +28,56 @@
     - else
       p No connected accounts yet.
 
-  - if current_user&.has_feature?(:email_sending)
+  - can_send = current_user.has_feature?(:email_sending)
+  - if can_send || @send_identities.any?
     .settings-section
       h2 Email sending
-      - if @send_identity
+      - unless can_send
+        p Your account may not send mail at the moment, so this authorization is not used. You can revoke it.
+      - @send_identities.each do |identity|
         .send-auth-card
           .send-auth-header
             .send-auth-title
               i.fa-solid.fa-paper-plane.send-auth-icon aria-hidden="true"
               span Sending authorized
-            span.status-badge.status-badge--active
-              span.status-badge-dot aria-hidden="true"
-              | Active
+            - if can_send
+              span.status-badge.status-badge--active
+                span.status-badge-dot aria-hidden="true"
+                | Active
           dl.send-auth-details
             div.send-auth-row
               dt Account
-              dd= @send_identity.email
-            - if @send_identity.send_authorized_at
+              dd= identity.email
+            - if identity.send_authorized_at
               div.send-auth-row
                 dt Authorized
                 dd
-                  time datetime=@send_identity.send_authorized_at.iso8601
-                    = l(@send_identity.send_authorized_at, format: :short)
-            - if @send_identity.access_token_expires_at
+                  time datetime=identity.send_authorized_at.iso8601
+                    = l(identity.send_authorized_at, format: :short)
+            - if can_send && identity.access_token_expires_at
               div.send-auth-row
                 dt Access token refreshes
                 dd
-                  time datetime=@send_identity.access_token_expires_at.iso8601
-                    = l(@send_identity.access_token_expires_at, format: :short)
+                  time datetime=identity.access_token_expires_at.iso8601
+                    = l(identity.access_token_expires_at, format: :short)
                   span.send-auth-hint Auto-renewed before expiry
           p.send-auth-policy
             i.fa-solid.fa-circle-info aria-hidden="true"
             | Authorization stays active until you revoke it, or until the underlying
             |  Google refresh token is invalidated (typically after 6 months of inactivity,
             |  on password change for some scopes, or by Google security policy).
-          - if @send_identity.last_send_error.present?
-            .send-auth-error
-              i.fa-solid.fa-triangle-exclamation aria-hidden="true"
-              div
-                strong Last error
-                p= @send_identity.last_send_error
           .send-auth-actions
             = button_to "Revoke authorization",
-                        settings_send_auth_path(identity_id: @send_identity.id),
+                        settings_send_auth_path(identity_id: identity.id),
                         method: :delete,
                         data: { turbo_confirm: "Revoke sending authorization?" },
                         class: "button-danger"
-      - else
+      - if can_send
         p
           | Authorize Hackorum to send replies via your Google account. Uses the
-          | gmail.send scope (send-only, never reads your inbox).
+          |  gmail.send scope (send-only, never reads your inbox).
+          - if @send_identities.many?
+            |  New drafts use the account that you authorized last.
         = button_to "Authorize sending", "/auth/google_oauth2?send=1",
                     class: "button-primary", form: { data: { turbo: false } }
 

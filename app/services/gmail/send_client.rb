@@ -21,13 +21,14 @@ module Gmail
         rescue Net::OpenTimeout, Net::WriteTimeout, SocketError, Errno::ECONNREFUSED,
                Errno::ETIMEDOUT, Errno::EHOSTUNREACH, Errno::ENETUNREACH => e
           raise TransientError, "network error: #{e.class}: #{e.message}"
-        rescue Net::ReadTimeout, Errno::ECONNRESET, EOFError, IOError => e
+        rescue Net::ReadTimeout, SystemCallError, IOError, OpenSSL::SSL::SSLError,
+               Net::HTTPBadResponse, Net::HTTPHeaderSyntaxError => e
           raise UncertainError, "network error: #{e.class}: #{e.message}"
         end
 
       case res.code.to_i
       when 200      then JSON.parse(res.body)
-      when 401      then raise AuthRevokedError, res.body
+      when 401      then raise UnauthorizedError, res.body
       when 403      then raise ScopeError,       res.body
       when 429      then raise TransientError,   res.body
       when 400..499 then raise PermanentError,   res.body

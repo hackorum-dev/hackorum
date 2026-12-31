@@ -3,6 +3,7 @@ require "rails_helper"
 RSpec.describe "API v1 draft attachments", type: :request do
   let(:user) { create(:user, username: "alice") }
   let(:other) { create(:user, username: "bob") }
+  let!(:enrollment) { create(:user_feature, user: user, feature: "email_sending") }
   let!(:identity) { create(:identity, user: user, email: "alice@example.org", refresh_token: "r", send_authorized_at: 1.hour.ago) }
   let!(:sender) { create(:alias, user: user, email: "alice@example.org", name: "Alice A") }
   let(:list) { create(:mailing_list, post_address: "list@example.org") }

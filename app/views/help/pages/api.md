@@ -62,7 +62,7 @@ curl -H "Authorization: Bearer hko_..." "https://hackorum.dev/api/v1/me"
 - The notes of a thread include the private ones you wrote or are mentioned in, directly or through a team. Without a token only public notes are given.
 - You can list your saved searches and run them, and read your activity list.
 - The feed can be narrowed to the threads you starred or wrote in.
-- You can write, change and delete drafts of replies, and attach files to them, if your account has a Gmail address connected for sending.
+- You can write, change and delete drafts of replies, and attach files to them. A new draft needs an account that may send mail and has a Gmail address connected for it.
 
 `me` only ever holds your own state, and no response names your teammates. In the search, the name of a team you are in works in the state selectors (`starred:myteam`, `unread:myteam`) as it does on the site: it searches the state of the members taken together. Reading through the API does not mark anything as seen. Drafts are the only thing your token can change.
 
@@ -158,7 +158,7 @@ Once a minute is often enough to ask. `author=` with an email address and `topic
 
 ## Drafts
 
-A tool can prepare a reply for you, with its patches attached. It cannot send it. This needs a token, and an account with a Gmail address connected for sending (`send_authorized` in `/me`).
+A tool can prepare a reply for you, with its patches attached. It cannot send it. This needs a token. A new draft also needs an account that may send mail and has a Gmail address connected for it (`send_authorized` in `/me`).
 
 Make the draft of a reply to a message:
 

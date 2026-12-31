@@ -5,7 +5,7 @@ RSpec.describe AccountDeletionService do
   let(:person) { user.person }
   let(:topic) { create(:topic) }
 
-  before { allow(Net::HTTP).to receive(:post_form).and_return(double(code: "200", body: "")) }
+  before { allow(OAuth::GoogleHttp).to receive(:post_form).and_return(double(code: "200", body: "")) }
 
   def call = described_class.new(user).call
 
@@ -63,7 +63,7 @@ RSpec.describe AccountDeletionService do
     expect(UserFeature.where(user_id: user.id)).to be_empty
     expect(SavedSearch.exists?(search.id)).to be false
     expect(Identity.where(user_id: user.id)).to be_empty
-    expect(Net::HTTP).to have_received(:post_form).with(URI("https://oauth2.googleapis.com/revoke"), token: "r-tok")
+    expect(OAuth::GoogleHttp).to have_received(:post_form).with(Identity::REVOKE_URL, token: "r-tok")
   end
 
   it "deletes drafts, their attachments and tokens, and unlinks others' drafts from the tokens" do
@@ -132,7 +132,7 @@ RSpec.describe AccountDeletionService do
     expect(al.reload).to have_attributes(user_id: nil, verified_at: nil)
     expect(Person.exists?(person.id)).to be true
     expect(other_msg.reload.sent_via_identity_id).to eq(other_identity.id)
-    expect(Net::HTTP).to have_received(:post_form).with(URI("https://oauth2.googleapis.com/revoke"), token: "r-tok")
+    expect(OAuth::GoogleHttp).to have_received(:post_form).with(Identity::REVOKE_URL, token: "r-tok")
   end
 
   it "nullifies messages.sent_via_identity_id at the database level when an identity is deleted" do

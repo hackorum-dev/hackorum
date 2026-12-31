@@ -65,7 +65,7 @@ class User < ApplicationRecord
   end
 
   def can_send_email?
-    identities.send_authorized.exists?
+    has_feature?(:email_sending) && identities.send_authorized.exists?
   end
 
   def has_feature?(name)

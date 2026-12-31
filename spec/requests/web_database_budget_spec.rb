@@ -232,6 +232,48 @@ RSpec.describe "Authorized changes", type: :request do
     db.execute("CREATE TRIGGER slow AFTER #{op} ON #{table} FOR EACH STATEMENT EXECUTE FUNCTION slow_change()")
   end
 
+  describe "sending with Google" do
+    let(:user) { create(:user, person: create(:person)) }
+    let(:sender) { create(:alias, user:, person: user.person, email: "me@example.com", verified_at: Time.current) }
+    let!(:identity) do
+      create(:identity, user:, email: sender.email, refresh_token: "old", access_token: "at", access_token_expires_at: 1.hour.from_now)
+    end
+    let(:draft) { create(:outgoing_draft, user:, identity:, sender_alias: sender) }
+
+    before do
+      create(:user_feature, user:, feature: "email_sending")
+      sign_in_as(user)
+      allow(Gmail::SendClient).to receive(:send_raw).and_return({ "id" => "g" })
+      allow(OAuth::GoogleHttp).to receive(:post_form)
+    end
+
+    around { |example| with_env("HACKORUM_DEV_REPLY_TO" => "dev@example.net") { example.run } }
+
+    def send_draft = post(send_now_draft_path(draft), params: { version: draft.reload.version })
+
+    it "limits the check of the authorization" do
+      delay_check(OutgoingDraft, :send_identity!)
+      send_draft
+      expect(response.status).to eq(503)
+      expect(draft.reload).to be_idle
+      expect(Gmail::SendClient).not_to have_received(:send_raw)
+    end
+
+    it "finishes the send after the check" do
+      slow("outgoing_drafts")
+      send_draft
+      expect(response.status).to eq(302)
+      expect(draft.reload).to be_sent
+    end
+
+    it "finishes revoking" do
+      slow("identities")
+      delete settings_send_auth_path(identity_id: identity.id)
+      expect(response.status).to eq(302)
+      expect(Identity.with_stored_tokens).to be_empty
+    end
+  end
+
   it "hides a review" do
     sign_in_as(create(:user, admin: true))
     review = create(:agentic_review)

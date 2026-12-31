@@ -1,7 +1,26 @@
 class SendOutgoingMessageJob < ApplicationJob
+  class UnreadableGrant < StandardError; end
+
+  REFUSED = "Sending does not work at the moment. Your authorization was kept, please try again later."
+  NOT_ACCEPTED = "Gmail did not accept this mail. Your authorization was kept."
+  UNAUTHORIZED = "Gmail refused the authorization twice. It was kept, please try again later. " \
+                 "If this happens again, revoke it in the settings and authorize sending again."
+  MISSING_SCOPE = "Gmail refused to send this mail. Your authorization was kept. " \
+                  "If this happens again, revoke it in the settings and authorize sending again."
+  REVOKED = "Google does not accept the authorization any more. Please authorize sending again in the settings."
+  UNREADABLE = "The stored authorization can not be read any more. Please authorize sending again in the settings."
+  UNCERTAIN = "Connection lost during send."
+  GAVE_UP = "Google had a problem and all attempts failed."
+
+  NOT_SENT = "The mail was not sent."
+  IN_DOUBT = "The mail may have gone out, check the list before sending again."
+
   queue_as :default
 
-  retry_on Gmail::TransientError, wait: :polynomially_longer, attempts: 5
+  retry_on Gmail::TransientError, wait: :polynomially_longer, attempts: 5 do |job, error|
+    draft = OutgoingDraft.sending.find_by(id: job.arguments.first)
+    job.fail_draft(draft, GAVE_UP, error) if draft
+  end
 
   def perform(draft_id)
     draft = OutgoingDraft.find_by(id: draft_id)
@@ -9,18 +28,14 @@ class SendOutgoingMessageJob < ApplicationJob
 
     ActiveSupport::Notifications.instrument("outgoing.send.attempt", draft_id: draft.id)
 
-    OAuth::TokenRefresher.call(draft.identity)
-
     correct_sender = draft.user.sender_alias_for(draft.sender_alias.email)
     if correct_sender && correct_sender.id != draft.sender_alias_id
       draft.update_columns(sender_alias_id: correct_sender.id, updated_at: Time.current)
       draft.sender_alias = correct_sender
     end
 
-    # fixed before the first attempt: a duplicate send carries the same id
-    draft.update_columns(rfc_message_id: Outgoing::MessageBuilder.new_message_id) if draft.rfc_message_id.blank?
     rfc = Outgoing::MessageBuilder.build(draft)
-    Gmail::SendClient.send_raw(draft.identity, rfc.encoded)
+    identity = deliver(draft, rfc)
 
     msg = nil
     Message.transaction do
@@ -36,7 +51,7 @@ class SendOutgoingMessageJob < ApplicationJob
         message_id:           rfc.message_id,
         state:                Message::STATE_PENDING,
         sent_at:              Time.current,
-        sent_via_identity_id: draft.identity_id,
+        sent_via_identity_id: identity.id,
         sent_to_address:      rfc.recipient
       )
       FeedEvents::Recorder.message_received(msg)
@@ -60,34 +75,71 @@ class SendOutgoingMessageJob < ApplicationJob
     # turbo_stream_from subscription wired up yet, and the message partial relies
     # on request-time locals (number, current_user) that aren't available in the
     # broadcast renderer. Users see the pending message after refreshing the topic.
-  rescue Gmail::AuthRevokedError, ActiveRecord::Encryption::Errors::Decryption => e
-    ActiveSupport::Notifications.instrument("outgoing.send.failure",
-      draft_id: draft&.id, reason: e.class.name, message: e.message)
-    msg = e.is_a?(ActiveRecord::Encryption::Errors::Decryption) ?
-      "Stored token could not be decrypted (encryption keys may have changed). Please re-authorize sending." :
-      "Authorization revoked: #{e.message}"
-    fail_draft(draft, msg)
-    draft.identity.update_columns(
-      send_revoked_at: Time.current,
-      refresh_token: nil,
-      access_token: nil
-    )
-  rescue Gmail::PermanentError => e
-    ActiveSupport::Notifications.instrument("outgoing.send.failure",
-      draft_id: draft&.id, reason: e.class.name, message: e.message)
-    fail_draft(draft, e.message)
+  rescue OutgoingDraft::NotSendable => e
+    fail_draft(draft, e.message, e)
+  rescue UnreadableGrant => e
+    fail_draft(draft, UNREADABLE, e)
+  rescue Gmail::AuthRevokedError => e
+    fail_draft(draft, REVOKED, e)
+  rescue Gmail::TokenRefusedError => e
+    fail_draft(draft, REFUSED, e)
+  rescue Gmail::UnauthorizedError => e
+    fail_draft(draft, UNAUTHORIZED, e)
   rescue Gmail::UncertainError => e
+    fail_draft(draft, UNCERTAIN, e)
+  rescue Gmail::PermanentError => e
+    fail_draft(draft, e.is_a?(Gmail::ScopeError) ? MISSING_SCOPE : NOT_ACCEPTED, e)
+  end
+
+  def fail_draft(draft, message, error)
     ActiveSupport::Notifications.instrument("outgoing.send.failure",
-      draft_id: draft&.id, reason: e.class.name, message: e.message)
-    fail_draft(draft, "Connection lost during send, the mail may have gone out. " \
-                      "Check the list before sending again.", keep_message_id: true)
+      draft_id: draft.id, reason: error.class.name, message: error.message)
+    Rails.logger.error("Sending draft #{draft.id} failed: #{error.class}: #{error.message.to_s.truncate(1000)}")
+
+    outcome = draft.rfc_message_id.present? ? IN_DOUBT : NOT_SENT
+    draft.update!(status: OutgoingDraft::STATUS_IDLE, last_send_error: "#{message} #{outcome}", sending_started_at: nil)
   end
 
   private
 
-  def fail_draft(draft, msg, keep_message_id: false)
-    attrs = { status: OutgoingDraft::STATUS_IDLE, last_send_error: msg, sending_started_at: nil }
-    attrs[:rfc_message_id] = nil unless keep_message_id
-    draft.update!(attrs)
+  # returns the login that was used
+  def deliver(draft, rfc)
+    rejected = nil
+    begin
+      identity = ready_identity(draft, rejected)
+      hand_over(draft, rfc, identity)
+      identity
+    rescue Gmail::UnauthorizedError
+      raise if rejected
+      rejected = identity.access_token
+      retry
+    end
+  end
+
+  # A stored message id means that gmail may have the mail, a duplicate send then
+  # carries the same id. A refusal is only about this attempt, not an earlier one.
+  def hand_over(draft, rfc, identity)
+    first = draft.rfc_message_id.blank?
+    draft.update_columns(rfc_message_id: rfc.message_id) if first
+    Gmail::SendClient.send_raw(identity, rfc.encoded)
+  rescue Gmail::PermanentError
+    draft.update_columns(rfc_message_id: nil) if first
+    raise
+  end
+
+  # Reads the conditions before each token request and again after it, so
+  # nothing that changed while google answered is missed.
+  def ready_identity(draft, rejected)
+    3.times do
+      identity = draft.send_identity!
+      begin
+        return identity if OAuth::TokenRefresher.fresh?(identity) && identity.access_token != rejected
+        OAuth::TokenRefresher.call(identity)
+        rejected = nil
+      rescue ActiveRecord::Encryption::Errors::Decryption => e
+        raise UnreadableGrant, e.message if identity.drop_unreadable_grant!
+      end
+    end
+    raise Gmail::TransientError, "no usable access token"
   end
 end

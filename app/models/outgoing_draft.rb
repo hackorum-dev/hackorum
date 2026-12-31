@@ -1,4 +1,7 @@
 class OutgoingDraft < ApplicationRecord
+  # the message is for the user
+  class NotSendable < StandardError; end
+
   STATUS_IDLE    = "idle"
   STATUS_SENDING = "sending"
   STATUS_SENT    = "sent"
@@ -42,6 +45,20 @@ class OutgoingDraft < ApplicationRecord
 
   # changes with every edit of the text or the files
   def version = updated_at.utc.iso8601(6)
+
+  # The login to send with. It goes by the address, not by the login the draft was made with.
+  # Uncached: the conditions can change in another process while a job or request runs.
+  def send_identity!
+    self.class.uncached do
+      owner = User.active.find_by(id: user_id)
+      raise NotSendable, "Your account may not send mail at the moment. The draft is kept." unless owner&.has_feature?(:email_sending)
+
+      address = sender_alias.email
+      owner.identities.send_authorized.for_address(address).newest_grant_first.first ||
+        raise(NotSendable, "Sending from #{address} is not authorized. Authorize this address again in the settings, " \
+                           "or delete this draft and make a new one with another address.")
+    end
+  end
 
   def failed? = idle? && last_send_error.present?
 

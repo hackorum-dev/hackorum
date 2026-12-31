@@ -255,7 +255,7 @@ info:
     | `query_too_expensive` | 400 | A database statement ran longer than 5 seconds or needed too much memory and was stopped. Any operation can give it, a broad search is the usual cause: narrow the query |
     | `token_required` | 401 | `/me`, a path under it, `/drafts` or `/agentic_reviews` without a token, or `starred` or `participating` on `/events` without one |
     | `invalid_token` | 401 | The token sent is invalid, expired or revoked |
-    | `no_send_identity` | 403 | A draft was asked for and the account has no Gmail identity that may send. Connect one on the site |
+    | `no_send_identity` | 403 | A draft was asked for and the account may not send mail, or has no Gmail identity that may send. Connect one on the site |
     | `wrong_token_scope` | 403 | An agentic reviewer token on an operation other than `/agentic_reviews`, or another token there |
     | `reviewer_disabled` | 403 | The agentic reviewer of the token is disabled, or its owner may no longer use agentic reviews |
     | `not_found` | 404 | No such record or path |
@@ -2433,7 +2433,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     NoSendIdentity:
-      description: The account has no Gmail identity that may send, or its address is not an address of the account (`no_send_identity`)
+      description: The account may not send mail, has no Gmail identity that may send, or its address is not an address of the account (`no_send_identity`)
       headers:
         RateLimit-Limit:
           $ref: "#/components/headers/RateLimit-Limit"

@@ -71,8 +71,11 @@ class DraftsController < ApplicationController
   def confirm
     return render plain: CHANGED_ELSEWHERE, status: :conflict unless current_version?
 
+    @draft.send_identity!
     @recipients = Outgoing::RecipientResolver.for(@draft)
     render layout: false
+  rescue OutgoingDraft::NotSendable => e
+    render plain: e.message, status: :unprocessable_entity
   rescue Outgoing::RecipientResolver::MissingPostAddressError
     render plain: "This mailing list isn't configured for sending. An admin must set its post_address.",
            status: :unprocessable_entity
@@ -92,6 +95,7 @@ class DraftsController < ApplicationController
         conflict ||= CHANGED_ELSEWHERE unless current_version?
         next if conflict
 
+        @draft.send_identity!
         authorized.call
         @draft.update!(
           status: OutgoingDraft::STATUS_SENDING,
@@ -111,6 +115,8 @@ class DraftsController < ApplicationController
       SendOutgoingMessageJob.perform_now(@draft.id)
     end
     redirect_to topic_path(@draft.topic, anchor: "message-#{@draft.reply_to_message_id}")
+  rescue OutgoingDraft::NotSendable => e
+    render plain: e.message, status: :unprocessable_entity
   end
 
   private

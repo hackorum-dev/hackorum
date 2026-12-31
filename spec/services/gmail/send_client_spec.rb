@@ -12,10 +12,10 @@ RSpec.describe Gmail::SendClient do
     res
   end
 
-  it 'raises AuthRevokedError on 401' do
+  it 'raises UnauthorizedError on 401' do
     stub_response(code: 401, body: 'unauthorized')
     expect { described_class.send_raw(identity, rfc822) }
-      .to raise_error(Gmail::AuthRevokedError)
+      .to raise_error(Gmail::UnauthorizedError)
   end
 
   it 'raises ScopeError on 403 (insufficient scope, not auth revocation)' do
@@ -48,6 +48,13 @@ RSpec.describe Gmail::SendClient do
     allow(Net::HTTP).to receive(:start).and_yield(http)
     expect { described_class.send_raw(identity, rfc822) }
       .to raise_error(Gmail::UncertainError, /network error: Net::ReadTimeout/)
+  end
+
+  [ OpenSSL::SSL::SSLError, Net::HTTPBadResponse, Errno::EPIPE, Errno::ECONNRESET ].each do |error|
+    it "maps #{error} to UncertainError" do
+      allow(Net::HTTP).to receive(:start).and_raise(error)
+      expect { described_class.send_raw(identity, rfc822) }.to raise_error(Gmail::UncertainError, /network error/)
+    end
   end
 
   it 'maps Net::OpenTimeout to TransientError' do

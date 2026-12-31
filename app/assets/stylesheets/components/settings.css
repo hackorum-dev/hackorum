@@ -561,6 +561,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-4);
+  margin-bottom: var(--spacing-4);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
 }
 
@@ -667,32 +668,6 @@
   color: var(--color-primary-600);
   margin-top: 2px;
   flex-shrink: 0;
-}
-
-.send-auth-error {
-  display: flex;
-  gap: var(--spacing-3);
-  align-items: flex-start;
-  padding: var(--spacing-3) var(--spacing-4);
-  background: var(--color-danger-soft);
-  border-radius: var(--border-radius-md);
-  color: var(--color-danger);
-  font-size: var(--font-size-sm);
-}
-
-.send-auth-error i {
-  margin-top: 2px;
-  flex-shrink: 0;
-}
-
-.send-auth-error strong {
-  display: block;
-  margin-bottom: var(--spacing-1);
-}
-
-.send-auth-error p {
-  margin: 0;
-  word-break: break-word;
 }
 
 .send-auth-actions {
