@@ -28,8 +28,10 @@ ping /start
 trap 'fail "$BASH_COMMAND"' ERR
 
 mkdir -p "$DUMPS"
-for db in hackorum umami; do
-  $COMPOSE exec -T db pg_dump -U hackorum -d "$db" -Fc -Z0 > "$DUMPS/$db.dump.tmp"
+# the owner of each, not the superuser: that would run what they define
+for db in hackorum:hackorum_app umami:umami; do
+  user=${db#*:} db=${db%:*}
+  $COMPOSE exec -T db pg_dump -U "$user" -d "$db" -Fc -Z0 > "$DUMPS/$db.dump.tmp"
   mv "$DUMPS/$db.dump.tmp" "$DUMPS/$db.dump"
 done
 

@@ -93,7 +93,7 @@ Add to `inventory/group_vars/<env>/vault.yml` (all `vault_` prefixed). Required 
 
 - `rails_master_key`, `secret_key_base`, `umami_app_secret`, `umami_hash_salt`, `google_client_id`,
   `google_client_secret`: copy from old prod `deploy/.env` (RAILS_MASTER_KEY, SECRET_KEY_BASE, UMAMI_*, GOOGLE_*).
-- `postgres_password`, `umami_db_password`, `receiver_password`, `app_smtp_password`, `restic_password`: generate.
+- `postgres_password`, `app_db_password`, `monitor_db_password`, `umami_db_password`, `receiver_password`, `app_smtp_password`, `restic_password`: generate.
   `receiver_password` is reachable from the internet (IMAPS, webmail): 20+ random characters, asserted.
 - `roundcube_des_key`: exactly 24 characters (`openssl rand -hex 12`), asserted.
 - `list_mark_key`: 64 hex characters (`openssl rand -hex 32`), asserted. A different one on staging and prod.
@@ -146,6 +146,19 @@ Caddy access logs: `/srv/bulk/logs/caddy/access.log`, rolled at 250MiB, 100 kept
 - Rule files in `/srv/platform/prometheus/rules/` need a Prometheus HUP to load.
 - Textfile metrics go in `/srv/platform/textfile`, written atomically (tmp file + mv).
   Metric names are listed in `roles/platform/files/rules/backup.yml`.
+
+### Database roles
+
+- `hackorum` is the superuser of the cluster. Only the role setup, the start of a restore and an administrator use it.
+  It must not run anything that the app can define: functions, triggers, views. Use `psql -U hackorum_app` for queries.
+- `hackorum_app` is the app. It owns its four databases and what is in them, the daily dumps run as it too.
+- `hackorum_monitor` is the metrics exporter, it reads statistics (`pg_monitor`). `umami` owns its database.
+- `secrets/db_roles.sql` creates them on every deploy and sets the passwords of the vault, also the one of `hackorum`.
+  It gives the app what the superuser created in `public`.
+- An extension that is not trusted (`pg_available_extension_versions`) cannot be created by a migration of the app.
+  Create it in `db_roles.sql.j2`, `create_extension` in the migration then finds it.
+- Change a password: new value in the vault, then any scope. The running containers cannot open new connections
+  from the role setup until they are replaced, so not together with a long migration.
 
 ## GitHub deploy workflow
 
@@ -596,9 +609,9 @@ The old public monthly dumps are not in restic, "Prod cutover" phase 2 step 15 c
 5. The run ends with `restore ok from <host> (<snapshot>) in <N>s`. Then the mail checks (Mail > Checks).
 
 `restore.sh` stops the app services the compose file has (web, jobs, imap_worker_local, umami, orchestrator on prod),
-restores the latest dumps from `<dumps root>/daily`, drops and
-recreates `hackorum` and `umami` (umami objects are owned by `umami`), drops the queue/cache/cable DBs, runs
-`db:prepare`, on staging `staging:sanitize` and a receiver INBOX purge, starts everything, waits for `/up`,
+restores the latest dumps from `<dumps root>/daily`, drops and recreates all databases with their roles, loads the
+dumps as `hackorum_app` and `umami`, runs `db:prepare`, on staging `staging:sanitize` and a receiver INBOX purge,
+starts everything, waits for `/up`,
 runs `mail:render` (the restored DB has other mailboxes than the files on disk),
 writes `/srv/platform/textfile/restore.prom` and pings `vault_healthchecks_restore_url`.
 While it runs, an Alertmanager silence (3h, expired at the end, best effort) mutes `SiteProbeFailing`, `TargetDown`,
@@ -648,7 +661,7 @@ In this order:
    Expect `restore ok ... in Ns` (note N as the baseline), real data on staging, `/admin/imap_sync_states` empty and
    then one `INBOX` row once the worker reconnects, and:
 
-       sudo docker compose -f /srv/hackorum/compose/compose.yml exec db psql -U hackorum -d hackorum_production_queue -c 'select count(*) from solid_queue_jobs'
+       sudo docker compose -f /srv/hackorum/compose/compose.yml exec db psql -U hackorum_app -d hackorum_production_queue -c 'select count(*) from solid_queue_jobs'
 
 8. The restore timer is on since step 4 (`systemctl list-timers | grep hackorum`). Then the wipe drill:
 
@@ -782,7 +795,7 @@ The Caddy UA block (`/srv/platform/caddy/sites/zz-block.caddy`) stays until step
 3. On the box, before deploying, note what runs now (the rollback target):
 
        grep IMAGE_TAG /srv/hackorum/compose/.env
-       $DCH exec db psql -U hackorum -d hackorum -c 'show max_connections'     # 100
+       $DCH exec db psql -U hackorum_app -d hackorum -c 'show max_connections'     # 100
 
 4. Deploy with `scope=site`, not `deploy` (Actions -> Deploy, environment `prod`, `image_tag=<sha>`).
    `scope=deploy` would not render `postgresql.conf`, the Prometheus rule or the dashboard.
@@ -794,7 +807,7 @@ The Caddy UA block (`/srv/platform/caddy/sites/zz-block.caddy`) stays until step
    - then `db:prepare` (no migrations in this change), web/jobs restart, wait for `/up`.
 5. Checks right after:
 
-       $DCH exec db psql -U hackorum -d hackorum -c 'show max_connections'     # 200
+       $DCH exec db psql -U hackorum_app -d hackorum -c 'show max_connections'     # 200
        $DCH exec web env | grep -E '^(BOT_GUARD|RAILS_MAX_THREADS)'
        $DCH exec web bundle exec pumactl -C unix://tmp/pumactl.sock stats | grep -o '"max_threads":[0-9]*' | sort -u   # 5
        curl -s -D - -o /dev/null https://hackorum.dev/ | grep -i '^set-cookie: hk_v='
@@ -1156,7 +1169,7 @@ From here there is no staging until phase 4.
 
     On the box:
 
-        $DCH exec -T db psql -U hackorum -d hackorum -Atc "select message_id from messages where created_at > '<step 9 time>' and message_id is not null order by 1" > ~/new.txt
+        $DCH exec -T db psql -U hackorum_app -d hackorum -Atc "select message_id from messages where created_at > '<step 9 time>' and message_id is not null order by 1" > ~/new.txt
 
     Locally, has to print nothing:
 
@@ -1221,7 +1234,7 @@ Load, on the box (through `$ANS` and `ssh $BOX` from local):
    `rm restore.prom` is not needed tonight, step 13 removes it.
 8. First the freeze marker, on the box, has to print `<freeze marker>` of step 4:
 
-       $DCH exec -T db psql -U hackorum -d hackorum -Atc "select max(updated_at) from users"
+       $DCH exec -T db psql -U hackorum_app -d hackorum -Atc "select max(updated_at) from users"
 
    A different value means the wrong snapshot was loaded: no go.
    Seeded: check through `--resolve` and the hosts entry of phase 1 step 10 (back in for this): newest messages are from the freeze, login works with the old session, `INBOX` walks from 0 and catches up to now.

@@ -1,0 +1,74 @@
+{%- macro v(s) -%}'{{ s | string | replace('\\', '\\\\') | replace("'", "\\'") }}'{%- endmacro -%}
+-- rendered by ansible, do not edit on the host
+-- Run as the superuser on every deploy and restore.
+-- hackorum_app owns the databases of the app, hackorum_monitor reads statistics.
+-- The app can create functions in its databases: the superuser must not call them,
+-- so the search path is set first in every one.
+\set ON_ERROR_STOP 1
+\set app_password {{ v(app_db_password) }}
+\set monitor_password {{ v(monitor_db_password) }}
+\set superuser_password {{ v(postgres_password) }}
+
+SET search_path = pg_catalog;
+
+-- the passwords would be readable there, pg_monitor sees the queries of all sessions
+SET track_activities = off;
+SET pg_stat_statements.track_utility = off;
+SET log_statement = 'none';
+SET log_min_duration_statement = -1;
+SET log_min_error_statement = 'panic';
+SET lock_timeout = '10s';
+
+ALTER ROLE hackorum PASSWORD :'superuser_password';
+SELECT format('CREATE ROLE %I', r) FROM unnest(ARRAY['hackorum_app', 'hackorum_monitor']) r
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = r)\gexec
+ALTER ROLE hackorum_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
+ALTER ROLE hackorum_monitor LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD :'monitor_password';
+ALTER ROLE hackorum_monitor SET search_path = pg_catalog;
+SELECT 'GRANT pg_monitor TO hackorum_monitor' WHERE NOT pg_has_role('hackorum_monitor', 'pg_monitor', 'member')\gexec
+
+-- db:prepare fills the new ones
+{% set dbs = ['hackorum', 'hackorum_production_cache', 'hackorum_production_queue', 'hackorum_production_cable'] %}
+{% for db in dbs %}
+SELECT 'CREATE DATABASE {{ db }} OWNER hackorum_app' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '{{ db }}')\gexec
+SELECT 'ALTER DATABASE {{ db }} OWNER TO hackorum_app'
+WHERE EXISTS (SELECT FROM pg_database WHERE datname = '{{ db }}' AND datdba <> 'hackorum_app'::regrole)\gexec
+REVOKE CONNECT, TEMPORARY ON DATABASE {{ db }} FROM PUBLIC;
+{% endfor %}
+GRANT CONNECT ON DATABASE hackorum TO hackorum_monitor;
+SELECT 'REVOKE CONNECT, TEMPORARY ON DATABASE umami FROM PUBLIC' WHERE EXISTS (SELECT FROM pg_database WHERE datname = 'umami')\gexec
+
+{% for db in dbs %}
+\connect {{ db }}
+SET search_path = pg_catalog;
+SET client_min_messages = warning;
+SET lock_timeout = '10s';
+ALTER SCHEMA public OWNER TO pg_database_owner;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+{% if db == 'hackorum' %}
+-- needs the superuser, unlike the other extensions of the app
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA public;
+-- the reset button of PgHero, it resets the statistics of all roles
+SELECT format('GRANT EXECUTE ON FUNCTION %s TO hackorum_app', p.oid::regprocedure)
+FROM pg_proc p
+JOIN pg_depend d ON d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.refclassid = 'pg_extension'::regclass AND d.deptype = 'e'
+JOIN pg_extension e ON e.oid = d.refobjid
+WHERE e.extname = 'pg_stat_statements' AND p.proname = 'pg_stat_statements_reset'\gexec
+{% endif %}
+-- one statement per object: each takes its lock only for a moment
+SELECT format('ALTER %s %s OWNER TO hackorum_app',
+  CASE c.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW' ELSE 'TABLE' END, c.oid::regclass)
+FROM pg_class c
+WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'S') AND c.relowner <> 'hackorum_app'::regrole
+  AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid
+    AND (d.deptype = 'e' OR (c.relkind = 'S' AND d.deptype IN ('a', 'i'))))\gexec
+SELECT format('ALTER ROUTINE %s OWNER TO hackorum_app', p.oid::regprocedure)
+FROM pg_proc p
+WHERE p.pronamespace = 'public'::regnamespace AND p.proowner <> 'hackorum_app'::regrole
+  AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')\gexec
+SELECT format('ALTER TYPE %s OWNER TO hackorum_app', t.oid::regtype)
+FROM pg_type t
+WHERE t.typnamespace = 'public'::regnamespace AND (t.typtype IN ('e', 'd', 'r') OR (t.typtype = 'c' AND t.typrelid IN (SELECT oid FROM pg_class WHERE relkind = 'c')))
+  AND t.typowner <> 'hackorum_app'::regrole
+  AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_type'::regclass AND d.objid = t.oid AND d.deptype = 'e')\gexec
+{% endfor %}

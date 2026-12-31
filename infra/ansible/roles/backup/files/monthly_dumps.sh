@@ -19,7 +19,7 @@ from_image() { docker compose -f compose.yml run --rm --no-deps -T -l autoheal=f
 SCRIPT="$(from_image dump.sh)"
 LIST="$(from_image list.txt)"
 docker compose -f compose.yml exec -T \
-  -e STAMP="$(date +%Y-%m)" -e RETENTION_DAYS="${RETENTION_DAYS:-365}" \
+  -e PGUSER=hackorum_app -e STAMP="$(date +%Y-%m)" -e RETENTION_DAYS="${RETENTION_DAYS:-365}" \
   db bash -c "$SCRIPT" <<<"$LIST"
 
 ping ""

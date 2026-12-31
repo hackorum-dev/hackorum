@@ -131,17 +131,19 @@ DROPPED=1
 for db in hackorum umami hackorum_production_queue hackorum_production_cache hackorum_production_cable; do
   $PSQL -d postgres -c "DROP DATABASE IF EXISTS $db WITH (FORCE)"
 done
-$PSQL -d postgres -c "CREATE DATABASE hackorum OWNER hackorum"
 $PSQL -d postgres -c "CREATE DATABASE umami OWNER umami"
-$COMPOSE exec -T db pg_restore -U hackorum -d hackorum -j 4 --no-owner --no-privileges /dumps/daily/hackorum.dump
-# hackorum is the bootstrap superuser: --role makes umami own what it restores
-$COMPOSE exec -T db pg_restore -U hackorum -d umami -j 2 --no-owner --no-privileges --role=umami /dumps/daily/umami.dump
+# creates the databases of the app
+$COMPOSE exec -T db psql -X -q -U hackorum -d postgres < "$HACKORUM_ROOT/secrets/db_roles.sql"
+# a restore runs functions of the dump, so not as the superuser. The comments are those of
+# the extensions, only their owner can set them
+$COMPOSE exec -T db pg_restore -U hackorum_app -d hackorum -j 4 --no-owner --no-privileges --no-comments /dumps/daily/hackorum.dump
+$COMPOSE exec -T db pg_restore -U umami -d umami -j 2 --no-owner --no-privileges --no-comments /dumps/daily/umami.dump
 
 $COMPOSE run --rm --no-deps -l autoheal=false web bin/rails db:prepare
 
 # an IMAP position only fits the maildir it was counted in
 if [ "$RESTORE_MAIL" = 0 ]; then
-  $PSQL -d hackorum <<< "DELETE FROM imap_sync_states"
+  $COMPOSE exec -T db psql -U hackorum_app -v ON_ERROR_STOP=1 -d hackorum <<< "DELETE FROM imap_sync_states"
 fi
 
 if [ "$ENV_NAME" = staging ]; then

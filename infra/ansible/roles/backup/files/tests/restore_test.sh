@@ -75,8 +75,9 @@ run_case() {
   local vars=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do vars+=("$1"); shift; done
   shift
-  mkdir -p "$W/platform/restic" "$W/platform/textfile" "$W/hackorum" "$W/dumps"
+  mkdir -p "$W/platform/restic" "$W/platform/textfile" "$W/hackorum/secrets" "$W/dumps"
   cp "$SCRIPT" "$W/platform/restic/restore.sh"
+  echo "ROLES FILE" > "$W/hackorum/secrets/db_roles.sql"
   : > "$W/calls.log"
   make_stubs
   {
@@ -125,7 +126,13 @@ assert_prom() { grep -qE -- "$1" "$W/platform/textfile/restore.prom" || fail "re
 run_case sync_row_deleted_without_mail ENV_NAME=prod RESTORE_MAIL=0 -- --snapshot abc12345
 assert_rc 0
 assert_log "^stdin: DELETE FROM imap_sync_states$"
+assert_order 'DROP DATABASE' '^stdin: ROLES FILE'
+assert_order '^stdin: ROLES FILE' '\[pg_restore\].*\[hackorum\]'
+assert_order '\[pg_restore\]' '\[db:prepare\]'
 assert_order '\[db:prepare\]' '^stdin: DELETE FROM imap_sync_states'
+assert_log '\[pg_restore\] \[-U\] \[hackorum_app\] \[-d\] \[hackorum\]'
+assert_log '\[pg_restore\] \[-U\] \[umami\] \[-d\] \[umami\]'
+refute_log '\[-U\] \[hackorum\].*\[-d\] \[(hackorum|umami)\]'
 assert_order '^stdin: DELETE FROM imap_sync_states' '\[up\] \[-d\] \[--remove-orphans\]'
 refute_log '\[stop\] \[mailserver\]|^rsync '
 

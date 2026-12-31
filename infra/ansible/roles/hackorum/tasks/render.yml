@@ -4,11 +4,8 @@
     dest: "{{ hackorum_compose }}"
     mode: "0644"
 
-- name: Env file
-  ansible.builtin.template:
-    src: env.j2
-    dest: "{{ hackorum_root }}/compose/.env"
-    mode: "0600"
+- name: Env files
+  ansible.builtin.import_tasks: env.yml
 
 - name: Imap worker env file
   ansible.builtin.template:

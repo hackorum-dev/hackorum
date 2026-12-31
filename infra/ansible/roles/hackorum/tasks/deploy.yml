@@ -16,11 +16,8 @@
     quiet: true
     fail_msg: "{{ hackorum_compose }} is from another version, run scope=site"
 
-- name: Env file with image tag
-  ansible.builtin.template:
-    src: env.j2
-    dest: "{{ hackorum_root }}/compose/.env"
-    mode: "0600"
+- name: Env files
+  ansible.builtin.import_tasks: env.yml
 
 - name: Pull images
   ansible.builtin.command:
@@ -36,6 +33,16 @@
   vars:
     hackorum_pg_conf_changed: "{{ hackorum_pg_conf is defined and hackorum_pg_conf is changed }}"
   changed_when: hackorum_pg_conf_changed
+
+# also gives the app what a restore or an older version created as the superuser
+- name: Set up the database roles
+  ansible.builtin.shell:
+    cmd: docker compose -f {{ hackorum_compose }} exec -T db psql -X -q -U hackorum -d postgres < {{ hackorum_root }}/secrets/db_roles.sql
+  register: hackorum_db_roles
+  until: hackorum_db_roles is succeeded
+  retries: 5
+  delay: 10
+  changed_when: false
 
 # one-off inherits web's autoheal label + /up healthcheck: unlabel it or autoheal kills long migrations
 - name: Db:prepare

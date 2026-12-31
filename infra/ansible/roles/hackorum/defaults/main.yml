@@ -5,6 +5,8 @@ hackorum_required_secrets:
   - rails_master_key
   - secret_key_base
   - postgres_password
+  - app_db_password
+  - monitor_db_password
   - umami_db_password
   - umami_app_secret
   - umami_hash_salt

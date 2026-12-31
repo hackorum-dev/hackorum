@@ -134,8 +134,8 @@ services:
     logging: *log
     environment:
       DATA_SOURCE_URI: db:5432/hackorum?sslmode=disable
-      DATA_SOURCE_USER: hackorum
-      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD}
+      DATA_SOURCE_USER: hackorum_monitor
+      DATA_SOURCE_PASS: ${MONITOR_DB_PASSWORD}
       PG_EXPORTER_EXTEND_QUERY_PATH: /queries.yml
     volumes:
       - {{ hackorum_root }}/postgres/exporter_queries.yml:/queries.yml:ro

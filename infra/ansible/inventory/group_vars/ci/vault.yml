@@ -14,6 +14,8 @@ vault_other_host_metrics_password: dummy
 vault_rails_master_key: ""
 vault_secret_key_base: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 vault_postgres_password: dummy-postgres-password
+vault_app_db_password: dummy-app-db-password
+vault_monitor_db_password: dummy-monitor-db-password
 vault_umami_db_password: dummy-umami-db-password
 vault_umami_app_secret: dummy-umami-app-secret
 vault_umami_hash_salt: dummy-umami-hash-salt
