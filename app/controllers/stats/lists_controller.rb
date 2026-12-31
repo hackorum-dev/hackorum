@@ -15,8 +15,9 @@ module Stats
       score = params[:score].to_s.presence_in(Stats::Lists::Monthly::SCORES)
       @at = params[:at].to_s[/\A\d{4}-\d{1,2}\z/]
       @keep_query = score ? { score: score } : {}
-      key = @params.regulars_cache_key(score, @at)
-      @data = Stats::Cache.fetch_lists(:regulars, key) { Stats::Lists::Regulars.new(@params, score: score, at: @at).to_h }
+      regulars = Stats::Lists::Regulars.new(@params, score:, at: @at)
+      @data = Stats::Cache.fetch_lists(:regulars, regulars.cache_key) { regulars.to_h }
+      @at = @data[:at]
     end
 
     private

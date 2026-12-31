@@ -70,8 +70,7 @@ module Stats
     def newcomers_cache_key = [ mask, from.iso8601, to.iso8601 ]
 
     def regulars_cache_key(score, at)
-      month = at.to_s.match(/\A(\d{4})-(\d{1,2})\z/) { |m| format("%04d-%02d", m[1].to_i, m[2].to_i) }
-      [ mask, from.iso8601, to.iso8601, score.presence_in(Stats::Lists::Monthly::SCORES) || "threads", month.to_s ]
+      Stats::Lists::Regulars.new(self, score:, at:, today: today).cache_key
     end
 
     private

@@ -20,6 +20,10 @@ module Stats
         @at = parse_at(at) || default_at
       end
 
+      def cache_key
+        [ @params.mask, @params.from.iso8601, @params.to.iso8601, @score, @at.strftime("%Y-%m") ]
+      end
+
       def to_h
         rows = load_rows
         by_month = rows.group_by { |r| r[:month] }

@@ -1,9 +1,7 @@
 module Stats
-  # A closed period never changes, so its entries never expire. An open one
-  # moves with every import and LLM run; an hour of staleness is fine.
   module Cache
     # bump when a stats definition changes
-    VERSION = 6
+    VERSION = 7
     OPEN_TTL = 1.hour
 
     def self.enabled? = !Rails.env.development?
@@ -11,9 +9,32 @@ module Stats
     def self.fetch(period, tab, **extra, &block)
       return yield unless enabled?
 
-      options = period.closed? ? { expires_in: nil } : { expires_in: OPEN_TTL, race_condition_ttl: 1.minute }
-      Rails.cache.fetch(key(period, tab, extra), **options, &block)
+      options = period.closed? ? { expires_in: 24.hours } : { expires_in: OPEN_TTL, race_condition_ttl: 1.minute }
+      fetch_locked(key(period, tab, extra), **options, &block)
     end
+
+    def self.fetch_locked(key, **options, &block)
+      return Rails.cache.fetch(key, **options, &block) unless WebDatabaseBudget.current
+
+      hit = Rails.cache.read(key)
+      return hit unless hit.nil?
+
+      # The lock lives on primary. Solid Cache commits each finished component
+      # on its own connection even if the outer trend runs out of time.
+      id = Digest::SHA256.digest(ActiveSupport::Cache.expand_cache_key(key)).unpack1("q>")
+      ActiveRecord::Base.transaction do
+        locked = ActiveRecord::Base.uncached do
+          ActiveRecord::Base.connection.select_value("SELECT pg_try_advisory_xact_lock(#{id})")
+        end
+        raise WebDatabaseBudget::Busy unless locked
+
+        # A request-local miss can predate another worker's completed fill.
+        cache = Rails.cache
+        fetch = -> { cache.fetch(key, **options, &block) }
+        cache.respond_to?(:with_local_cache) ? cache.with_local_cache(&fetch) : fetch.call
+      end
+    end
+    private_class_method :fetch_locked
 
     def self.delete(period, tab, **extra)
       Rails.cache.delete(key(period, tab, extra))
@@ -23,7 +44,7 @@ module Stats
     def self.fetch_trend(kind, &block)
       return yield unless enabled?
 
-      Rails.cache.fetch(trend_key(kind), expires_in: OPEN_TTL, race_condition_ttl: 1.minute, &block)
+      fetch_locked(trend_key(kind), expires_in: OPEN_TTL, race_condition_ttl: 1.minute, &block)
     end
 
     def self.delete_trend(kind)
@@ -34,7 +55,7 @@ module Stats
     def self.fetch_lists(tab, key, &block)
       return yield unless enabled?
 
-      Rails.cache.fetch(lists_key(tab, key), expires_in: OPEN_TTL, race_condition_ttl: 1.minute, &block)
+      fetch_locked(lists_key(tab, key), expires_in: OPEN_TTL, race_condition_ttl: 1.minute, &block)
     end
 
     def self.delete_lists(tab, key)

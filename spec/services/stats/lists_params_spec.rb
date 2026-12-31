@@ -50,6 +50,7 @@ RSpec.describe Stats::ListsParams do
 
   it "normalizes the regulars and newcomers cache keys" do
     p = build
+    expect(p.regulars_cache_key(nil, "1990-01")).to eq(p.regulars_cache_key(nil, nil))
     expect(p.regulars_cache_key(nil, nil)).to eq(p.regulars_cache_key("threads", ""))
     expect(p.regulars_cache_key("bogus", "junk")).to eq(p.regulars_cache_key(nil, nil))
     expect(p.regulars_cache_key("days", "2025-1")).to eq(p.regulars_cache_key("days", "2025-01"))

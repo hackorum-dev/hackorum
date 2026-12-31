@@ -7,7 +7,7 @@
 # commits from canonical counts and double them in period stats.
 #
 # Resets every link to the explicit cherry-pick trailer (or NULL), reruns
-# assign_backports, then clears Rails.cache - closed stats periods never expire.
+# assign_backports, then clears Rails.cache - closed stats periods can stay cached for a day.
 #
 # Dry run by default: does the work in a transaction and rolls it back.
 # Pass --commit to apply.
