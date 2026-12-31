@@ -66,7 +66,7 @@ production:
   primary: &primary_production
     <<: *default
     database: hackorum
-    username: hackorum
+    username: <%= ENV["HACKORUM_DATABASE_USER"].presence || "hackorum" %>
     password: <%= ENV["HACKORUM_DATABASE_PASSWORD"] %>
   cache:
     <<: *primary_production
