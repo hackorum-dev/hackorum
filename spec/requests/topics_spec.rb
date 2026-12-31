@@ -327,6 +327,34 @@ RSpec.describe "Topics", type: :request do
 
       expect(response).to have_http_status(:not_found)
     end
+
+    %w[
+      text/javascript
+      application/javascript
+      application/x-javascript
+      text/ecmascript
+      application/ecmascript
+      text/x-javascript
+      Text/JavaScript
+    ].each do |stored_type|
+      it "forces a non-script content type and nosniff for stored #{stored_type}" do
+        attachment = create(
+          :attachment,
+          message: message,
+          file_name: "payload.js",
+          content_type: stored_type,
+          body: Base64.strict_encode64("window.__pwned = true;")
+        )
+
+        get attachment_path(attachment)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.headers["Content-Disposition"]).to include("attachment")
+        expect(response.headers["X-Content-Type-Options"]).to eq("nosniff")
+        expected_type = attachment.text? ? "text/plain; charset=utf-8" : "application/octet-stream"
+        expect(response.headers["Content-Type"]).to eq(expected_type)
+      end
+    end
   end
 
   describe "GET /topics/search" do
