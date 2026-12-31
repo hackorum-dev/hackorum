@@ -1,6 +1,21 @@
 - name: Check secrets
   ansible.builtin.import_tasks: assert.yml
 
+# only scope=site writes it. An env file of another version next to it breaks the containers
+- name: Compose file as this version writes it
+  ansible.builtin.template:
+    src: compose.yml.j2
+    dest: "{{ hackorum_compose }}"
+    mode: "0644"
+  check_mode: true
+  register: hackorum_compose_check
+
+- name: Compose file is current
+  ansible.builtin.assert:
+    that: hackorum_compose_check is not changed
+    quiet: true
+    fail_msg: "{{ hackorum_compose }} is from another version, run scope=site"
+
 - name: Env file with image tag
   ansible.builtin.template:
     src: env.j2

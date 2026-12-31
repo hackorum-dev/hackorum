@@ -166,6 +166,8 @@ Runs: Actions -> Deploy -> Run workflow, pick environment and scope.
 Prod runs of `site` and `deploy` need an explicit `image_tag`, an empty one is refused.
 `scope=deploy` only re-renders `.env` (image tag, secrets), pulls, migrates and restarts. Changes to compose.yml,
 templates, mail/postgres config, Caddy snippets or units need `scope=site`.
+It refuses to run, before it changes anything, while `compose.yml` on the host is not the one of this version:
+run `scope=site` then. This is also the case after a revert.
 
 Every successful push "Docker Build" on main also deploys `scope=deploy` to staging, but only
 when the repository variable `STAGING_AUTO_DEPLOY` is `true`. Set it once staging runs the app layer.
