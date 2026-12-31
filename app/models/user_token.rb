@@ -4,6 +4,8 @@ class UserToken < ApplicationRecord
   PURPOSES = %w[register add_alias reset_password].freeze
   REGISTER_TTL = 24.hours
   ADD_ALIAS_TTL = 1.hour
+  PASSWORD_RESET_TTL = 30.minutes
+  MAX_PASSWORD_RESETS = 5
 
   belongs_to :user, optional: true
 
@@ -35,6 +37,35 @@ class UserToken < ApplicationRecord
     now = Time.current
     unconsumed.where(purpose: %w[register add_alias]).for_email(email)
               .update_all(consumed_at: now, updated_at: now)
+  end
+
+  # Nil without an active account that has verified the address, or with too many open links.
+  # The lock is held only for this, not for the mail.
+  def self.issue_password_reset!(address)
+    email = EmailNormalizer.normalize(address.is_a?(String) ? address : nil)
+    return if email.blank?
+
+    user = User.active.find_by(id: Alias.verified.by_email(email).select(:user_id))
+    return unless user
+
+    transaction do
+      User.lock_accounts(user)
+      next unless user.active? && user.verified_address?(email)
+
+      open = unconsumed.where(purpose: "reset_password", user: user).for_email(email).where("expires_at > ?", Time.current)
+      next if open.count >= MAX_PASSWORD_RESETS
+
+      issue!(purpose: "reset_password", user: user, email: email, ttl: PASSWORD_RESET_TTL)
+    end
+  end
+
+  def self.find_password_reset(raw)
+    token = find_usable(raw, purpose: "reset_password")
+    token if token&.password_reset_allowed?
+  end
+
+  def password_reset_allowed?
+    user.present? && user.active? && user.verified_address?(email)
   end
 
   # all open links of the account to an address
