@@ -134,7 +134,7 @@ RSpec.describe 'Registration and Login', type: :request do
       follow_redirect!
       expect(response).to have_http_status(:ok)
       expect(response.headers['Cache-Control']).to eq('no-store')
-      expect(response.headers['Referrer-Policy']).to eq('no-referrer')
+      expect(response.headers['Referrer-Policy']).to eq('same-origin')
       expect(response.body).to include('victim@example.com')
       expect(response.body).not_to include('Your display name (optional)')
 
@@ -276,7 +276,7 @@ RSpec.describe 'Registration and Login', type: :request do
 
         expect(response).to have_http_status(:unprocessable_content)
         expect(response.headers['Cache-Control']).to eq('no-store')
-        expect(response.headers['Referrer-Policy']).to eq('no-referrer')
+        expect(response.headers['Referrer-Policy']).to eq('same-origin')
         expect(flash[:alert]).to match(message)
         expect(UserToken.find_usable(raw)).to be_present
       end
@@ -470,20 +470,20 @@ RSpec.describe 'Registration and Login', type: :request do
       ActionController::Base.allow_forgery_protection = prev
     end
 
-    it 'rejects POST /verify and DELETE /verify without a valid authenticity token and sets no-store/no-referrer' do
+    it 'rejects POST /verify and DELETE /verify without a valid authenticity token and sets no-store/same-origin' do
       token, raw = UserToken.issue!(purpose: 'register', email: 'csrf-verify@example.com', ttl: 24.hours)
 
       post verification_path, params: { token: raw, username: 'csrfuser', password: 'secret123', password_confirmation: 'secret123' }
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.headers['Cache-Control']).to eq('no-store')
-      expect(response.headers['Referrer-Policy']).to eq('no-referrer')
+      expect(response.headers['Referrer-Policy']).to eq('same-origin')
       expect(token.reload).not_to be_consumed
       expect(User.find_by(username: 'csrfuser')).to be_nil
 
       delete verification_path
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.headers['Cache-Control']).to eq('no-store')
-      expect(response.headers['Referrer-Policy']).to eq('no-referrer')
+      expect(response.headers['Referrer-Policy']).to eq('same-origin')
     end
 
     it 'sets no-store and no-referrer on allow_browser 406 responses for /verify' do
@@ -493,6 +493,85 @@ RSpec.describe 'Registration and Login', type: :request do
       expect(response).to have_http_status(:not_acceptable)
       expect(response.headers['Cache-Control']).to eq('no-store')
       expect(response.headers['Referrer-Policy']).to eq('no-referrer')
+    end
+
+    it 'keeps no-referrer for any query string, also with a pending token' do
+      _, raw = UserToken.issue!(purpose: 'register', email: 'query@example.com', ttl: 24.hours)
+      get verification_path(token: raw)
+
+      get verification_path(x: 1)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include('query@example.com')
+      expect(response.headers['Referrer-Policy']).to eq('no-referrer')
+    end
+
+    it 'sets the same headers for /verify.html' do
+      _, raw = UserToken.issue!(purpose: 'register', email: 'path@example.com', ttl: 24.hours)
+
+      get '/verify.html', params: { token: raw }
+      expect(response).to redirect_to(verification_path)
+      expect(response.headers['Cache-Control']).to eq('no-store')
+      expect(response.headers['Referrer-Policy']).to eq('no-referrer')
+
+      get '/verify.html'
+      expect(response).to have_http_status(:ok)
+      expect(response.headers['Cache-Control']).to eq('no-store')
+      expect(response.headers['Referrer-Policy']).to eq('same-origin')
+    end
+
+    describe 'forms of /verify' do
+      def form_token
+        response.parsed_body.at_css(".session-form input[name='authenticity_token']")['value']
+      end
+
+      def submit_verification(raw, origin:, **params)
+        post verification_path,
+             params: { token: raw, authenticity_token: form_token, **params },
+             headers: { 'Origin' => origin }
+      end
+
+      it 'completes a registration with the origin of the site, refuses a null origin' do
+        token, raw = UserToken.issue!(purpose: 'register', email: 'origin@example.com', ttl: 24.hours)
+        account = { username: 'originuser', password: 'secret123', password_confirmation: 'secret123' }
+        get verification_path(token: raw)
+        follow_redirect!
+
+        submit_verification(raw, origin: 'null', **account)
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(token.reload).not_to be_consumed
+        expect(User.find_by(username: 'originuser')).to be_nil
+
+        get verification_path
+        submit_verification(raw, origin: 'http://www.example.com', **account, password_confirmation: 'other')
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(response.headers['Referrer-Policy']).to eq('same-origin')
+
+        submit_verification(raw, origin: 'http://www.example.com', **account)
+        expect(response).to redirect_to(new_session_path)
+        expect(User.find_by(username: 'originuser')).to be_verified
+      end
+
+      it 'adds an address with the origin of the site, refuses a null origin' do
+        user = create(:user, password: 'secret', password_confirmation: 'secret')
+        create(:alias, user: user, email: 'origin-owner@example.com', verified_at: Time.current)
+        token, raw = UserToken.issue!(purpose: 'add_alias', user: user, email: 'origin-new@example.com',
+                                      ttl: 1.hour, metadata: { name: 'Origin New' }.to_json)
+        get new_session_path
+        post session_path, params: { email: 'origin-owner@example.com', password: 'secret',
+                                     authenticity_token: form_token }
+        get verification_path(token: raw)
+        follow_redirect!
+
+        submit_verification(raw, origin: 'null')
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(token.reload).not_to be_consumed
+        expect(Alias.by_email('origin-new@example.com')).not_to exist
+
+        get verification_path
+        submit_verification(raw, origin: 'http://www.example.com')
+        expect(response).to redirect_to(settings_account_path)
+        expect(Alias.by_email('origin-new@example.com').where(user: user)).to exist
+      end
     end
   end
 end

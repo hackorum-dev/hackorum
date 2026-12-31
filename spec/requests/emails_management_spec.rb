@@ -143,7 +143,7 @@ RSpec.describe 'Emails management', type: :request do
       follow_redirect!
       expect(response).to have_http_status(:ok)
       expect(response.headers['Cache-Control']).to eq('no-store')
-      expect(response.headers['Referrer-Policy']).to eq('no-referrer')
+      expect(response.headers['Referrer-Policy']).to eq('same-origin')
       expect(response.body).to include('new-address@example.com')
       expect(response.body).to include('My New Name')
       expect(response.body).to include('owner_pw')
@@ -503,7 +503,7 @@ RSpec.describe 'Emails management', type: :request do
       post verification_path, params: { token: raw }
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.headers['Cache-Control']).to eq('no-store')
-      expect(response.headers['Referrer-Policy']).to eq('no-referrer')
+      expect(response.headers['Referrer-Policy']).to eq('same-origin')
       expect(flash[:alert]).to match(/try again/i)
       expect(response.body).to include('retry-alias@example.com')
       expect(response.body).to include(raw)

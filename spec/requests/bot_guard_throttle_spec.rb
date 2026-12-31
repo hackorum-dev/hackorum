@@ -89,7 +89,7 @@ RSpec.describe "Bot guard throttles", type: :request do
     post verification_path, params: { token: "bogus" }, env: { "REMOTE_ADDR" => "198.51.100.9" }
     expect(response).to have_http_status(:too_many_requests)
     expect(response.headers["Cache-Control"]).to eq("no-store")
-    expect(response.headers["Referrer-Policy"]).to eq("no-referrer")
+    expect(response.headers["Referrer-Policy"]).to eq("same-origin")
   end
 
   it "only tracks login POSTs in log mode" do

@@ -56,7 +56,7 @@ RSpec.describe "Guarded archive person claiming", type: :request do
       follow_redirect!
       expect(response).to redirect_to(new_registration_path)
       expect(response.headers["Cache-Control"]).to eq("no-store")
-      expect(response.headers["Referrer-Policy"]).to eq("no-referrer")
+      expect(response.headers["Referrer-Policy"]).to eq("same-origin")
       expect(flash[:alert]).to eq(ArchivePersonClaim::GUARDED_SIGNUP_ALERT)
       expect(session[:pending_verification_token]).to be_nil
       expect(token.reload).not_to be_consumed
@@ -72,7 +72,7 @@ RSpec.describe "Guarded archive person claiming", type: :request do
 
       expect(response).to redirect_to(new_registration_path)
       expect(response.headers["Cache-Control"]).to eq("no-store")
-      expect(response.headers["Referrer-Policy"]).to eq("no-referrer")
+      expect(response.headers["Referrer-Policy"]).to eq("same-origin")
       expect(flash[:alert]).to eq(ArchivePersonClaim::GUARDED_SIGNUP_ALERT)
       expect(token.reload).not_to be_consumed
     end

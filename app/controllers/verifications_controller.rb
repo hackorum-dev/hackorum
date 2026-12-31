@@ -66,9 +66,10 @@ class VerificationsController < ApplicationController
 
   private
 
+  # also here, the path in the middleware does not match /verify.html or //verify
   def set_verification_security_headers
     response.headers["Cache-Control"] = "no-store"
-    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Referrer-Policy"] = VerificationSecurityHeaders.referrer_policy(request.query_string)
   end
 
   def string_param(key)

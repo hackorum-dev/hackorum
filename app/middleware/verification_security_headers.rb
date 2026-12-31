@@ -3,6 +3,11 @@
 class VerificationSecurityHeaders
   VERIFY_PATH = %r{\A/verify/?\z}
 
+  # no-referrer keeps a token in the URL private, but browsers send Origin: null with forms then
+  def self.referrer_policy(query_string)
+    query_string.to_s.empty? ? "same-origin" : "no-referrer"
+  end
+
   def initialize(app)
     @app = app
   end
@@ -11,7 +16,7 @@ class VerificationSecurityHeaders
     status, headers, body = @app.call(env)
     if VERIFY_PATH.match?(env["PATH_INFO"].to_s)
       set_header(headers, "cache-control", "no-store")
-      set_header(headers, "referrer-policy", "no-referrer")
+      set_header(headers, "referrer-policy", self.class.referrer_policy(env["QUERY_STRING"]))
     end
     [ status, headers, body ]
   end
