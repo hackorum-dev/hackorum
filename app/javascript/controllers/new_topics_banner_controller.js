@@ -1,3 +1,4 @@
+import { showLimit } from "request_limit"
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
@@ -33,7 +34,12 @@ export default class extends Controller {
       .then(html => {
         this.element.innerHTML = html
       })
-      .catch(error => {
+      .catch(async error => {
+        this.stopPolling()
+        if (error instanceof Response) {
+          if (showLimit(error, this.element)) return
+          if (error.status === 422) this.element.textContent = new DOMParser().parseFromString(await error.text(), "text/html").body.textContent
+        }
         console.warn("Failed to refresh new topics banner", error)
       })
   }

@@ -1,3 +1,4 @@
+import { showLimit } from "request_limit"
 import { Controller } from "@hotwired/stimulus"
 import { Turbo } from "@hotwired/turbo-rails"
 
@@ -22,9 +23,12 @@ export default class extends Controller {
     const csrfMeta = document.querySelector('meta[name="csrf-token"]')
     if (csrfMeta) headers["X-CSRF-Token"] = csrfMeta.content
 
+    let preserve = false
     this.inputTarget.disabled = true
     try {
       const res = await fetch(this.urlValue, { method: "POST", body: formData, headers })
+      preserve = showLimit(res, this.element)
+      if (preserve) return
       const type = res.headers.get("Content-Type") || ""
       if (type.includes("turbo-stream")) {
         Turbo.renderStreamMessage(await res.text())
@@ -34,7 +38,7 @@ export default class extends Controller {
     } catch (e) {
       this.showError("Upload failed")
     } finally {
-      this.inputTarget.value = ""
+      if (!preserve) this.inputTarget.value = ""
       this.inputTarget.disabled = false
     }
   }

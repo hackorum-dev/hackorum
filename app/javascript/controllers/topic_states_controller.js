@@ -1,3 +1,4 @@
+import { showLimit } from "request_limit"
 import { Controller } from "@hotwired/stimulus"
 import { Turbo } from "@hotwired/turbo-rails"
 import { all } from "controllers/visited_topics"
@@ -35,6 +36,7 @@ export default class extends Controller {
       const response = await fetch(url, {
         headers: { Accept: "text/vnd.turbo-stream.html" }
       })
+      if (showLimit(response, this.element)) return
       const contentType = response.headers.get("Content-Type") || ""
       if (!response.ok || !contentType.includes("turbo-stream")) return
       Turbo.renderStreamMessage(await response.text())

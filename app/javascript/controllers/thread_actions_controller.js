@@ -1,3 +1,4 @@
+import { showLimit } from "request_limit"
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
@@ -57,6 +58,7 @@ export default class extends Controller {
       method: "POST",
       headers: this.csrfHeaders(),
     }).then(resp => {
+      if (showLimit(resp, this.element)) return
       if (resp.ok && onSuccess) onSuccess()
     }).catch(e => console.warn("thread action failed", e))
   }

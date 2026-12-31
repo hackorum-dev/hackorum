@@ -24,6 +24,7 @@ function isFrameSrc(frame, url) {
 document.addEventListener("turbo:frame-missing", (event) => {
   const frame = event.target
   const { response } = event.detail
+  if (response.headers.get("X-Hackorum-Limit")) return event.preventDefault()
   if (response.status !== 503 || !isFrameSrc(frame, response.url)) return
   if (scheduleRetry(frame)) event.preventDefault()
 })

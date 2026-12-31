@@ -1,3 +1,4 @@
+import { showLimit } from "request_limit"
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
@@ -26,7 +27,9 @@ export default class extends Controller {
   }
 
   save() {
-    this.saving = this.store()
+    this.saving = this.store().finally(() => {
+      this.saving = null
+    })
     return this.saving
   }
 
@@ -48,6 +51,12 @@ export default class extends Controller {
         body: formData,
         headers
       })
+      if (res.headers.has("X-Hackorum-Message")) {
+        this.unsaved = true
+        clearTimeout(this.dirtyTimer)
+        if (this.hasStatusTarget) this.statusTarget.textContent = res.headers.get("X-Hackorum-Message")
+        return false
+      }
       if (res.status === 204) {
         const version = res.headers.get("X-Draft-Version")
         if (version && this.hasVersionTarget) this.versionTarget.dataset.version = version
@@ -80,12 +89,13 @@ export default class extends Controller {
 
   async openConfirm(event) {
     event.preventDefault()
-    await this.saving
+    if (this.saving && !(await this.saving)) return
     if (this.unsaved && !(await this.save())) return
     const version = this.hasVersionTarget ? this.versionTarget.dataset.version : ""
     const url = `/drafts/${this.draftIdValue}/confirm?version=${encodeURIComponent(version)}`
     try {
       const res = await fetch(url, { headers: { Accept: "text/html" } })
+      if (showLimit(res, this.element)) return
       const body = await res.text()
       if (res.status === 409) {
         this.showConflict(body)

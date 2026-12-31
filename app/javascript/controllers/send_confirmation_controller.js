@@ -1,3 +1,4 @@
+import { showLimit } from "request_limit"
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
@@ -31,6 +32,19 @@ export default class extends Controller {
         headers: { Accept: "text/html" },
         redirect: "follow"
       })
+      const composer = form.closest(".composer-card")
+      const dialog = form.closest(".confirm-modal") || this.element
+      if (showLimit(res, res.redirected && composer ? composer : dialog)) {
+        if (res.redirected) {
+          clearTimeout(this.cooldownTimer)
+          form.remove()
+          if (composer) {
+            composer.querySelectorAll("button, input, textarea, select").forEach(control => control.disabled = true)
+            this.cancel()
+          }
+        }
+        return
+      }
       if (res.ok || res.redirected) {
         // Force a full reload. fetch already followed the redirect to the
         // topic page; setting href to the same path (only the hash changed)

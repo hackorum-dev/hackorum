@@ -1,3 +1,4 @@
+import { showLimit } from "request_limit"
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
@@ -25,6 +26,7 @@ export default class extends Controller {
       body: formData
     })
 
+    if (showLimit(response, form)) return
     if (response.ok) {
       const data = await response.json()
       window.location.href = data.redirect_url

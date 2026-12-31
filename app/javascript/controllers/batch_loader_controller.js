@@ -41,6 +41,13 @@ export default class extends Controller {
       let html
       try {
         const response = await fetch(url, { signal })
+        if (response.headers.has("X-Hackorum-Message")) {
+          for (const skeleton of this.skeletonTargets) {
+            skeleton.replaceWith(response.headers.get("X-Hackorum-Message"))
+          }
+          this.abortController.abort()
+          return
+        }
         if (response.ok) html = await response.text()
         else if (response.status !== 503) return
       } catch (e) {

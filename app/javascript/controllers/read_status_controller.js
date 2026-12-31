@@ -1,3 +1,4 @@
+import { showLimit } from "request_limit"
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
@@ -125,10 +126,11 @@ export default class extends Controller {
     this.element.classList.add("is-read")
 
     try {
-      await fetch(this.readUrlValue, {
+      const response = await fetch(this.readUrlValue, {
         method: "POST",
         headers: this.csrfHeaders(),
       })
+      showLimit(response, this.element)
     } catch (e) {
       // If it fails, we leave the optimistic state; we could retry if needed.
       console.warn("mark read failed", e)

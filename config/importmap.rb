@@ -2,6 +2,7 @@
 
 pin "application"
 pin "frame_retry"
+pin "request_limit"
 pin "umami_human"
 pin "@hotwired/turbo-rails", to: "turbo.min.js"
 pin "@hotwired/stimulus", to: "stimulus.min.js"

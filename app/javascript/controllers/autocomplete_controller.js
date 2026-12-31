@@ -1,3 +1,4 @@
+import { showLimit } from "request_limit"
 import { Controller } from "@hotwired/stimulus"
 
 let seq = 0
@@ -127,6 +128,7 @@ export default class extends Controller {
         credentials: "same-origin",
         signal: controller.signal
       })
+      if (showLimit(response, this.element)) return this.close()
       if (!response.ok) return this.close()
       const items = await response.json()
       if (this.abort !== controller || document.activeElement !== this.inputTarget) return
