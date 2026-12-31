@@ -59,6 +59,8 @@ class AccountDeletionService
 
   def delete_account_data
     OutgoingDraft.where(user_id: user.id).delete_all
+    identity_ids = Identity.where(user_id: user.id).pluck(:id)
+    Message.where(sent_via_identity_id: identity_ids).update_all(sent_via_identity_id: nil) if identity_ids.any?
     Identity.where(user_id: user.id).delete_all
     TeamMember.where(user_id: user.id).delete_all
     TeamInvitation.where(user_id: user.id).delete_all

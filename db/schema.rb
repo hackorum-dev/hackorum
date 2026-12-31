@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_30_150100) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_31_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -731,6 +731,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_30_150100) do
     t.index ["reply_to_message_id"], name: "index_messages_on_orphan_reply_to_message_id", where: "((reply_to_id IS NULL) AND (reply_to_message_id IS NOT NULL))", using: :hash
     t.index ["sender_id"], name: "index_messages_on_sender_id"
     t.index ["sender_person_id"], name: "index_messages_on_sender_person_id"
+    t.index ["sent_via_identity_id"], name: "index_messages_on_sent_via_identity_id", where: "(sent_via_identity_id IS NOT NULL)"
     t.index ["state"], name: "index_messages_on_state"
     t.index ["topic_id", "created_at", "id"], name: "index_messages_on_topic_id_and_created_at_desc_id_desc", order: { created_at: :desc, id: :desc }
     t.index ["topic_id", "created_at", "id"], name: "index_messages_patch_submission_latest", order: { created_at: :desc, id: :desc }, where: "(is_patch_submission = true)"
@@ -1743,7 +1744,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_30_150100) do
   add_foreign_key "message_read_ranges", "topics"
   add_foreign_key "message_read_ranges", "users"
   add_foreign_key "messages", "aliases", column: "sender_id"
-  add_foreign_key "messages", "identities", column: "sent_via_identity_id"
+  add_foreign_key "messages", "identities", column: "sent_via_identity_id", on_delete: :nullify
   add_foreign_key "messages", "messages", column: "reply_to_id"
   add_foreign_key "messages", "people", column: "sender_person_id"
   add_foreign_key "messages", "topics"

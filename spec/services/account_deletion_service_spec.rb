@@ -106,4 +106,42 @@ RSpec.describe AccountDeletionService do
     expect(sent.reload.inviter_id).to be_nil
     expect(user.reload).to have_attributes(team_invites_since: nil, team_invites_count: 0)
   end
+
+  it "nulls sent_via_identity_id on messages sent through the site and keeps the messages", :aggregate_failures do
+    al = create(:alias, user: user, person: person, email: "sender@example.com", verified_at: Time.current)
+    identity = create(:identity, user: user, refresh_token: "r-tok")
+    sent_msg = create(:message, topic: topic, sender: al, sender_person_id: person.id,
+                      state: Message::STATE_SENT, sent_at: 1.hour.ago,
+                      sent_via_identity_id: identity.id, sent_to_address: "pgsql-hackers@lists.postgresql.org")
+    pending_msg = create(:message, topic: topic, sender: al, sender_person_id: person.id,
+                         state: Message::STATE_PENDING, sent_at: 5.minutes.ago,
+                         sent_via_identity_id: identity.id, sent_to_address: "pgsql-hackers@lists.postgresql.org")
+
+    other_user = create(:user)
+    other_al = create(:alias, user: other_user, person: other_user.person, email: "other@example.com", verified_at: Time.current)
+    other_identity = create(:identity, user: other_user)
+    other_msg = create(:message, topic: topic, sender: other_al, sender_person_id: other_user.person.id,
+                       state: Message::STATE_SENT, sent_via_identity_id: other_identity.id)
+
+    call
+
+    expect(user.reload.deleted_at).to be_present
+    expect(Identity.where(user_id: user.id)).to be_empty
+    expect(sent_msg.reload).to have_attributes(sent_via_identity_id: nil, state: Message::STATE_SENT)
+    expect(pending_msg.reload).to have_attributes(sent_via_identity_id: nil, state: Message::STATE_PENDING)
+    expect(al.reload).to have_attributes(user_id: nil, verified_at: nil)
+    expect(Person.exists?(person.id)).to be true
+    expect(other_msg.reload.sent_via_identity_id).to eq(other_identity.id)
+    expect(Net::HTTP).to have_received(:post_form).with(URI("https://oauth2.googleapis.com/revoke"), token: "r-tok")
+  end
+
+  it "nullifies messages.sent_via_identity_id at the database level when an identity is deleted" do
+    al = create(:alias, user: user, person: person, email: "fk@example.com", verified_at: Time.current)
+    identity = create(:identity, user: user)
+    msg = create(:message, topic: topic, sender: al, sender_person_id: person.id, sent_via_identity_id: identity.id)
+
+    Identity.where(id: identity.id).delete_all
+
+    expect(msg.reload.sent_via_identity_id).to be_nil
+  end
 end
