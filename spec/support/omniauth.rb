@@ -1,14 +1,15 @@
 require 'omniauth'
 
 module OmniauthHelpers
-  def mock_google_oauth(uid:, email:, name: 'Test User')
+  def mock_google_oauth(uid:, email:, name: 'Test User', credentials: {})
     auth_hash = OmniAuth::AuthHash.new(
       provider: 'google_oauth2',
       uid: uid,
       info: {
         email: email,
         name: name
-      }
+      },
+      credentials: credentials
     )
     OmniAuth.config.mock_auth[:google_oauth2] = auth_hash
     @omniauth_auth_hash = auth_hash

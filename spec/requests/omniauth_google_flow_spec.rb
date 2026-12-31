@@ -161,4 +161,11 @@ RSpec.describe "OmniAuth Google OAuth2 full flow", :webmock, type: :request do
       expect(response).to redirect_to(new_session_path)
     end
   end
+
+  it "asks for the permission to send only with the send parameter" do
+    stub_google_exchange(uid: "x", email: "x@example.com")
+    scope = ->(path) { post path; Rack::Utils.parse_query(URI.parse(response.location).query)["scope"].to_s }
+    expect(scope.call("/auth/google_oauth2?send=1")).to include("gmail.send")
+    expect(scope.call("/auth/google_oauth2?resend=1")).not_to include("gmail.send")
+  end
 end

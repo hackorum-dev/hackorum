@@ -266,7 +266,8 @@ RSpec.describe "Guarded archive person claiming", type: :request do
       ContributorMembership.create!(person: guarded, contributor_type: "major_contributor")
       tok, = UserToken.issue!(purpose: "register", email: "g-link-guarded@example.com", ttl: 24.hours)
 
-      mock_google_oauth(uid: "uid-link-refused", email: "g-link-guarded@example.com")
+      grant = { token: "a", refresh_token: "r", scope: OAuth::Scopes::SEND }
+      mock_google_oauth(uid: "uid-link-refused", email: "g-link-guarded@example.com", credentials: grant)
       expect {
         post "/auth/google_oauth2?link=1"
         follow_redirect!

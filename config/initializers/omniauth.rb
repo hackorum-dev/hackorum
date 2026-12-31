@@ -1,5 +1,5 @@
 OMNIAUTH_SETUP_PROC = ->(env) {
-  send_mode = env["QUERY_STRING"].to_s.include?("send=1")
+  send_mode = Rack::Utils.parse_query(env["QUERY_STRING"].to_s)["send"].present?
   strategy  = env["omniauth.strategy"]
 
   if send_mode

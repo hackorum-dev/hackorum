@@ -272,6 +272,16 @@ RSpec.describe "Authorized changes", type: :request do
       expect(response.status).to eq(302)
       expect(Identity.with_stored_tokens).to be_empty
     end
+
+    it "finishes authorizing a login again" do
+      mock_google_oauth(uid: identity.uid, email: sender.email,
+                        credentials: { token: "new", refresh_token: "new", scope: OAuth::Scopes::SEND })
+      slow("identities")
+      post "/auth/google_oauth2?send=1"
+      follow_redirect!
+      expect(response.status).to eq(302)
+      expect(identity.reload.refresh_token).to eq("new")
+    end
   end
 
   it "hides a review" do

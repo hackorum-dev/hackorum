@@ -46,6 +46,14 @@ class OmniauthCallbacksController < ApplicationController
     return redirect_to new_session_path, alert: "Sign in first." unless current_user
     return redirect_to settings_account_path, alert: "Not authorized." unless current_user&.has_feature?(:email_sending)
 
+    creds = auth["credentials"] || {}
+    scopes = creds["scope"].to_s
+    if creds["refresh_token"].blank? || scopes.split.exclude?(OAuth::Scopes::GMAIL_SEND)
+      return redirect_to settings_account_path,
+        alert: "Google did not give the permission to send mail, nothing was changed. " \
+               "Authorize sending again and allow it on the page of Google."
+    end
+
     outcome = nil
     EmailClaimLock.with_lock(email, target_user: current_user) do |normalized_email, authorized|
       unless current_user.verified? && current_user.deleted_at.nil?
@@ -79,8 +87,9 @@ class OmniauthCallbacksController < ApplicationController
       verify_or_create_aliases!(current_person, current_user, normalized_email, info["name"])
       UserToken.consume_for_email!(normalized_email)
 
+      # the old tokens may not be readable any more, saving over them would raise
+      identity&.drop_grant!
       identity ||= Identity.new(provider: provider, uid: uid)
-      creds = auth["credentials"] || {}
       identity.assign_attributes(
         user: current_user,
         email: normalized_email,
@@ -88,7 +97,7 @@ class OmniauthCallbacksController < ApplicationController
         access_token: creds["token"],
         refresh_token: creds["refresh_token"],
         access_token_expires_at: (creds["expires_at"] ? Time.at(creds["expires_at"].to_i) : nil),
-        scopes: OAuth::Scopes::SEND,
+        scopes: scopes,
         send_authorized_at: Time.current,
         send_revoked_at: nil,
         last_send_error: nil,
