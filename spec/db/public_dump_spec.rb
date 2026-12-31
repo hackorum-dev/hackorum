@@ -6,7 +6,7 @@ require "zlib"
 RSpec.describe "db/public_dump/dump.sh" do
   raw = ActiveRecord::Base.connection.raw_connection
   tool = `pg_dump --version 2>/dev/null`[/\d+/].to_i
-  usable = tool >= raw.server_version / 10_000
+  usable = tool == raw.server_version / 10_000
   raise "needs pg_dump of the version of the server" if ENV["CI"] && !usable
 
   before(:all) do
