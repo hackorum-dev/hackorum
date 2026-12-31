@@ -32,6 +32,19 @@ Useful commands:
 * Import postgres commit history: `task commit-import` (expects a checkout in `./postgres`, override with `PG_REPO=/path/to/postgres`; extra importer args after `--`, e.g. `-- --limit 100`)
 * Other targets: `task dev-detach` / `task down` / `task logs` / `task db-reset` / `task psql`
 
+### Without containers
+
+With `DEV_LOCAL=1` in `.env.development` the same `task` commands run directly on the host, using the PostgreSQL server of the host.
+
+Requirements:
+* [mise](https://mise.jdx.dev) (installs the Ruby version from `.ruby-version`), Node.js, a C compiler and the libpq/libyaml headers. Without mise the Ruby in `PATH` is used.
+* PostgreSQL 18 with the contrib extensions, and a superuser role with the name of your OS user (`sudo -u postgres createuser -s $USER`).
+* PgHero query stats need `shared_preload_libraries = 'pg_stat_statements'` on the server, everything else works without it.
+
+Gems, npm packages and the databases are set up by `task dev`.
+The server listens on 127.0.0.1, set `HOST=0.0.0.0` in `.env.development` to reach it from other machines.
+`task dev-detach` runs it as the `hackorum-dev` systemd user unit, `task down` and `task logs` work with that.
+
 Public database dumps (schema + public data) are published at https://dumps.hackorum.dev/, the files of the current month are refreshed daily.
 
 ### Incoming email simulator

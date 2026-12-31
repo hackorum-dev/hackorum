@@ -4,7 +4,17 @@ vars:
   ENGINE:
     sh: echo "${ENGINE:-$(command -v podman >/dev/null 2>&1 && echo podman || echo docker)}"
   COMPOSE: '{{.ENGINE}} compose --env-file .env.development -f compose.dev.yml'
-  PSQL_IMPORT: "{{.COMPOSE}} exec -T db bash -lc 'psql -v ON_ERROR_STOP=1 -U ${POSTGRES_USER:-hackorum} -d ${POSTGRES_DB:-hackorum_development}'"
+  # DEV_LOCAL=1 in .env.development: no containers, everything runs on the host
+  LOCAL:
+    sh: grep -qs '^DEV_LOCAL=1' .env.development && echo 1 || true
+  WEB_EXEC: '{{if .LOCAL}}bin/local{{else}}{{.COMPOSE}} exec web{{end}}'
+  WEB_RUN: '{{if .LOCAL}}bin/local{{else}}{{.COMPOSE}} run --rm web{{end}}'
+  TEST_RUN: '{{if .LOCAL}}env RAILS_ENV=test bin/local{{else}}{{.COMPOSE}} run --rm -e RAILS_ENV=test -e DATABASE_URL=postgresql://hackorum:hackorum@db:5432/hackorum_test web{{end}}'
+  WEB_DETACH: '{{if .LOCAL}}systemd-run --user --collect --same-dir --unit=hackorum-dev --setenv=PATH="$PATH" bin/local ./bin/dev{{else}}{{.COMPOSE}} up -d --build{{end}}'
+  WEB_START: '{{if .LOCAL}}{{.WEB_DETACH}}{{else}}{{.COMPOSE}} start web{{end}}'
+  WEB_STOP: '{{if .LOCAL}}systemctl --user stop hackorum-dev{{else}}{{.COMPOSE}} stop web{{end}}'
+  WEB_RUNNING: "{{if .LOCAL}}systemctl --user is-active -q hackorum-dev{{else}}{{.COMPOSE}} ps --status running --format '{{ `{{.Service}}` }}' | grep -q '^web$'{{end}}"
+  PSQL_IMPORT: "{{if .LOCAL}}bin/local psql -q -v ON_ERROR_STOP=1 -d hackorum_development{{else}}{{.COMPOSE}} exec -T db bash -lc 'psql -v ON_ERROR_STOP=1 -U ${POSTGRES_USER:-hackorum} -d ${POSTGRES_DB:-hackorum_development}'{{end}}"
 
 tasks:
   default:
@@ -17,12 +27,12 @@ tasks:
     desc: Start dev stack (foreground)
     interactive: true
     cmds:
-      - '{{.COMPOSE}} up --build'
+      - '{{if .LOCAL}}bin/local ./bin/dev{{else}}{{.COMPOSE}} up --build{{end}}'
 
   dev-detach:
     desc: Start dev stack in background
     cmds:
-      - '{{.COMPOSE}} up -d --build'
+      - '{{.WEB_DETACH}}'
 
   dev-prod-detach:
     desc: Start dev stack but run Rails in production mode (uses dev compose & env)
@@ -32,26 +42,29 @@ tasks:
       RAILS_SERVE_STATIC_FILES: 1
       RAILS_LOG_TO_STDOUT: 1
       FORCE_SSL: false
+    preconditions:
+      - sh: '[ -z "{{.LOCAL}}" ]'
+        msg: 'needs the container setup, DEV_LOCAL is set in .env.development'
     cmds:
       - '{{.COMPOSE}} up -d --build'
 
   down:
     desc: Stop dev stack
     cmds:
-      - '{{.COMPOSE}} stop'
+      - '{{if .LOCAL}}systemctl --user stop hackorum-dev{{else}}{{.COMPOSE}} stop{{end}}'
       - rm -f tmp/pids/server.pid
 
   shell:
-    desc: Open a shell in the web container
+    desc: Open a shell in the web container (or with its environment)
     interactive: true
     cmds:
-      - '{{.COMPOSE}} exec web bash'
+      - '{{.WEB_EXEC}} bash'
 
   console:
-    desc: Open Rails console in the web container
+    desc: Open Rails console
     interactive: true
     cmds:
-      - '{{.COMPOSE}} exec web bin/rails console'
+      - '{{.WEB_EXEC}} bin/rails console'
 
   test:
     desc: Run RSpec in a one-off container (uses test database). Pass args after --, e.g. task test -- spec/models
@@ -60,36 +73,36 @@ tasks:
       # running dev server: that avoids loading rspec on top of the live bin/dev
       # process tree, where a foreman/server crash or an OOM victim selection would
       # take the exec'd rspec down with it (SIGKILL/exit 137 in CI).
-      - '{{.COMPOSE}} run --rm -e RAILS_ENV=test -e DATABASE_URL=postgresql://hackorum:hackorum@db:5432/hackorum_test web bin/rails db:prepare'
-      - '{{.COMPOSE}} run --rm -e RAILS_ENV=test -e DATABASE_URL=postgresql://hackorum:hackorum@db:5432/hackorum_test web bundle exec rspec {{.CLI_ARGS}}'
+      - '{{.TEST_RUN}} bin/rails db:prepare'
+      - '{{.TEST_RUN}} bundle exec rspec {{.CLI_ARGS}}'
 
   test-parallel:
     desc: Run RSpec in N processes, one test database each (N=16). Pass paths after --
     vars:
       N: '{{.N | default "16"}}'
     cmds:
-      - '{{.COMPOSE}} run --rm -e RAILS_ENV=test -e DATABASE_URL=postgresql://hackorum:hackorum@db:5432/hackorum_test web bundle exec rake "parallel:rake[db:prepare,{{.N}}]"'
-      - '{{.COMPOSE}} run --rm -e RAILS_ENV=test -e DATABASE_URL=postgresql://hackorum:hackorum@db:5432/hackorum_test web bundle exec parallel_rspec -n {{.N}} {{.CLI_ARGS | default "spec"}}'
+      - '{{.TEST_RUN}} bundle exec rake "parallel:rake[db:prepare,{{.N}}]"'
+      - '{{.TEST_RUN}} bundle exec parallel_rspec -n {{.N}} {{.CLI_ARGS | default "spec"}}'
 
   db-migrate:
     desc: Run db:migrate
     cmds:
-      - '{{.COMPOSE}} exec web bin/rails db:migrate'
+      - '{{.WEB_EXEC}} bin/rails db:migrate'
 
   db-reset:
     desc: Drop and setup (create/migrate/seed) - stops web if running, restarts after
     cmds:
       - |
-        WEB_WAS_RUNNING=$({{.COMPOSE}} ps --status running --format '{{ `{{.Service}}` }}' | grep -q '^web$' && echo 1 || echo 0)
+        WEB_WAS_RUNNING=$({{.WEB_RUNNING}} && echo 1 || echo 0)
         if [ "$WEB_WAS_RUNNING" = "1" ]; then
           echo "Stopping web container..."
-          {{.COMPOSE}} stop web
+          {{.WEB_STOP}}
         fi
         echo "Running db:drop and db:setup..."
-        {{.COMPOSE}} run --rm web bin/rails db:drop db:setup
+        {{.WEB_RUN}} bin/rails db:drop db:setup
         if [ "$WEB_WAS_RUNNING" = "1" ]; then
           echo "Restarting web container..."
-          {{.COMPOSE}} start web
+          {{.WEB_START}}
         fi
 
   db-import:
@@ -117,11 +130,12 @@ tasks:
           { echo "SET session_replication_role = replica;"; decompress "$1"; } \
             | {{.PSQL_IMPORT}} || { echo "$2 import failed"; return 1; }
         }
-        WEB_WAS_RUNNING=$({{.COMPOSE}} ps --status running --format '{{ `{{.Service}}` }}' | grep -q '^web$' && echo 1 || echo 0)
+        WEB_WAS_RUNNING=$({{.WEB_RUNNING}} && echo 1 || echo 0)
         if [ "$WEB_WAS_RUNNING" = "1" ]; then
           echo "Stopping web container..."
-          {{.COMPOSE}} stop web
+          {{.WEB_STOP}}
         fi
+        {{- if not .LOCAL}}
         echo "Ensuring db container is running..."
         {{.COMPOSE}} up -d db
         echo "Waiting for db to accept connections..."
@@ -129,8 +143,13 @@ tasks:
           if {{.COMPOSE}} exec -T db bash -lc 'pg_isready -U ${POSTGRES_USER:-hackorum} -d postgres' >/dev/null 2>&1; then break; fi
           sleep 1
         done
+        {{- end}}
         echo "Dropping and recreating database..."
+        {{- if .LOCAL}}
+        bin/local psql -v ON_ERROR_STOP=1 -d postgres -c "DROP DATABASE IF EXISTS hackorum_development;" -c "CREATE DATABASE hackorum_development;" || { echo "drop/create failed"; exit 1; }
+        {{- else}}
         {{.COMPOSE}} exec -T db bash -lc 'psql -v ON_ERROR_STOP=1 -U ${POSTGRES_USER:-hackorum} -d postgres -c "DROP DATABASE IF EXISTS ${POSTGRES_DB:-hackorum_development};" -c "CREATE DATABASE ${POSTGRES_DB:-hackorum_development};"' || { echo "drop/create failed"; exit 1; }
+        {{- end}}
         echo "Importing schema {{.SCHEMA}}..."
         import_file "{{.SCHEMA}}" schema || exit 1
         echo "Importing public data {{.PUBLIC_DATA}}..."
@@ -141,11 +160,14 @@ tasks:
         else
           echo "No PRIVATE_DATA provided; skipping private data load."
         fi
+        # on a fresh server the queue and cable databases don't exist yet
+        echo "Preparing databases..."
+        {{.WEB_RUN}} bin/rails db:prepare || { echo "db:prepare failed"; exit 1; }
         echo "Creating testadmin user..."
-        {{.COMPOSE}} run --rm web bin/rails dev:testadmin || { echo "testadmin creation failed"; exit 1; }
+        {{.WEB_RUN}} bin/rails dev:testadmin || { echo "testadmin creation failed"; exit 1; }
         if [ "$WEB_WAS_RUNNING" = "1" ]; then
           echo "Restarting web container..."
-          {{.COMPOSE}} start web
+          {{.WEB_START}}
         fi
 
   db-import-latest:
@@ -191,11 +213,16 @@ tasks:
       vars: [LIST, MBOX_DIR, MBOX_FILES]
     cmds:
       - |
+        {{- if .LOCAL}}
+        cd "{{.MBOX_DIR}}" && files=$(printf "$PWD/%s " {{.MBOX_FILES}}) && cd - >/dev/null || exit 1
+        bin/local ruby script/mbox_import.rb --list {{.LIST}} {{.CLI_ARGS}} $files
+        {{- else}}
         files=""
         for f in {{.MBOX_FILES}}; do files="$files /import/$f"; done
         {{.COMPOSE}} run --rm \
           -v {{.MBOX_DIR}}:/import:ro,z \
           web bash -c "ruby script/mbox_import.rb --list {{.LIST}} {{.CLI_ARGS}}$files"
+        {{- end}}
 
   commit-import:
     desc: 'Import postgres commits from a local checkout (vars: PG_REPO=./postgres; extra args after --, e.g. -- --limit 100)'
@@ -209,19 +236,23 @@ tasks:
       # while the bind-mounted repo is owned by the host user.
       - |
         REPO_ABS=$(cd "{{.PG_REPO | default "./postgres"}}" && pwd) || exit 1
+        {{- if .LOCAL}}
+        bin/local ruby script/commit_import.rb --repo "$REPO_ABS" --no-fetch {{.CLI_ARGS}}
+        {{- else}}
         {{.COMPOSE}} run --rm \
           -v "$REPO_ABS":/pgrepo:ro,z \
           web bash -c 'git config --global --add safe.directory /pgrepo && ruby script/commit_import.rb --no-fetch {{.CLI_ARGS}}'
+        {{- end}}
 
   stats:
     desc: 'Rebuild stats (vars: GRANULARITY=all|daily|weekly|monthly)'
     cmds:
-      - '{{.COMPOSE}} exec web bundle exec ruby script/build_stats.rb {{.GRANULARITY | default "all"}}'
+      - '{{.WEB_EXEC}} bundle exec ruby script/build_stats.rb {{.GRANULARITY | default "all"}}'
 
   list-stats:
     desc: 'Rebuild mailing list stats'
     cmds:
-      - '{{.COMPOSE}} exec web bundle exec ruby script/build_list_stats.rb'
+      - '{{.WEB_EXEC}} bundle exec ruby script/build_list_stats.rb'
 
   orchestrator:
     desc: 'Run the CI orchestrator (needs HACKORUM_GITHUB_TOKEN, e.g. export HACKORUM_GITHUB_TOKEN=$(gh auth token), and HACKORUM_SSH_KEY - path to the push deploy key, exported or set in .env.development). Flags after --, e.g. task orchestrator -- --once --dry-run, or -- --max-pushes 5. First cycle of a non-dry run also fires the hourly maintenance pass: full upstream fetch plus a commit import into the dev DB; -- --once --dry-run skips it.'
@@ -246,12 +277,16 @@ tasks:
       # safe.directory is needed because the container runs as root over a
       # host-owned checkout, and root's git config is ephemeral in a --rm
       # container. A second concurrent invocation aborts on the advisory lock.
-      - '{{.COMPOSE}} run --rm
+      - '{{if .LOCAL}}
+          RAILS_LOG_LEVEL=${RAILS_LOG_LEVEL:-warn}
+          GIT_SSH_COMMAND="ssh -i $HACKORUM_SSH_KEY -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          bin/local bin/orchestrator {{.CLI_ARGS}}
+          {{else}}{{.COMPOSE}} run --rm
           -e HACKORUM_GITHUB_TOKEN
           -e RAILS_LOG_LEVEL=${RAILS_LOG_LEVEL:-warn}
           -e GIT_SSH_COMMAND="ssh -i /root/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
           -v "$HACKORUM_SSH_KEY":/run/hackorum_deploy_key:ro,z
-          web bash -c "mkdir -p /root/.ssh && install -m 600 /run/hackorum_deploy_key /root/.ssh/deploy_key && git config --global --add safe.directory \"*\" && bin/orchestrator {{.CLI_ARGS}}"'
+          web bash -c "mkdir -p /root/.ssh && install -m 600 /run/hackorum_deploy_key /root/.ssh/deploy_key && git config --global --add safe.directory \"*\" && bin/orchestrator {{.CLI_ARGS}}"{{end}}'
 
   lineage-processor:
     desc: 'Run the lineage processor on the host against a hackorum server (LINEAGE_SERVER and LINEAGE_API_TOKEN from .env.lineage, codex via mise shim, postgres checkout at ./postgres). Flags after --, e.g. task lineage-processor -- --phase trailer --limit 5, or -- --stats.'
@@ -352,42 +387,42 @@ tasks:
     env:
       COMPOSE_PROFILES: tools
     cmds:
-      - '{{.COMPOSE}} run --rm psql'
+      - '{{if .LOCAL}}bin/local psql -d hackorum_development{{else}}{{.COMPOSE}} run --rm psql{{end}}'
 
   imap:
-    desc: Start stack with IMAP worker profile
+    desc: Start stack with IMAP worker profile (only the worker with DEV_LOCAL)
     interactive: true
     cmds:
-      - '{{.COMPOSE}} --profile imap up --build'
+      - '{{if .LOCAL}}bin/local bundle exec ruby script/imap_idle.rb{{else}}{{.COMPOSE}} --profile imap up --build{{end}}'
 
   logs:
     desc: Follow web logs
     interactive: true
     cmds:
-      - '{{.COMPOSE}} logs -f web'
+      - '{{if .LOCAL}}journalctl --user -f -n 100 -u hackorum-dev{{else}}{{.COMPOSE}} logs -f web{{end}}'
 
   sim-email-once:
     desc: 'Send a single simulated email (env: SENT_OFFSET_SECONDS, EXISTING_ALIAS_PROB, EXISTING_TOPIC_PROB)'
     cmds:
-      - '{{.COMPOSE}} exec web ruby script/simulate_email_once.rb'
+      - '{{.WEB_EXEC}} ruby script/simulate_email_once.rb'
 
   sim-email-stream:
     desc: 'Start a continuous simulated email stream (env: MIN_INTERVAL_SECONDS, MAX_INTERVAL_SECONDS, EXISTING_ALIAS_PROB, EXISTING_TOPIC_PROB)'
     interactive: true
     cmds:
-      - '{{.COMPOSE}} exec web ruby script/simulate_email_stream.rb'
+      - '{{.WEB_EXEC}} ruby script/simulate_email_stream.rb'
 
   backfill-patch-submissions:
     desc: Recompute messages.is_patch_submission (dry run by default; pass -- --fix to apply)
     cmds:
-      - '{{.COMPOSE}} exec web ruby script/backfill_patch_submissions.rb {{.CLI_ARGS}}'
+      - '{{.WEB_EXEC}} ruby script/backfill_patch_submissions.rb {{.CLI_ARGS}}'
 
   rubocop:
     desc: Run rubocop
     cmds:
-      - '{{.COMPOSE}} exec web bundle exec rubocop'
+      - '{{.WEB_EXEC}} bundle exec rubocop'
 
   brakeman:
     desc: Run brakeman
     cmds:
-      - '{{.COMPOSE}} exec web bin/brakeman'
+      - '{{.WEB_EXEC}} bin/brakeman'

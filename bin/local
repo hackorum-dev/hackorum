@@ -1,0 +1,23 @@
+#!/bin/bash -e
+# Runs a command on the host with .env.development, see "Without containers" in the README.
+
+cd "$(dirname "$0")/.."
+
+# mise may set env vars of its own, so .env.development has to come after it
+if [ -z "$HACKORUM_IN_MISE" ] && command -v mise >/dev/null; then
+  HACKORUM_IN_MISE=1 exec mise exec -- bin/local "$@"
+fi
+unset HACKORUM_IN_MISE
+
+export SOLID_QUEUE_IN_PUMA=1
+set -a
+. ./.env.development
+set +a
+
+# it would win over database.yml, and the specs would wipe the dev db
+if [ "$RAILS_ENV" = "test" ]; then unset DATABASE_URL; fi
+
+# stdin may be a dump, and it needs no gems
+if [ "$1" = "psql" ]; then exec "$@"; fi
+
+exec bin/container-entrypoint "$@"
