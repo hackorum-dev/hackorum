@@ -1,5 +1,9 @@
 import { Controller } from "@hotwired/stimulus"
 
+let vegaModule
+let vegaPromise
+const loadVega = () => (vegaPromise ||= import("vega-embed").then((m) => (vegaModule = m)))
+
 // One spec per element, inlined by the server. The only client-side work is
 // resolving var(--x) colors: the palette differs per theme, and theme_controller
 // stamps data-theme on <html> without dispatching an event, so we watch it.
@@ -22,13 +26,14 @@ export default class extends Controller {
   }
 
   disconnect() {
+    this.generation++
     this.observer?.disconnect()
     this.sizeObserver?.disconnect()
     this.sizeObserver = null
     this.teardown()
   }
 
-  render() {
+  async render() {
     // specs are width: "container", and vega-lite resolves that once at embed
     // time from the element's clientWidth, then only ever recomputes it on
     // window:resize. Embedding into a box-less element - a tab panel still on
@@ -39,25 +44,42 @@ export default class extends Controller {
     }
 
     this.theme = document.documentElement.dataset.theme
+    const token = ++this.generation
+    this.teardown()
+
+    let vegaEmbed
+    let expressionInterpreter
+    try {
+      const mod = vegaModule || (await loadVega())
+      vegaEmbed = mod.vegaEmbed
+      expressionInterpreter = mod.expressionInterpreter
+    } catch (e) {
+      if (token === this.generation && this.element.isConnected) this.fail()
+      return
+    }
+    if (token !== this.generation || !this.element.isConnected) return
     if (typeof vegaEmbed !== "function") {
       this.fail()
       return
     }
-    const token = ++this.generation
-    this.teardown()
 
     let spec
     try {
       const style = getComputedStyle(document.documentElement)
-      spec = this.resolveVars(this.specValue, style)
+      spec = this.resolveVars(structuredClone(this.specValue), style)
     } catch (e) {
       this.fail()
       return
     }
 
-    vegaEmbed(this.element, spec, { actions: false, tooltip: true })
+    vegaEmbed(this.element, spec, {
+      actions: false,
+      tooltip: true,
+      ast: true,
+      expr: expressionInterpreter,
+    })
       .then((result) => {
-        if (token !== this.generation) {
+        if (token !== this.generation || !this.element.isConnected) {
           result.view.finalize()
           return
         }
@@ -65,7 +87,7 @@ export default class extends Controller {
         this.result = result
       })
       .catch(() => {
-        if (token === this.generation) this.fail()
+        if (token === this.generation && this.element.isConnected) this.fail()
       })
   }
 

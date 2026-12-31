@@ -43,7 +43,7 @@
         h3= turbo ? "Turbo Requests" : "Normal Requests"
         - hist = @overall[turbo][:histogram]
         - chart_data = bins.map { |b| { label: b[:label], count: hist[b[:index]] } }
-        div id="perf-histogram-#{key}" data-histogram=chart_data.to_json
+        div.perf-histogram-chart id="perf-histogram-#{key}" data-controller="page-load-histogram" data-page-load-histogram-bins-value=chart_data.to_json
 
   / Per-action table
   h2 Per-Action Breakdown
@@ -70,59 +70,3 @@
               td= row[:p95].to_f.round(1)
               td= row[:p99].to_f.round(1)
               td= row[:stddev] ? row[:stddev].to_f.round(1) : "—"
-
-  script[src="https://cdn.jsdelivr.net/npm/vega@5.25.0"]
-  script[src="https://cdn.jsdelivr.net/npm/vega-embed@6.22.2"]
-  script
-    |
-      (function() {
-        var bins = document.querySelectorAll("[data-histogram]");
-        bins.forEach(function(el) {
-          var data = JSON.parse(el.dataset.histogram);
-          var spec = {
-            "$schema": "https://vega.github.io/schema/vega/v5.json",
-            width: Math.max(280, el.parentElement.getBoundingClientRect().width - 40),
-            height: 200,
-            padding: 10,
-            autosize: { type: "fit", contains: "padding" },
-            data: [{ name: "hist", values: data }],
-            scales: [
-              {
-                name: "x",
-                type: "band",
-                domain: { data: "hist", field: "label" },
-                range: "width",
-                padding: 0.2
-              },
-              {
-                name: "y",
-                type: "linear",
-                domain: { data: "hist", field: "count" },
-                nice: true,
-                range: "height"
-              }
-            ],
-            axes: [
-              { orient: "bottom", scale: "x", labelAngle: -30, labelAlign: "right" },
-              { orient: "left", scale: "y" }
-            ],
-            marks: [
-              {
-                type: "rect",
-                from: { data: "hist" },
-                encode: {
-                  enter: {
-                    x: { scale: "x", field: "label" },
-                    width: { scale: "x", band: 1 },
-                    y: { scale: "y", field: "count" },
-                    y2: { scale: "y", value: 0 },
-                    fill: { value: "#4e79a7" },
-                    tooltip: { signal: "datum.label + ': ' + datum.count + ' requests'" }
-                  }
-                }
-              }
-            ]
-          };
-          vegaEmbed(el, spec, { actions: false, tooltip: true });
-        });
-      })();

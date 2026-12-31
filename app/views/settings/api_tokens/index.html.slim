@@ -18,7 +18,7 @@
       => link_to "API description (OpenAPI)", "/api/v1/openapi.yaml"
       => link_to "API help", help_path("api")
       = link_to "API reference", api_docs_path
-    = form_with url: settings_api_tokens_path, method: :post, local: true, data: { turbo: false }, html: { onsubmit: "this.querySelector('[type=submit]').disabled = true" } do
+    = form_with url: settings_api_tokens_path, method: :post, local: true, data: { turbo: false, controller: "form-submit", action: "submit->form-submit#disableSubmit" } do
       .form-group
         = label_tag :name, "Name"
         = text_field_tag :name, nil, required: true, maxlength: 100, placeholder: "e.g. laptop MCP"

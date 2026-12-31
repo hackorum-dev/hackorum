@@ -79,7 +79,7 @@
         p No tokens yet.
 
       - if can_edit && reviewer.user_id == current_user.id
-        = form_with url: settings_agentic_reviewer_tokens_path(reviewer), method: :post, local: true, data: { turbo: false }, html: { onsubmit: "this.querySelector('[type=submit]').disabled = true" } do
+        = form_with url: settings_agentic_reviewer_tokens_path(reviewer), method: :post, local: true, data: { turbo: false, controller: "form-submit", action: "submit->form-submit#disableSubmit" } do
           .form-group
             = label_tag "name_#{reviewer.id}", "Token name"
             = text_field_tag :name, nil, id: "name_#{reviewer.id}", required: true, maxlength: 100, placeholder: "e.g. review runner"

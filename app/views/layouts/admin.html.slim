@@ -39,7 +39,7 @@
       = link_to admin_page_load_stats_path, class: admin_nav_link_class(:page_load_stats) do
         i.fas.fa-stopwatch
         span Performance
-      = link_to admin_pg_hero.root_path, class: admin_nav_link_class(:pghero) do
+      = link_to admin_pg_hero.root_path, class: admin_nav_link_class(:pghero), data: { turbo: false } do
         i.fas.fa-database
         span PgHero
       = link_to admin_saved_searches_path, class: admin_nav_link_class(:saved_searches) do

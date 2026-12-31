@@ -1,12 +1,5 @@
 - content_for :title, "Patch CI statistics"
 
-/ vega-lite is the addition here - /stats loads only vega + vega-embed
-/ because its specs are raw vega, this page's specs are vega-lite
-- content_for :head do
-  script src="https://cdn.jsdelivr.net/npm/vega@5.25.0"
-  script src="https://cdn.jsdelivr.net/npm/vega-lite@5.16.3"
-  script src="https://cdn.jsdelivr.net/npm/vega-embed@6.22.2"
-
 - content_for :sidebar do
   .sidebar
     = render "sidebar"

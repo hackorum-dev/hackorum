@@ -64,4 +64,4 @@
 
     .settings-section
       h2 Generate a password
-      = button_to "Generate password", generate_settings_mailbox_path, method: :post, class: "button-primary", form: { data: { turbo: false }, onsubmit: "return confirm('Replace the current mail password? Mail clients using the old one stop working.')" }
+      = button_to "Generate password", generate_settings_mailbox_path, method: :post, class: "button-primary", form: { data: { turbo: false, controller: "form-submit", action: "submit->form-submit#confirm", form_submit_confirm_value: "Replace the current mail password? Mail clients using the old one stop working." } }
