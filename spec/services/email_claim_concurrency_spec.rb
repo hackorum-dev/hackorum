@@ -442,8 +442,8 @@ RSpec.describe "Concurrent email and person claims", type: :request do
     expect(del_thread.value).to eq(:deleted)
     status, location, alert = verify_thread.value
     expect(status).to eq(302)
-    expect(location).to end_with("/")
-    expect(alert).to eq(VerificationsController::INVALID_LINK_ALERT)
+    expect(location).to end_with("/session/new")
+    expect(alert).to eq(AccountAccess::SESSION_ENDED)
 
     expect(user.reload.deleted_at).to be_present
     expect(user.person_id).to be_nil

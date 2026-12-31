@@ -36,14 +36,19 @@ module Settings
         if name.blank?
           return redirect_to settings_account_path, alert: "This email is already verified. Please provide a display name to add a new alias."
         end
-        person = current_user.person
-        Alias.create!(person: person, user: current_user, name: name, email: email, verified_at: Time.current)
+        change_access do |authorized|
+          authorized.call
+          Alias.create!(person: current_user.person, user: current_user, name: name, email: email, verified_at: Time.current)
+        end
         return redirect_to settings_account_path, notice: "Alias added."
       end
 
       # Case 3: Email exists in DB but not associated with user - send verification
       metadata = { name: name }.to_json if name.present?
-      token, raw = UserToken.issue!(purpose: "add_alias", user: current_user, email: email, ttl: 1.hour, metadata: metadata)
+      token, raw = change_access do |authorized|
+        authorized.call
+        UserToken.issue!(purpose: "add_alias", user: current_user, email: email, ttl: 1.hour, metadata: metadata)
+      end
       WebDatabaseBudget.authorized { UserMailer.verification_email(token, raw).deliver_now }
       redirect_to settings_account_path, notice: "Verification email sent."
     end
@@ -60,13 +65,19 @@ module Settings
         return redirect_to settings_account_path, alert: "Cannot remove alias with message history."
       end
 
-      al.destroy!
+      change_access do |authorized|
+        authorized.call
+        al.destroy!
+      end
       redirect_to settings_account_path, notice: "Alias removed."
     end
 
     def primary
       al = current_user.person.aliases.find(params[:id])
-      current_user.person&.update!(default_alias_id: al.id)
+      change_access do |authorized|
+        authorized.call
+        current_user.person&.update!(default_alias_id: al.id)
+      end
       redirect_to settings_account_path, notice: "Primary email updated."
     end
   end

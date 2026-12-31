@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_31_180000) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_31_190000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -1646,6 +1646,7 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_31_180000) do
     t.datetime "verified_at"
     t.datetime "team_invites_since"
     t.integer "team_invites_count", default: 0, null: false
+    t.integer "session_generation", default: 0, null: false
     t.index ["created_at"], name: "index_users_unverified_on_created_at", where: "(verified_at IS NULL)"
     t.index ["deleted_at"], name: "index_users_on_deleted_at"
     t.index ["person_id"], name: "index_users_on_person_id"

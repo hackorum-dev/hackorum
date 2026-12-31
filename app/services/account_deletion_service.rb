@@ -17,17 +17,21 @@ class AccountDeletionService
     @user = user
   end
 
-  def call
-    WebDatabaseBudget.write_scope { |authorized| execute(authorized) }
+  # the block has more checks, it runs under the lock of the account
+  def call(&check)
+    WebDatabaseBudget.write_scope { |authorized| execute(authorized, check) }
   end
 
-  private def execute(authorized)
-    identities = Identity.where(user_id: user.id).to_a
-    person = user.person
+  private def execute(authorized, check)
+    identities = person = nil
 
     ActiveRecord::Base.transaction do
-      lock_account
+      User.lock_accounts(user)
+      check&.call
+      check_teams
       authorized.call
+      identities = Identity.where(user_id: user.id).to_a
+      person = user.person
       disable_mailbox
       delete_account_data
       delete_notes
@@ -47,8 +51,7 @@ class AccountDeletionService
   attr_reader :user
 
   # lock order: see TeamRoster
-  def lock_account
-    user.lock!(TeamRoster::USER_LOCK)
+  def check_teams
     teams = Team.where(id: user.team_members.pluck(:team_id)).order(:id).lock.to_a
     managed = teams.select { |team| team.admin?(user) && team.team_members.role_admin.one? }
     raise LastAdmin.new(managed) if managed.any?

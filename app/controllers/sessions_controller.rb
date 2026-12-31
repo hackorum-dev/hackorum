@@ -21,7 +21,7 @@ class SessionsController < ApplicationController
       nil
     end
     user = normalized_email && Alias.by_email(normalized_email).includes(:user).first&.user
-    verified_alias = user&.aliases&.where&.not(verified_at: nil)&.exists?
+    verified_alias = user&.aliases&.by_email(normalized_email)&.where&.not(verified_at: nil)&.exists?
 
     if user.nil? || user.password_digest.blank?
       # same bcrypt cost as a real check, timing must not tell registered emails apart

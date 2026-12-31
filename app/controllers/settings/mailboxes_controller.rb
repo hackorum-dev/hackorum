@@ -13,7 +13,7 @@ module Settings
         return redirect_to settings_mailbox_path, alert: "Passwords do not match"
       end
 
-      if @mailbox.change_password(params[:password].to_s)
+      if change_mailbox { @mailbox.change_password(params[:password].to_s) }
         redirect_to settings_mailbox_path, notice: "Mail password updated."
       else
         redirect_to settings_mailbox_path, alert: @mailbox.errors.full_messages.to_sentence
@@ -21,13 +21,24 @@ module Settings
     end
 
     def generate
-      @generated_password = @mailbox.generate_password!
+      @generated_password = change_mailbox { @mailbox.generate_password! }
       # the password is on this page only, keep it out of caches
       response.headers["Cache-Control"] = "no-store"
       render :show
     end
 
     private
+
+    # an admin can disable or delete it meanwhile
+    def change_mailbox
+      change_access do |authorized|
+        @mailbox.lock!
+        raise ActiveRecord::RecordNotFound if @mailbox.disabled?
+
+        authorized.call
+        yield
+      end
+    end
 
     def require_mailbox
       @mailbox = current_user.mailbox

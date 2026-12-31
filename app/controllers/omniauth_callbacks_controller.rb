@@ -16,11 +16,13 @@ class OmniauthCallbacksController < ApplicationController
       return handle_sending(auth, provider, uid, info, email)
     end
 
-    if linking && current_user
+    if linking
       return handle_linking(auth, provider, uid, info, email)
     end
 
     handle_sign_in(auth, provider, uid, info, email, omniauth_params)
+  rescue AccountAccess::Error
+    raise
   rescue => e
     Rails.logger.error("OIDC error: #{e.class}: #{e.message}")
     redirect_back_from_google("Something went wrong with Google. Please try again.")
@@ -43,8 +45,8 @@ class OmniauthCallbacksController < ApplicationController
   end
 
   def handle_sending(auth, provider, uid, info, email)
-    return redirect_to new_session_path, alert: "Sign in first." unless current_user
-    return redirect_to settings_account_path, alert: "Not authorized." unless current_user&.has_feature?(:email_sending)
+    return redirect_to new_session_path, alert: SESSION_ENDED unless user_signed_in?
+    return redirect_to settings_account_path, alert: "Not authorized." unless current_user.has_feature?(:email_sending)
 
     creds = auth["credentials"] || {}
     scopes = creds["scope"].to_s
@@ -56,10 +58,7 @@ class OmniauthCallbacksController < ApplicationController
 
     outcome = nil
     EmailClaimLock.with_lock(email, target_user: current_user) do |normalized_email, authorized|
-      unless current_user.verified? && current_user.deleted_at.nil?
-        outcome = :inactive_user
-        raise ActiveRecord::Rollback
-      end
+      verify_access!
 
       if Alias.claimed_by_other?(normalized_email, current_user)
         outcome = :claimed
@@ -106,8 +105,6 @@ class OmniauthCallbacksController < ApplicationController
     end
 
     case outcome
-    when :inactive_user
-      redirect_to new_session_path, alert: "Sign in first."
     when :claimed
       redirect_to settings_account_path, alert: "Email is linked to another account. Delete that account first to release it."
     when :other_user
@@ -122,12 +119,11 @@ class OmniauthCallbacksController < ApplicationController
   end
 
   def handle_linking(auth, provider, uid, info, email)
+    return redirect_to new_session_path, alert: SESSION_ENDED unless user_signed_in?
+
     outcome = nil
     EmailClaimLock.with_lock(email, target_user: current_user) do |normalized_email, authorized|
-      unless current_user.verified? && current_user.deleted_at.nil?
-        outcome = :inactive_user
-        raise ActiveRecord::Rollback
-      end
+      verify_access!
 
       identity = Identity.find_by(provider: provider, uid: uid)
       if identity
@@ -170,8 +166,6 @@ class OmniauthCallbacksController < ApplicationController
     end
 
     case outcome
-    when :inactive_user
-      redirect_to new_session_path, alert: "Sign in first."
     when :other_user
       redirect_to settings_account_path, alert: "That Google account is already linked to another user."
     when :already_linked
@@ -191,10 +185,7 @@ class OmniauthCallbacksController < ApplicationController
     existing_only = omniauth_params["existing_only"].present? || session[RETURN_TO_VERIFY_KEY].present?
     identity = Identity.find_by(provider: provider, uid: uid)
 
-    if identity
-      identity.update!(last_used_at: Time.current)
-      return sign_in_and_redirect(identity.user, default_path: root_path, notice: "Signed in with Google")
-    end
+    return sign_in_with(identity) if identity
 
     if existing_only
       if pending_add_alias_verification?
@@ -257,11 +248,18 @@ class OmniauthCallbacksController < ApplicationController
       return redirect_to new_session_path, alert: ArchivePersonClaim::GUARDED_SIGNUP_ALERT
     end
 
-    finish = lambda do
-      identity.update!(last_used_at: Time.current)
-      sign_in_and_redirect(identity.user, default_path: root_path, notice: "Signed in with Google")
+    outcome == :created ? WebDatabaseBudget.authorized { sign_in_with(identity) } : sign_in_with(identity)
+  end
+
+  # The account comes first: a session of an older state of it is over when the login is disconnected.
+  def sign_in_with(identity)
+    user = User.active.find_by(id: identity.user_id)
+    unless user && Identity.uncached { Identity.exists?(id: identity.id, user_id: user.id) }
+      return redirect_to new_session_path, alert: "That Google login is not connected any more."
     end
-    outcome == :created ? WebDatabaseBudget.authorized(&finish) : finish.call
+
+    identity.update_columns(last_used_at: Time.current, updated_at: Time.current)
+    sign_in_and_redirect(user, default_path: root_path, notice: "Signed in with Google")
   end
 
   def ensure_user_person(user)

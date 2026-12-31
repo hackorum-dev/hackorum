@@ -6,23 +6,33 @@ module Settings
     end
 
     def update_current
-      user = current_user
-      if user.password_digest.present?
-        unless user.authenticate(params[:current_password])
-          return redirect_to settings_password_path, alert: "Current password is incorrect"
-        end
+      error = nil
+      change_access do |authorized|
+        error = change_password(authorized)
       end
+      return redirect_to settings_password_path, alert: error if error
 
-      user.assign_attributes(password: params[:password], password_confirmation: params[:password_confirmation])
-      if user.save(context: :password_change)
-        session[:auth_fp] = user.session_fingerprint
-        redirect_to settings_password_path, notice: "Password updated."
-      else
-        redirect_to settings_password_path, alert: user.errors.full_messages.to_sentence
-      end
+      renew_session
+      redirect_to settings_password_path, notice: "Password updated. You are signed out everywhere else."
     end
 
     private
+
+    # returns what is wrong
+    def change_password(authorized)
+      user = current_user
+      if user.password_digest.present? && !user.authenticate(params[:current_password])
+        return "Current password is incorrect"
+      end
+
+      user.assign_attributes(password: params[:password], password_confirmation: params[:password_confirmation])
+      return user.errors.full_messages.to_sentence unless user.valid?(:password_change)
+
+      authorized.call
+      user.save!(validate: false)
+      UserToken.end_password_resets!(user)
+      nil
+    end
 
     def active_settings_section
       :password

@@ -59,24 +59,16 @@ RSpec.describe "Settings::ApiTokens", type: :request do
     end
 
     it "counts and inserts under a lock on the user" do
-      locked = false
-      allow_any_instance_of(User).to receive(:with_lock).and_wrap_original do |original, *args, &block|
-        original.call(*args) do
-          locked = true
-          block.call
-        ensure
-          locked = false
-        end
-      end
-      allow(ApiToken).to receive(:issue!).and_wrap_original do |original, **args|
-        expect(locked).to be(true)
+      depth = User.connection.open_transactions
+      expect(User).to receive(:lock_accounts).with(user).ordered.and_call_original
+      expect(ApiToken).to receive(:issue!).ordered.and_wrap_original do |original, **args|
+        expect(User.connection.open_transactions).to be > depth
         original.call(**args)
       end
 
       post settings_api_tokens_path, params: { name: "laptop" }
 
       expect(response).to have_http_status(:ok)
-      expect(ApiToken).to have_received(:issue!)
     end
 
     it "escapes the token name in the list" do

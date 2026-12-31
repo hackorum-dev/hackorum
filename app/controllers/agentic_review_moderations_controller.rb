@@ -14,12 +14,20 @@ class AgenticReviewModerationsController < ApplicationController
   end
 
   def disable
-    AgenticReviewer.find(params[:id]).disable!(by: current_user)
+    reviewer = AgenticReviewer.find(params[:id])
+    change_access do |authorized|
+      authorized.call
+      reviewer.disable!(by: current_user)
+    end
     redirect_back fallback_location: root_path
   end
 
   def enable
-    AgenticReviewer.find(params[:id]).enable!(by: current_user)
+    reviewer = AgenticReviewer.find(params[:id])
+    change_access do |authorized|
+      authorized.call
+      reviewer.enable!(by: current_user)
+    end
     redirect_back fallback_location: root_path
   end
 

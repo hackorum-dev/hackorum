@@ -29,14 +29,14 @@ class Identity < ApplicationRecord
     self.class.revoke_remotely(readable_refresh_token)
   end
 
-  # here first, so it also works when google does not answer
-  def revoke_grant!
-    token = nil
+  # Returns the refresh token to revoke at google. That comes after the commit,
+  # so it also works when google does not answer.
+  def take_grant!
     with_lock do
       token = readable_refresh_token
       drop_grant!
+      token
     end
-    self.class.revoke_remotely(token)
   end
 
   # update_all: a normal save decrypts the old tokens, which can fail

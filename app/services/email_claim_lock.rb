@@ -6,13 +6,14 @@ module EmailClaimLock
 
   module_function
 
-  def with_lock(email, target_user: nil, &block)
+  # actor: who makes the change, if it is not the target
+  def with_lock(email, target_user: nil, actor: nil, &block)
     WebDatabaseBudget.write_scope do |authorized|
-      lock_and_check(email, target_user:) { |normalized| block.call(normalized, authorized) }
+      lock_and_check(email, target_user:, actor:) { |normalized| block.call(normalized, authorized) }
     end
   end
 
-  def lock_and_check(email, target_user:)
+  def lock_and_check(email, target_user:, actor:)
     normalized = EmailNormalizer.normalize(email)
     raise ArgumentError, "Email is required" if normalized.blank?
 
@@ -30,7 +31,7 @@ module EmailClaimLock
           )
 
           # Match TeamRoster / AccountDeletionService order: users before people/tokens/aliases.
-          target_user.lock!(TeamRoster::USER_LOCK) if target_user
+          User.lock_accounts(target_user, actor)
 
           locked_person_ids = []
           max_locked_id = nil

@@ -37,6 +37,11 @@ class UserToken < ApplicationRecord
               .update_all(consumed_at: now, updated_at: now)
   end
 
+  def self.end_password_resets!(user)
+    now = Time.current
+    unconsumed.where(purpose: "reset_password", user: user).update_all(consumed_at: now, updated_at: now)
+  end
+
   def self.issue!(purpose:, email: nil, user: nil, ttl: 1.hour, metadata: nil)
     raw = SecureRandom.urlsafe_base64(32)
     digest = digest(raw)

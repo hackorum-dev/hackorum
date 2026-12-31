@@ -33,35 +33,21 @@ RSpec.describe Identity, type: :model do
     end
   end
 
-  describe '#revoke_grant!' do
+  describe '#take_grant!' do
     let(:identity) {
       create(:identity, refresh_token: 'r', access_token: 'a', access_token_expires_at: 1.hour.from_now, scopes: 'x')
     }
 
-    it 'deletes the tokens before it tells google' do
-      stored = nil
-      allow(OAuth::GoogleHttp).to receive(:post_form) { stored = Identity.with_stored_tokens.exists?(identity.id) }
-
-      identity.revoke_grant!
-
-      expect(OAuth::GoogleHttp).to have_received(:post_form).with(Identity::REVOKE_URL, token: 'r')
-      expect(stored).to be(false)
+    it 'deletes the tokens and returns the one to revoke' do
+      expect(identity.take_grant!).to eq('r')
       expect(identity.reload).to have_attributes(refresh_token: nil, access_token: nil, access_token_expires_at: nil, scopes: nil)
       expect(identity.send_revoked_at).to be_present
     end
 
-    it 'works when google does not answer' do
-      allow(OAuth::GoogleHttp).to receive(:post_form).and_raise(Net::ReadTimeout)
-      identity.revoke_grant!
-      expect(Identity.with_stored_tokens).to be_empty
-    end
-
     it 'works with tokens that can not be decrypted' do
-      expect(OAuth::GoogleHttp).not_to receive(:post_form)
       break_tokens(identity)
 
-      Identity.find(identity.id).revoke_grant!
-
+      expect(Identity.find(identity.id).take_grant!).to be_nil
       expect(Identity.with_stored_tokens).to be_empty
     end
   end

@@ -4,6 +4,10 @@ class PasswordsController < ApplicationController
   rate_limit to: 10, within: 3.minutes, only: :update, name: "update",
     with: -> { redirect_to new_password_path, alert: "Too many attempts. Try again later." }
 
+  UPDATED = "Password updated, please sign in. All browsers were signed out. API tokens, reviewer tokens, " \
+            "Google logins, email addresses and the mailbox password still work. If somebody else used your account, " \
+            "look through them in the settings and end what is not yours."
+
   def new
   end
 
@@ -31,17 +35,22 @@ class PasswordsController < ApplicationController
     return redirect_to new_password_path, alert: "Invalid or expired token" unless token
 
     user = token.user
-    user.assign_attributes(password: params[:password], password_confirmation: params[:password_confirmation])
     updated = false
-    ActiveRecord::Base.transaction do
+    User.transaction do
+      User.lock_accounts(user)
+      raise UserToken::AlreadyConsumed unless user.active?
+
+      user.assign_attributes(password: params[:password], password_confirmation: params[:password_confirmation])
+      next unless user.valid?(:password_change)
+
       token.consume!
-      updated = user.save(context: :password_change)
-      raise ActiveRecord::Rollback unless updated
-      UserToken.unconsumed.where(user: user, purpose: "reset_password").update_all(consumed_at: Time.current)
+      user.save!(validate: false)
+      UserToken.end_password_resets!(user)
+      updated = true
     end
 
     if updated
-      redirect_to new_session_path, notice: "Password updated. Please sign in."
+      redirect_to new_session_path, notice: UPDATED
     else
       flash.now[:alert] = user.errors.full_messages.to_sentence.presence || "Could not update password."
       render :edit, status: :unprocessable_content

@@ -111,17 +111,38 @@ class User < ApplicationRecord
     verified_at.present?
   end
 
-  # password changes invalidate sessions created before them
+  def active?
+    verified? && deleted_at.nil?
+  end
+
+  # Reloads the accounts. By id, see TeamRoster for the whole order.
+  def self.lock_accounts(*users)
+    users.compact.sort_by(&:id).each { |user| user.lock!(TeamRoster::USER_LOCK) }
+    # what was read before the locks can be old
+    connection.clear_query_cache
+  end
+
   def self.from_session(session)
     uid = session[:user_id]
     user = uid && active.find_by(id: uid)
-    return nil unless user
-    return nil unless ActiveSupport::SecurityUtils.secure_compare(session[:auth_fp].to_s, user.session_fingerprint)
-    user
+    user if user&.session_current?(session)
   end
 
+  def session_current?(session)
+    active? && session[:user_id] == id &&
+      ActiveSupport::SecurityUtils.secure_compare(session[:auth_fp].to_s, session_fingerprint)
+  end
+
+  # Changes with the password and with each end_sessions!, sessions created before are over then.
   def session_fingerprint
-    OpenSSL::HMAC.hexdigest("SHA256", Rails.application.secret_key_base, "session:#{id}:#{password_digest}")[0, 32]
+    data = "session:#{id}:#{password_digest}"
+    data += ":#{session_generation}" if session_generation.positive?
+    OpenSSL::HMAC.hexdigest("SHA256", Rails.application.secret_key_base, data)[0, 32]
+  end
+
+  # under the lock of the account
+  def end_sessions!
+    update_columns(session_generation: session_generation + 1, updated_at: Time.current)
   end
 
   def self.cleanup_unverified!(older_than: UNVERIFIED_TTL)

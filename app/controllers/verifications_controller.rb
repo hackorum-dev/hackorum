@@ -288,10 +288,7 @@ class VerificationsController < ApplicationController
 
     outcome = nil
     EmailClaimLock.with_lock(token.email, target_user: current_user) do |normalized_email, authorized|
-      unless active_token_user?(current_user)
-        outcome = :invalid
-        raise ActiveRecord::Rollback
-      end
+      verify_access!
 
       if Alias.claimed_by_other?(normalized_email, current_user)
         outcome = :claimed
@@ -335,9 +332,6 @@ class VerificationsController < ApplicationController
     end
 
     case outcome
-    when :invalid
-      clear_pending_verification_session
-      return redirect_to root_path, alert: INVALID_LINK_ALERT
     when :claimed
       clear_pending_verification_session
       return redirect_to settings_account_path, alert: EMAIL_CLAIMED_ADD_ALIAS_ALERT

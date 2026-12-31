@@ -123,3 +123,8 @@
                   = button_to "Remove", settings_email_path(al), method: :delete, data: { turbo_confirm: "Remove this email?" }, class: "button-danger"
     - else
       p No emails yet.
+
+  .settings-section
+    h2 Signed in browsers
+    p.settings-hint Ends all other browsers where you are signed in, only this one stays. API tokens keep working.
+    = button_to "Sign out everywhere else", settings_sessions_path, method: :delete, data: { turbo_confirm: "Sign out everywhere else?" }, class: "button-secondary"

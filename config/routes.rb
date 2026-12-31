@@ -212,6 +212,7 @@ Rails.application.routes.draw do
   namespace :settings do
     root "accounts#show"
     resource :account, only: [ :show ]
+    delete "sessions", to: "sessions#destroy", as: :sessions
     resource :profile, only: [ :show ]
     resource :password, only: [ :show ]
     resource :import, only: [ :show, :create ]

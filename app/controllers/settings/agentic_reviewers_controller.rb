@@ -42,14 +42,20 @@ module Settings
     end
 
     def disable
-      @reviewer.disable!(by: current_user)
+      change_access do |authorized|
+        authorized.call
+        @reviewer.disable!(by: current_user)
+      end
       redirect_to settings_agentic_reviewers_path, notice: "Reviewer disabled."
     rescue AgenticReviewer::NotAllowed
       redirect_to settings_agentic_reviewers_path, alert: "Only an admin can change this reviewer."
     end
 
     def enable
-      @reviewer.enable!(by: current_user)
+      change_access do |authorized|
+        authorized.call
+        @reviewer.enable!(by: current_user)
+      end
       redirect_to settings_agentic_reviewers_path, notice: "Reviewer enabled."
     rescue AgenticReviewer::NotAllowed
       redirect_to settings_agentic_reviewers_path, alert: "Only an admin can enable this reviewer."
