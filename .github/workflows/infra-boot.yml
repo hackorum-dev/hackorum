@@ -34,8 +34,18 @@ jobs:
           luajit infra/ansible/roles/hackorum/files/tests/from_owner_test.lua rendered/ci/hackorum/dms/rspamd-lua/from_owner.lua
           luajit infra/ansible/roles/hackorum/files/tests/list_mark_test.lua rendered/ci/hackorum/dms/rspamd-lua/list_mark.lua
 
+      # .vault_pass and rendered/ are there from the render step
       - name: Build image
-        run: docker build -t ghcr.io/hackorum-dev/hackorum:ci .
+        run: |
+          echo dummy > .env
+          docker build -t ghcr.io/hackorum-dev/hackorum:ci .
+
+      - name: Image has no local files, but bzip2
+        run: |
+          test -f infra/ansible/.vault_pass
+          test -d rendered
+          docker run --rm ghcr.io/hackorum-dev/hackorum:ci sh -c '
+            test -z "$(ls -d .env* infra deploy rendered triage docs/superpowers 2>/dev/null)" && echo ok | bzip2 | bzip2 -d'
 
       - name: Boot db and web
         working-directory: rendered/ci/hackorum/compose

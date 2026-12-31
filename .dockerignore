@@ -7,7 +7,6 @@ vendor/bundle
 # Local postgresql clone used by the commit importer: huge, and mounted at
 # runtime by `task commit-import` rather than baked into the image.
 postgres
-spec/tmp
 coverage
 *.log
 .DS_Store
@@ -29,4 +28,25 @@ tmp/storage
 # Secrets must never land in the image; provided via RAILS_MASTER_KEY at runtime.
 config/master.key
 config/credentials/*.key
+**/.env*
+**/.vault_pass
+deploy
+infra
+rendered
+
+.github
+.claude
+CLAUDE.md
 .superpowers
+postgres-ci
+spec
+
+# Local files, and what has an image of its own.
+.bundle
+.npmrc
+mise.toml
+bin/local
+docs/superpowers
+public/brainstorm
+triage
+**/__pycache__
