@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.0].define(version: 2026_12_31_190200) do
+ActiveRecord::Schema[8.0].define(version: 2026_12_31_190300) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -24,6 +24,13 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_31_190200) do
   create_enum "team_member_role", ["member", "admin"]
   create_enum "team_visibility", ["private", "visible", "open"]
   create_enum "user_mention_restriction", ["anyone", "teammates_only"]
+
+  create_table "access_mails", force: :cascade do |t|
+    t.string "recipient", null: false
+    t.string "subject", null: false
+    t.text "body", null: false
+    t.datetime "created_at", null: false
+  end
 
   create_table "activities", force: :cascade do |t|
     t.bigint "user_id", null: false
@@ -1648,6 +1655,8 @@ ActiveRecord::Schema[8.0].define(version: 2026_12_31_190200) do
     t.integer "team_invites_count", default: 0, null: false
     t.integer "session_generation", default: 0, null: false
     t.datetime "wrong_password_times", default: [], null: false, array: true
+    t.datetime "address_change_times", default: [], null: false, array: true
+    t.datetime "token_change_times", default: [], null: false, array: true
     t.index ["created_at"], name: "index_users_unverified_on_created_at", where: "(verified_at IS NULL)"
     t.index ["deleted_at"], name: "index_users_on_deleted_at"
     t.index ["person_id"], name: "index_users_on_person_id"

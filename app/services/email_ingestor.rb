@@ -434,17 +434,17 @@ class EmailIngestor
     current = person.default_alias
 
     # For persons with users, only replace a default that is no real name
-    # (Noname, a bare address) with a better one
+    # (Noname, a bare address) with a better one of the same address
     if person.user.present?
       return unless current && alias_record.name_rank > current.name_rank
-      person.update_columns(default_alias_id: alias_record.id)
+      make_default(person, alias_record)
       return
     end
 
     # For persons without users, use best alias by sender_count
     # If no default yet, or a real name replaces an address or Noname, switch
     if current.nil? || alias_record.name_rank > current.name_rank
-      person.update_columns(default_alias_id: alias_record.id)
+      make_default(person, alias_record)
       return
     end
 
@@ -458,8 +458,18 @@ class EmailIngestor
       # New alias just sent a message, so its effective count is sender_count + 1
       new_effective_count = alias_record.sender_count + 1
       if new_effective_count > current_count
-        person.update_columns(default_alias_id: alias_record.id)
+        make_default(person, alias_record)
       end
+    end
+  end
+
+  # the person can get an account meanwhile
+  def make_default(person, alias_record)
+    # no FOR UPDATE: another import can hold a key share lock on the person for its message
+    person.with_lock("FOR NO KEY UPDATE") do
+      next if User.exists?(person_id: person.id) && !alias_record.same_address?(person.default_alias)
+
+      person.update_columns(default_alias_id: alias_record.id)
     end
   end
 

@@ -35,6 +35,7 @@ class AccountDeletionService
 
       check_teams
       authorized.call
+      AccessNotice.new(user).account_deleted
       identities = Identity.where(user_id: user.id).to_a
       person = user.person
       disable_mailbox
@@ -43,6 +44,7 @@ class AccountDeletionService
       handle_aliases(person)
       user.update_columns(
         username: nil, password_digest: nil, person_id: nil, last_login_at: nil,
+        address_change_times: [], token_change_times: [], wrong_password_times: [],
         aware_before: nil, team_invites_since: nil, team_invites_count: 0, deleted_at: Time.current, updated_at: Time.current
       )
       delete_person(person) if person

@@ -40,6 +40,7 @@ class PasswordsController < ApplicationController
       next unless user.valid?(:password_change)
 
       token.consume!
+      AccessNotice.new(user).password_reset(token.email)
       user.save!(validate: false)
       UserToken.end_password_resets!(user)
       updated = true

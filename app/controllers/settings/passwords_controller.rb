@@ -27,6 +27,8 @@ module Settings
       return user.errors.full_messages.to_sentence unless user.valid?(:password_change)
 
       authorized.call
+      notice = AccessNotice.new(user)
+      notice.password_changed(first: user.password_digest_was.blank?)
       user.save!(validate: false)
       UserToken.end_password_resets!(user)
       nil

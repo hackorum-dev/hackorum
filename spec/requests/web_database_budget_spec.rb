@@ -284,6 +284,67 @@ RSpec.describe "Authorized changes", type: :request do
     end
   end
 
+  describe "the access to an account" do
+    let(:user) { create(:user, password: "oldsecret", password_confirmation: "oldsecret") }
+    let!(:work) { create(:alias, user:, person: user.person, email: "work@example.com", verified_at: 1.day.ago) }
+    let!(:identity) { create(:identity, user:, email: "work@example.com", refresh_token: "r") }
+
+    before do
+      create(:alias, user:, person: user.person, email: "me@example.com", verified_at: 2.days.ago)
+      allow(OAuth::GoogleHttp).to receive(:post_form)
+      sign_in_as(user)
+    end
+
+    {
+      "removing an address" => -> { delete address_settings_email_path(work) },
+      "disconnecting a login" => -> { delete settings_identity_path(identity) },
+      "changing the password" => -> { patch settings_update_current_password_path, params: { password: "newsecret", password_confirmation: "newsecret" } },
+      "signing out the others" => -> { delete settings_sessions_path }
+    }.each do |name, request|
+      it "finishes #{name}" do
+        slow("users")
+        instance_exec(&request)
+        expect(response.status).to eq(302)
+        expect(flash[:notice]).to be_present
+      end
+    end
+
+    it "limits the check of an address" do
+      delay_check(AddressRemoval, :check!)
+      delete address_settings_email_path(work)
+      expect(response.status).to eq(503)
+      expect(work.reload.verified_at).to be_present
+    end
+  end
+
+  describe "a password reset without a session" do
+    let(:user) { create(:user, password: "oldsecret", password_confirmation: "oldsecret") }
+
+    before { create(:alias, user:, person: user.person, email: "me@example.com", verified_at: 1.day.ago) }
+
+    it "limits making a link" do
+      slow("user_tokens", "INSERT")
+      expect { post password_path, params: { email: "me@example.com" } }.not_to change { ActionMailer::Base.deliveries.size }
+      expect(response.status).to eq(503)
+      expect(UserToken.count).to eq(0)
+    end
+
+    it "limits deleting the link of a failed mail" do
+      allow_any_instance_of(Mail::TestMailer).to receive(:deliver!).and_raise(Net::ReadTimeout)
+      slow("user_tokens", "DELETE")
+      post password_path, params: { email: "me@example.com" }
+      expect(response.status).to eq(503)
+    end
+
+    it "limits the new password" do
+      _, raw = UserToken.issue!(purpose: "reset_password", user:, email: "me@example.com")
+      slow("users")
+      patch password_path, params: { token: raw, password: "newsecret", password_confirmation: "newsecret" }
+      expect(response.status).to eq(503)
+      expect(user.reload.authenticate("oldsecret")).to be_truthy
+    end
+  end
+
   it "hides a review" do
     sign_in_as(create(:user, admin: true))
     review = create(:agentic_review)

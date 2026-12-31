@@ -33,8 +33,11 @@ RSpec.describe EmailIngestor do
       user = create(:user)
       address = create(:alias, user: user, person: user.person, name: "x@example.com")
       user.person.update!(default_alias: address)
-      described_class.new.send(:update_default_alias_for_person, create(:alias, person: user.person, name: "Real Name"))
-      expect(user.person.reload.default_alias.name).to eq("Real Name")
+      ingestor = described_class.new
+      ingestor.send(:update_default_alias_for_person, create(:alias, person: user.person, name: "Real Name", sender_count: 50))
+      expect(user.person.reload.default_alias).to eq(address)
+      ingestor.send(:update_default_alias_for_person, create(:alias, person: user.person, name: "Real Name", email: address.email.upcase))
+      expect(user.person.reload.default_alias).to have_attributes(name: "Real Name", email: address.email.upcase)
     end
   end
 

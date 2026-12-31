@@ -17,6 +17,7 @@ RSpec.describe "Concurrent email and person claims", type: :request do
       aliases: Alias.maximum(:id) || 0,
       users: User.maximum(:id) || 0,
       people: Person.maximum(:id) || 0,
+      access_mails: AccessMail.maximum(:id) || 0,
       page_load_stats: PageLoadStat.maximum(:id) || 0
     }
   end
@@ -31,6 +32,7 @@ RSpec.describe "Concurrent email and person claims", type: :request do
   end
 
   def clean_up
+    AccessMail.where("id > ?", @max_ids[:access_mails]).delete_all
     PageLoadStat.where("id > ?", @max_ids[:page_load_stats]).delete_all
     UserToken.where("id > ?", @max_ids[:user_tokens]).delete_all
     Identity.where("id > ?", @max_ids[:identities]).delete_all
@@ -449,5 +451,32 @@ RSpec.describe "Concurrent email and person claims", type: :request do
     expect(user.person_id).to be_nil
     expect(extra_alias.reload.user_id).to be_nil
     expect(extra_alias.person_id).to eq(extra_person.id)
+  end
+
+  it "lets two imports change the default name of the same person" do
+    person = create(:person)
+    plain = create(:alias, person: person, name: "import0@example.net", email: "import0@example.net")
+    named = Array.new(2) { |i| create(:alias, person: person, name: "Real Name", email: "import#{i}@example.net") }
+    person.update_columns(default_alias_id: plain.id)
+    topics = create_list(:topic, 2, creator_alias: plain)
+    barrier = Concurrent::CyclicBarrier.new(2)
+
+    results = named.zip(topics).map do |sender, topic|
+      Thread.new do
+        ActiveRecord::Base.connection_pool.with_connection do
+          Message.transaction do
+            add_established_message(topic, Alias.find(sender.id))
+            barrier.wait(5)
+            EmailIngestor.new.send(:update_default_alias_for_person, Alias.find(sender.id))
+          end
+          :ok
+        rescue ActiveRecord::Deadlocked
+          :deadlock
+        end
+      end
+    end.map(&:value)
+
+    expect(results).to eq(%i[ok ok])
+    expect(person.reload.default_alias.name).to eq("Real Name")
   end
 end

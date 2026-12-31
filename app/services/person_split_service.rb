@@ -18,6 +18,7 @@ class PersonSplitService
     new_person = nil
 
     ActiveRecord::Base.transaction do
+      person.lock!
       alias_ids = moved_aliases.pluck(:id)
       validate!(alias_ids)
 
@@ -40,8 +41,10 @@ class PersonSplitService
 
       ContributorMembership.where(person_id: person.id, id: membership_ids).update_all(person_id: new_person.id)
 
-      person.update_columns(default_alias_id: nil) if alias_ids.include?(person.default_alias_id)
-      person.recalculate_default_alias!
+      AccessNotice.watch_primary(person) do
+        person.update_columns(default_alias_id: nil) if alias_ids.include?(person.default_alias_id)
+        person.recalculate_default_alias!
+      end
       new_person.recalculate_default_alias!
 
       Topic.where(id: topic_ids).find_each(&:recalculate_participants!)

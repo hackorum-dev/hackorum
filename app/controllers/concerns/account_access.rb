@@ -51,6 +51,16 @@ module AccountAccess
     current_user.session_current?(session)
   end
 
+  # A limit for the changes that send a mail. Refuses the change when it is reached, so there is none without its mail.
+  def allow_change!(column, authorized)
+    if (free_at = current_user.limited_until(column))
+      raise Refused, "There were too many changes like this in the last hour. It is possible again after #{helpers.utc_time(free_at)}."
+    end
+
+    authorized.call
+    current_user.count!(column)
+  end
+
   def confirmed!
     session[CONFIRMED_KEY] = Time.current.to_i
   end

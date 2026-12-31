@@ -85,7 +85,9 @@ class OmniauthCallbacksController < ApplicationController
         outcome = :other_user
         raise ActiveRecord::Rollback
       end
-      verify_access!(confirmed: true) unless identity && current_user.verified_address?(normalized_email)
+      address_added = !current_user.verified_address?(normalized_email)
+      adds_access = identity.nil? || address_added
+      verify_access!(confirmed: adds_access)
 
       status, other_people = ArchivePersonClaim.locked_prepare_self_service!(
         normalized_email,
@@ -96,7 +98,8 @@ class OmniauthCallbacksController < ApplicationController
         raise ActiveRecord::Rollback
       end
 
-      authorized.call
+      allow_change!(adds_access ? :address_change_times : :token_change_times, authorized)
+      AccessNotice.new(current_user).sending_authorized(normalized_email, connected: identity.nil?, address_added:)
       current_person = ensure_user_person(current_user)
       other_people.each { |other_person| current_person.absorb!(other_person) }
       verify_or_create_aliases!(current_person, current_user, normalized_email, info["name"])
@@ -166,7 +169,8 @@ class OmniauthCallbacksController < ApplicationController
         raise ActiveRecord::Rollback
       end
 
-      authorized.call
+      allow_change!(:address_change_times, authorized)
+      AccessNotice.new(current_user).google_connected(normalized_email, address_added: !current_user.verified_address?(normalized_email))
       current_person = ensure_user_person(current_user)
       other_people.each { |other_person| current_person.absorb!(other_person) }
       verify_or_create_aliases!(current_person, current_user, normalized_email, info["name"])

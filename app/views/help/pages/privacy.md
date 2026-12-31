@@ -39,6 +39,8 @@ If you register, we process:
 - **Email sending authorization**, only if you enable sending replies through Hackorum: OAuth tokens for your Google account with the permission to send email, when they expire, and which permissions Google gave. You can revoke this in the settings at any time.
 - **Content you create:** notes, tags, saved searches, teams, invitations to teams, and email drafts.
 - **Usage data:** which messages you have read, starred and ignored threads, notifications, preferences, and the time of your last login.
+- **Security data:** when you recently changed the access to your account or entered a wrong password in the settings, to limit how often this is possible.
+- **Mails about your account:** we send a mail to your primary address (or to your first verified one, if you never verified the primary one) when the password was set, changed or reset, an email address was added or removed, another address became the primary one, a Google login was connected or disconnected, sending with Google was authorized, an API token or a token of an agentic reviewer was created, the password of a Hackorum mailbox was changed, or the account was deleted.
 - **Administrative records:** a log of actions administrators take on accounts (for example attaching an email address to an account, or merging two people).
 
 ### Technical data
@@ -98,6 +100,7 @@ Administrators can access account data when needed to operate the site.
 - **Account data:** until you delete your account, see [Deleting your account](#deleting-your-account).
 - **Pending registration links:** only the verification token and email address are stored, and deleted within about a day after the 24-hour link lifetime expires.
 - **Verification and password reset tokens:** deleted shortly after they expire.
+- **Mails about your account:** deleted from our database when they are sent, or after about 20 minutes of failed attempts.
 - **Server logs:** at most 12 months.
 - **Backups and dumps:** kept for 12 months, then deleted. Data you delete stays in older backups until they expire.
 

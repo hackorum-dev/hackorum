@@ -41,8 +41,10 @@ class PersonMergeService
       authorized.call
       person_merge = create_audit_record!(counts)
 
-      target_person.absorb!(source_person)
-      target_person.recalculate_default_alias!
+      AccessNotice.watch_primary(target_person) do
+        target_person.absorb!(source_person)
+        target_person.recalculate_default_alias!
+      end
     end
 
     # update_all skips the after_commit hook that normally queues these

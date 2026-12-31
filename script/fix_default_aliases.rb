@@ -10,6 +10,8 @@ changed = 0
 people.includes(:default_alias, :user).find_each do |person|
   best = person.find_best_default_alias
   next if best.nil? || best.id == person.default_alias_id
+  # the primary address of an account is up to its user
+  next if person.user && !best.same_address?(person.default_alias)
 
   changed += 1
   puts "#{person.id}#{' (user)' if person.user}: #{person.default_alias.name} -> #{best.name}" if changed <= 15

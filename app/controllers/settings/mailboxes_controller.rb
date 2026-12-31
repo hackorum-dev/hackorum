@@ -38,7 +38,7 @@ module Settings
         raise ActiveRecord::RecordNotFound if @mailbox.disabled?
 
         authorized.call
-        yield
+        yield.tap { |changed| AccessNotice.new(current_user).mailbox_password_changed if changed }
       end
     end
 

@@ -67,6 +67,7 @@ set public_people:
     UNION SELECT creator_person_id FROM topics
     UNION SELECT last_sender_person_id FROM topics
 
+private access_mails
 private activities
 private admin_email_changes
 private agentic_review_findings

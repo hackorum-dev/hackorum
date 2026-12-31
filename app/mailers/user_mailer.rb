@@ -23,6 +23,10 @@ class UserMailer < ApplicationMailer
     mail to: token.email, subject: "Reset your password"
   end
 
+  def access_changed(access_mail)
+    mail(to: access_mail.recipient, subject: access_mail.subject, body: access_mail.body, content_type: "text/plain")
+  end
+
   private
 
   def account_label_for(user)

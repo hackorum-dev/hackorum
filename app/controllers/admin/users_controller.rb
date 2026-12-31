@@ -78,6 +78,7 @@ class Admin::UsersController < Admin::BaseController
       end
 
       authorized.call
+      AccessNotice.new(@user).address_added(normalized_email, by_admin: true) unless @user.verified_address?(normalized_email)
       person = @user.person || Person.create!
       @user.update!(person_id: person.id) if @user.person_id.nil?
 

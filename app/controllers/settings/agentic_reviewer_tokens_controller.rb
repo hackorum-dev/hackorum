@@ -15,9 +15,10 @@ module Settings
       change_access do |authorized|
         @reviewer.lock!
         if @reviewer.api_tokens.active.count < ApiToken::MAX_PER_USER
-          authorized.call
+          allow_change!(:token_change_times, authorized)
           @token, @raw_token = ApiToken.issue!(user: @reviewer.user, name: params[:name].to_s.strip,
                                                expires_at: expires_at, agentic_reviewer: @reviewer)
+          AccessNotice.new(current_user).token_created(@token)
         end
       end
       return redirect_to settings_agentic_reviewers_path, alert: "Too many tokens. Revoke one first." unless @token
@@ -39,6 +40,8 @@ module Settings
     end
 
     private
+
+    def access_page = settings_agentic_reviewers_path
 
     def load_own_reviewer
       @reviewer = own_agentic_reviewer_scope.find(params[:agentic_reviewer_id])

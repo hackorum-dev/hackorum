@@ -15,8 +15,9 @@ module Settings
 
       change_access do |authorized|
         if current_user.api_tokens.user_tokens.active.count < ApiToken::MAX_PER_USER
-          authorized.call
+          allow_change!(:token_change_times, authorized)
           @token, @raw_token = ApiToken.issue!(user: current_user, name: params[:name].to_s.strip, expires_at: expires_at)
+          AccessNotice.new(current_user).token_created(@token)
         end
       end
       return redirect_to settings_api_tokens_path, alert: "Too many tokens. Revoke one first." unless @token
@@ -39,6 +40,8 @@ module Settings
     end
 
     private
+
+    def access_page = settings_api_tokens_path
 
     def valid_expiry?
       params[:expires_in].blank? || EXPIRY_DAYS.key?(params[:expires_in].to_s)

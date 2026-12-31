@@ -68,6 +68,12 @@ class User < ApplicationRecord
     aliases.verified.by_email(email).exists?
   end
 
+  # for mails about the account: the primary address if it is verified, or the one that was verified first
+  def notice_address
+    primary = primary_alias&.email
+    EmailNormalizer.normalize(primary && verified_address?(primary) ? primary : oldest_verified_alias&.email)
+  end
+
   # The best name of the address that was verified first.
   def oldest_verified_alias(except: nil)
     scope = aliases.verified.where(person_id: person_id)
@@ -173,6 +179,8 @@ class User < ApplicationRecord
   # Column with the times => how many in which period. wrong_password_times is only about
   # confirming, a limit for sign ins would let anybody lock out others.
   LIMITS = {
+    address_change_times: [ 20, 1.hour ],
+    token_change_times: [ 20, 1.hour ],
     wrong_password_times: [ 10, 15.minutes ]
   }.freeze
 

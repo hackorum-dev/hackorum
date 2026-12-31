@@ -72,7 +72,9 @@ module Settings
         removal = AddressRemoval.new(current_user, normalized_email)
         removal.check!
         authorized.call
+        notice = AccessNotice.new(current_user)
         result = removal.call
+        notice.address_removed(result.email, new_primary: result.new_primary)
       end
       renew_session
       result.refresh_tokens.each { |token| Identity.revoke_remotely(token) }
@@ -87,8 +89,13 @@ module Settings
       change_access do |authorized|
         person = current_user.person.lock!
         al = person.aliases.find(params[:id])
-        verify_access!(confirmed: true) unless al.same_address?(person.default_alias)
-        authorized.call
+        if al.same_address?(person.default_alias)
+          authorized.call
+        else
+          verify_access!(confirmed: true)
+          allow_change!(:address_change_times, authorized)
+          AccessNotice.new(current_user).primary_changed(person.default_alias, al)
+        end
         person.update!(default_alias_id: al.id)
       end
       redirect_to settings_account_path, notice: "Primary email updated."

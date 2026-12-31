@@ -305,7 +305,12 @@ class VerificationsController < ApplicationController
       end
 
       token.consume!
-      authorized.call
+      if current_user.verified_address?(normalized_email)
+        authorized.call
+      else
+        allow_change!(:address_change_times, authorized)
+        AccessNotice.new(current_user).address_added(normalized_email)
+      end
       UserToken.consume_for_email!(normalized_email)
 
       person = current_user.person || Person.create!
@@ -345,6 +350,8 @@ class VerificationsController < ApplicationController
 
     clear_pending_verification_session
     redirect_to settings_account_path, notice: "Email added and verified."
+  rescue AccountAccess::Refused => e
+    redirect_to settings_account_path, alert: "#{e.message} The link in the mail can still be used."
   rescue UserToken::AlreadyConsumed
     clear_pending_verification_session
     redirect_to root_path, alert: INVALID_LINK_ALERT

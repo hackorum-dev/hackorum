@@ -11,6 +11,7 @@ module Settings
         end
 
         authorized.call
+        AccessNotice.new(current_user).google_disconnected(identity.email.presence || identity.uid)
         token = identity.disconnect!
         current_user.end_sessions!
       end
