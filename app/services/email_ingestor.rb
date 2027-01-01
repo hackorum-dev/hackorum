@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 class EmailIngestor
+  class PendingConflict < StandardError; end
+
   def ingest_raw(...)
     OutgoingAttempt.synchronize { ingest(...) }
   end
@@ -32,28 +34,24 @@ class EmailIngestor
     body = @parts.archive_body
     reply_to_message_id = m.in_reply_to ? clean_reference(m.in_reply_to) : nil
 
-    existing_message = OutgoingAttempt.messages(message_id).limit(2).to_a.presence&.sole
+    echo = Outgoing::EchoMatch.new(incoming, @parts, verified_list) if verified_list
+    OutgoingAttempt.lock_owners(message_id) if echo
+    existing_message = OutgoingAttempt.messages(message_id).lock.limit(2).to_a.presence&.sole
+    if existing_message&.pending?
+      raise PendingConflict unless echo&.exact?(existing_message)
+      return confirm(existing_message, incoming, echo, message_id, body, sent_at, mailing_list)
+    end
     if existing_message
       update_existing_message(existing_message, body: body, sent_at: sent_at,
                               reply_to_message_id: reply_to_message_id, update_existing: update_existing)
       associate_mailing_list(existing_message, mailing_list)
+      OutgoingAttempt.record_return!(message_id, echo) if echo
       return existing_message
     end
 
     reserved = OutgoingAttempt.for_id(message_id).exists?
-    pending_echo = !reserved && trusted_author && find_pending_echo(
-      reply_to_message_id: reply_to_message_id,
-      from_addresses: extract_from_emails(m),
-      echo_body: body,
-      echo_sent_at: sent_at,
-      echo_file_names: @parts.files.map(&:name)
-    )
-    if pending_echo
-      pending_echo.update_columns(message_id: message_id) if pending_echo.message_id != message_id
-      update_existing_message(pending_echo, body: body, sent_at: sent_at,
-                              reply_to_message_id: reply_to_message_id, update_existing: update_existing)
-      associate_mailing_list(pending_echo, mailing_list)
-      return pending_echo
+    if !reserved && (pending = echo&.rewrite)
+      return confirm(pending, incoming, echo, message_id, body, sent_at, mailing_list)
     end
 
     begin
@@ -101,8 +99,9 @@ class EmailIngestor
     rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid => e
       raise unless message_id && (e.is_a?(ActiveRecord::RecordNotUnique) || e.message.include?("Message has already been taken"))
       existing_message = OutgoingAttempt.messages(message_id).sole
-      raise unless existing_message
+      raise PendingConflict if existing_message.pending?
       associate_mailing_list(existing_message, mailing_list)
+      OutgoingAttempt.record_return!(message_id, echo) if echo
       return existing_message
     end
 
@@ -123,11 +122,37 @@ class EmailIngestor
 
     OrphanReplyLinker.adopt_for(msg)
     TopicLinks.sync_mentions!([ msg.id ])
-    if reserved && verified_list
-      OutgoingAttempt.record_return!(message_id, incoming, @parts, verified_list)
-    end
+    OutgoingAttempt.record_return!(message_id, echo) if reserved && echo
 
     msg
+  end
+
+  def confirm(message, incoming, echo, id, body, date, list)
+    echo.resolve!(message)
+    mail = incoming.mail
+    message.update_columns(message_id: id, state: Message::STATE_SENT, created_at: date,
+                           subject: MailParts.text(mail.subject).presence || "No title",
+                           body: body, body_search_length: search_length(body))
+    files = message.attachments.order(:id).lock.to_a
+    raise PendingConflict unless files.size == @parts.files.size
+    files.zip(@parts.files) do |attachment, file|
+      bytes = @parts.decode(file.part, binary: true)
+      attachment.update_columns(file_name: file.name, content_type: file.type,
+                                body: Base64.encode64(bytes), byte_size: bytes.bytesize)
+    end
+    message.recompute_patch_submission!
+    message.recompute_patch_paths!
+    message.topic.update_column(:has_attachments, true) if files.any? && !message.topic.has_attachments?
+    associate_mailing_list(message, list)
+    recipients = create_users(mail[:to], date, keep_names: true) + create_users(mail[:cc], date, keep_names: true)
+    add_mentions(message, recipients.uniq(&:id) - message.mentioned_aliases.to_a)
+    resync_activity_after_date_change(message)
+    FeedEvent.where(message_id: message.id, event_type: FeedEvent::MESSAGE_TYPES).update_all(occurred_at: date)
+    OrphanReplyLinker.adopt_for(message)
+    TopicLinks.sync_mentions!([ message.id ], preserve: true)
+    ActiveSupport::Notifications.instrument("outgoing.echo.matched",
+      message_id: id, pending_age_seconds: (Time.current - message.sent_at).to_i)
+    message
   end
 
   def associate_mailing_list(message, mailing_list)
@@ -135,7 +160,7 @@ class EmailIngestor
   end
 
   def update_existing_message(message, body:, sent_at:, reply_to_message_id:, update_existing:)
-    return if update_existing.empty? && message.state != Message::STATE_PENDING
+    return if update_existing.empty?
 
     updates = {}
     if update_existing.include?(:body) && message.body != body
@@ -161,26 +186,10 @@ class EmailIngestor
       updates[:reply_to_message_id] = reply_to_message_id
     end
 
-    # Echo of an outgoing pending message has arrived from the list.
-    # Counters fired at draft-send time, so just flip the state.
-    flipped_to_sent = false
-    if message.state == Message::STATE_PENDING
-      updates[:state]   = Message::STATE_SENT
-      updates[:sent_at] = message.sent_at
-      flipped_to_sent = true
-    end
-
     message.update_columns(updates) if updates.any?
     message.recompute_patch_paths! if updates.key?(:body)
     resync_activity_after_date_change(message) if date_changed
     FeedEvents::Recorder.message_redated(message) if date_changed
-
-    if flipped_to_sent
-      pending_age = message.sent_at ? (Time.current - message.sent_at).to_i : nil
-      ActiveSupport::Notifications.instrument("outgoing.echo.matched",
-        message_id: message.message_id,
-        pending_age_seconds: pending_age)
-    end
   end
 
   # created_at carries the mail Date:, so correcting it moves the message within
@@ -240,11 +249,16 @@ class EmailIngestor
     end ]
   end
 
+  # Prefer the same bare ID the ordinary importer used before pending IDs were normalized.
+  def find_parent(id)
+    OutgoingAttempt.messages(id).min_by { |message| message.message_id == id ? 0 : 1 }
+  end
+
   def resolve_threading(m, reply_to_message_id, import_log)
     reply_to_msg = nil
 
     if reply_to_message_id
-      reply_to_msg = Message.find_by_message_id(reply_to_message_id)
+      reply_to_msg = find_parent(reply_to_message_id)
       import_log += "Reply to msg id not found: #{reply_to_message_id}" unless reply_to_msg
     end
 
@@ -254,7 +268,7 @@ class EmailIngestor
       references = [ references ] if references.is_a?(String)
       # nearest ancestor first
       references.reverse_each do |ref|
-        reply_to_msg = Message.find_by_message_id(clean_reference(ref))
+        reply_to_msg = find_parent(clean_reference(ref))
         break if reply_to_msg
         import_log += "Reference msg id not found: #{clean_reference(ref)}" unless reply_to_msg
       end
@@ -298,52 +312,6 @@ class EmailIngestor
     id = MessageIdNormalizer.normalize(ref)
     raise ArgumentError, "oversized message id" if id.bytesize > 16.kilobytes
     id
-  end
-
-  # Gmail rewrites Message-IDs on send, so the echo from the list has a different
-  # id than the pending row we created. Match heuristically on parent reference,
-  # sender, body fragment, and time window.
-  PENDING_ECHO_WINDOW = 24.hours
-  PENDING_ECHO_MIN_BODY = 20
-
-  def find_pending_echo(reply_to_message_id:, from_addresses:, echo_body:, echo_sent_at:, echo_file_names: [])
-    return nil if from_addresses.empty?
-
-    scope = Message.pending
-    scope = scope.where(reply_to_message_id: reply_to_message_id) if reply_to_message_id.present?
-
-    reference_time = echo_sent_at || Time.current
-    scope = scope.where(sent_at: (reference_time - PENDING_ECHO_WINDOW)..(reference_time + PENDING_ECHO_WINDOW))
-
-    sender_alias_ids = Alias.where("LOWER(email) IN (?)", from_addresses).pluck(:id)
-    return nil if sender_alias_ids.empty?
-    scope = scope.where(sender_id: sender_alias_ids)
-
-    candidates = scope.to_a
-    return nil if candidates.empty?
-
-    echo_normalized = normalize_for_body_match(echo_body)
-    echo_names = echo_file_names.compact.sort
-    pending_names = Attachment.where(message_id: candidates.map(&:id)).pluck(:message_id, :file_name)
-                              .group_by(&:first).transform_values { |rows| rows.map(&:last).compact.sort }
-
-    matches = candidates.select do |c|
-      pending_normalized = normalize_for_body_match(c.body)
-      if pending_normalized.length >= PENDING_ECHO_MIN_BODY
-        echo_normalized.include?(pending_normalized)
-      elsif pending_names.key?(c.id)
-        echo_names.any? && pending_names[c.id] == echo_names &&
-          (pending_normalized.empty? || echo_normalized.include?(pending_normalized))
-      else
-        false
-      end
-    end
-
-    matches.size == 1 ? matches.first : nil
-  end
-
-  def normalize_for_body_match(text)
-    text.to_s.gsub(/\s+/, " ").strip
   end
 
   def usable_address?(address)

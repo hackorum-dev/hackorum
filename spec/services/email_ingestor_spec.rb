@@ -212,10 +212,20 @@ RSpec.describe EmailIngestor do
     end
   end
 
+  it "threads replies under the bare parent even when an old bracketed copy exists" do
+    list = create(:mailing_list)
+    create(:message, message_id: "<old@x>", state: "pending")
+    parent = create(:message, message_id: "old@x")
+    %i[in_reply_to references].each do |field|
+      raw = raw_mail(id: "#{field}@x", field => "<old@x>")
+      expect(described_class.new.ingest_raw(raw, mailing_list: list).reply_to).to eq(parent)
+    end
+  end
+
   describe "pending message echo" do
     let(:user)   { create(:user) }
     let(:sender) { create(:alias, user: user, email: "sender@example.com", name: "Sender") }
-    let(:list)   { create(:mailing_list) }
+    let(:list)   { create(:mailing_list, post_address: "list@example.com") }
     let(:topic)  { create(:topic, creator: sender) }
     let!(:pending) {
       Message.create!(
@@ -230,11 +240,11 @@ RSpec.describe EmailIngestor do
 
     let(:raw_echo) { raw_mail(id: "echo-test-1@hackorum.local", from: "Sender <sender@example.com>", subject: "Re: hi", body: "sent body") }
 
-    it "flips pending to sent, attaches the list and does not double-count" do
+    it "requires evidence even on the exact ID" do
       initial = topic.reload.message_count
-      described_class.new.ingest_raw(raw_echo, mailing_list: list)
-      expect(pending.reload.state).to eq(Message::STATE_SENT)
-      expect(pending.message_mailing_lists.where(mailing_list: list)).to exist
+      expect { described_class.new.ingest_raw(raw_echo, mailing_list: list) }.to raise_error(EmailIngestor::PendingConflict)
+      expect(pending.reload).to be_pending
+      expect(pending.message_mailing_lists.where(mailing_list: list)).not_to exist
       expect(topic.reload.message_count).to eq(initial)
     end
   end
@@ -242,7 +252,7 @@ RSpec.describe EmailIngestor do
   describe "pending echo with Gmail-rewritten Message-ID" do
     let(:user)   { create(:user) }
     let(:sender) { create(:alias, user: user, email: "sender@example.com", name: "Sender") }
-    let(:list)   { create(:mailing_list) }
+    let(:list)   { create(:mailing_list, post_address: "list@example.com") }
     let(:parent_id) { "parent-thread@example.com" }
     let(:topic)  { create(:topic, creator: sender) }
     let!(:parent_msg) {
@@ -257,7 +267,7 @@ RSpec.describe EmailIngestor do
     let!(:pending) {
       Message.create!(
         topic: topic, sender: sender, sender_person_id: sender.person_id,
-        reply_to: parent_msg, reply_to_message_id: parent_id,
+        reply_to: parent_msg, reply_to_message_id: "<#{parent_id}>", sent_to_address: list.post_address,
         subject: "Re: Topic", body: pending_body,
         message_id: "<placeholder-uuid@hackorum.dev>",
         state: Message::STATE_PENDING,
@@ -267,16 +277,16 @@ RSpec.describe EmailIngestor do
     }
 
     let(:gmail_echo_id) { "CABx_real_gmail_id@mail.gmail.com" }
-    let(:echo_body) { "#{pending_body}\n\n-- \nList footer goes here" }
+    let(:echo_body) { pending_body }
     let(:echo_headers) { nil }
     let(:raw_echo) do
-      raw_mail(id: gmail_echo_id, from: "Sender <sender@example.com>", subject: "[PGSQL] Re: Topic",
+      raw_mail(id: gmail_echo_id, from: "Sender <sender@example.com>", subject: "Aw: Re: Topic",
                in_reply_to: "<#{parent_id}>", references: "<#{parent_id}>", headers: echo_headers, body: echo_body)
     end
 
     it "flips pending to sent, rewrites message_id and attaches the list, without a duplicate" do
       expect {
-        described_class.new.ingest_raw(raw_echo, mailing_list: list)
+        described_class.new.ingest_raw(raw_echo, mailing_list: list, verified_list: list)
       }.not_to change { Message.count }
       pending.reload
       expect(pending.state).to eq(Message::STATE_SENT)
@@ -294,7 +304,7 @@ RSpec.describe EmailIngestor do
       expect(TopicStar.where(user: user).pluck(:topic_id)).to eq([ trusted.topic_id ])
     end
 
-    it "matches an untrusted author only by the exact Message-ID" do
+    it "rejects an untrusted author even by the exact Message-ID" do
       expect {
         described_class.new.ingest_raw(raw_echo, mailing_list: list, trusted_author: false)
       }.to change { Message.count }.by(1)
@@ -304,38 +314,38 @@ RSpec.describe EmailIngestor do
       exact = raw_echo.sub(gmail_echo_id, "exact@hackorum.dev")
       expect {
         described_class.new.ingest_raw(exact, mailing_list: list, trusted_author: false)
-      }.not_to change { Message.count }
-      expect(pending.reload.state).to eq(Message::STATE_SENT)
+      }.to raise_error(EmailIngestor::PendingConflict)
+      expect(pending.reload).to be_pending
     end
 
     it "leaves pending intact when echo body does not contain pending body" do
       raw = raw_echo.sub(echo_body, "completely unrelated content here that is long enough")
       expect {
-        described_class.new.ingest_raw(raw, mailing_list: list)
+        described_class.new.ingest_raw(raw, mailing_list: list, verified_list: list)
       }.to change { Message.count }.by(1)
       expect(pending.reload.state).to eq(Message::STATE_PENDING)
     end
 
-    it "skips heuristic when sender email differs" do
+    it "skips confirmation when sender email differs" do
       raw = raw_echo.sub("sender@example.com", "someone-else@example.com")
       expect {
-        described_class.new.ingest_raw(raw, mailing_list: list)
+        described_class.new.ingest_raw(raw, mailing_list: list, verified_list: list)
       }.to change { Message.count }.by(1)
       expect(pending.reload.state).to eq(Message::STATE_PENDING)
     end
 
-    it "skips heuristic outside the time window" do
+    it "skips confirmation outside the time window" do
       pending.update_columns(sent_at: 3.days.ago, created_at: 3.days.ago)
       expect {
-        described_class.new.ingest_raw(raw_echo, mailing_list: list)
+        described_class.new.ingest_raw(raw_echo, mailing_list: list, verified_list: list)
       }.to change { Message.count }.by(1)
       expect(pending.reload.state).to eq(Message::STATE_PENDING)
     end
 
-    it "skips heuristic when two pending rows match ambiguously" do
+    it "skips confirmation when two pending rows match ambiguously" do
       Message.create!(
         topic: topic, sender: sender, sender_person_id: sender.person_id,
-        reply_to: parent_msg, reply_to_message_id: parent_id,
+        reply_to: parent_msg, reply_to_message_id: "<#{parent_id}>", sent_to_address: list.post_address,
         subject: "Re: Topic", body: pending_body,
         message_id: "<another-placeholder@hackorum.dev>",
         state: Message::STATE_PENDING,
@@ -343,7 +353,7 @@ RSpec.describe EmailIngestor do
         created_at: 20.seconds.ago
       )
       expect {
-        described_class.new.ingest_raw(raw_echo, mailing_list: list)
+        described_class.new.ingest_raw(raw_echo, mailing_list: list, verified_list: list)
       }.to change { Message.count }.by(1)
       expect(pending.reload.state).to eq(Message::STATE_PENDING)
     end
@@ -368,11 +378,14 @@ RSpec.describe EmailIngestor do
         BODY
       end
 
-      before { create(:attachment, message: pending, file_name: "v3-0001-fix.patch") }
+      before do
+        create(:attachment, message: pending, file_name: "v3-0001-fix.patch",
+               content_type: "text/x-patch", body: Base64.encode64("diff --git a/x b/x"))
+      end
 
-      it "matches on attachment names" do
+      it "checks file contents" do
         expect {
-          described_class.new.ingest_raw(raw_echo, mailing_list: list)
+          described_class.new.ingest_raw(raw_echo, mailing_list: list, verified_list: list)
         }.not_to change { [ Message.count, Attachment.count ] }
         expect(pending.reload.message_id).to eq(gmail_echo_id)
       end
@@ -380,9 +393,9 @@ RSpec.describe EmailIngestor do
       context "when the pending body is empty" do
         let(:pending_body) { "" }
 
-        it "matches on attachment names" do
+        it "checks file contents" do
           expect {
-            described_class.new.ingest_raw(raw_echo, mailing_list: list)
+            described_class.new.ingest_raw(raw_echo, mailing_list: list, verified_list: list)
           }.not_to change { Message.count }
           expect(pending.reload.message_id).to eq(gmail_echo_id)
         end
@@ -393,7 +406,7 @@ RSpec.describe EmailIngestor do
 
         it "does not match" do
           expect {
-            described_class.new.ingest_raw(raw_echo, mailing_list: list)
+            described_class.new.ingest_raw(raw_echo, mailing_list: list, verified_list: list)
           }.to change { Message.count }.by(1)
           expect(pending.reload.state).to eq(Message::STATE_PENDING)
         end
@@ -633,9 +646,9 @@ RSpec.describe EmailIngestor do
       FeedEvents::Recorder.message_received(pending)
 
       expect {
-        ingestor.ingest_raw(raw_email, mailing_list: mailing_list)
+        expect { ingestor.ingest_raw(raw_email, mailing_list: mailing_list) }.to raise_error(EmailIngestor::PendingConflict)
       }.not_to change(FeedEvent, :count)
-      expect(pending.reload.state).to eq(Message::STATE_SENT)
+      expect(pending.reload).to be_pending
     end
   end
 end

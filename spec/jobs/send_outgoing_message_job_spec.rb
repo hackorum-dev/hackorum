@@ -719,8 +719,8 @@ RSpec.describe SendOutgoingMessageJob do
     context 'when the list echo arrives' do
       let(:builder_result) {
         Outgoing::MessageBuilder::Result.new(
-          encoded: "raw-encoded", message_id: "echoed@x",
-          subject: "Re: hi", recipient: "to@x")
+          encoded: "Subject: Re: hi\r\nIn-Reply-To: <parent@x>\r\n\r\nhello", message_id: "echoed@x",
+          subject: "Re: hi", recipient: list.post_address)
       }
 
       it 'records nothing more' do
@@ -731,12 +731,13 @@ RSpec.describe SendOutgoingMessageJob do
           To: list@example.com
           Subject: Re: hi
           Message-ID: <echoed@x>
+          In-Reply-To: <parent@x>
           Date: #{Time.current.rfc2822}
 
           hello
         EML
 
-        expect { EmailIngestor.new.ingest_raw(echo, mailing_list: list) }.not_to change(FeedEvent, :count)
+        expect { EmailIngestor.new.ingest_raw(echo, mailing_list: list, verified_list: list) }.not_to change(FeedEvent, :count)
         expect(msg.reload.state).to eq(Message::STATE_SENT)
         expect(FeedEvent.where(message_id: msg.id).pluck(:event_type)).to eq(%w[message.received])
       end

@@ -32,12 +32,54 @@ RSpec.describe SendOutgoingMessageJob, "submission records" do
     run_job
   end
 
-  def incoming(raw, mode = "log", dkim: "example.com")
+  def incoming(raw, mode = "log", dkim: "example.com", failed: false)
     mark = list_mark(id: Mail.new(raw).message_id, dkim: dkim)
-    client = FakeImap.new
+    client = @client ||= FakeImap.new
     client.deliver("INBOX", "X-Hackorum-List-Mark: #{mark}\r\n#{raw}")
     ImapIdleRunner.new(label: "INBOX", client: client, check: list_mail_check(mode)).run(max_cycles: 0)
-    expect(ImapAttempt.unresolved).to be_empty
+    expect(ImapAttempt.unresolved.count).to eq(failed ? 1 : 0)
+  end
+
+  def split_delivery(id, date)
+    raw = list_mail(id: id, from: sender.email, date: date.rfc2822,
+      headers: "In-Reply-To: <parent@x>\r\nContent-Type: multipart/mixed; boundary=z",
+      body: [ "--z", "Content-Type: text/plain", "", draft.body, "--z", "Content-Type: text/plain", "", "footer", "--z--" ].join("\r\n"))
+      .sub("Subject: Hello", "Subject: #{draft.subject}")
+    expect(Mail.new(raw).parts.map(&:decoded)).to eq([ draft.body, "footer" ])
+    incoming(raw, "enforce")
+  end
+
+  it "compares all text of a multipart rewrite" do
+    allow(Gmail::SendClient).to receive(:send_raw)
+    run_job
+    split_delivery("rewrite@x", draft.sent_at)
+    expect([ draft.sent_message.reload.state, Message.where(message_id: "rewrite@x").where.not(id: draft.sent_message_id).count ]).to eq([ "pending", 1 ])
+  end
+
+  it "does not prove an uncertain handover from the first text part alone" do
+    run_job
+    split_delivery(Mail.new(submitted.first).message_id, Time.current)
+    expect([ draft.reload.status, OutgoingAttempt.sole.returned_at.present? ]).to eq([ "idle", false ])
+  end
+
+  it "archives an empty Subject field on exact return" do
+    allow(Gmail::SendClient).to receive(:send_raw) { |_, raw| submitted << raw }
+    run_job
+    raw = submitted.first.sub(/^Subject: [^\r\n]*/, "Subject: ")
+    client = FakeImap.new
+    client.deliver("INBOX", "X-Hackorum-List-Mark: #{list_mark(id: Mail.new(raw).message_id)}\r\n#{raw}")
+    ImapIdleRunner.new(label: "INBOX", client: client, check: list_mail_check("enforce")).run(max_cycles: 0)
+    expect([ ImapAttempt.unresolved.pluck(:reason), draft.sent_message.reload.state, draft.sent_message.subject ])
+      .to eq([ [], "sent", "No title" ])
+  end
+
+  it "accepts proof after another import archived the ID without linking the draft" do
+    run_job
+    stored = EmailIngestor.new.ingest_raw(submitted.sole, mailing_list: list)
+    expect(draft.reload).to be_send_conflict
+    expect { incoming(submitted.sole) }.not_to change { stored.reload.attributes }
+    expect(draft.reload).to have_attributes(status: "sent", sent_message_id: nil)
+    expect(OutgoingAttempt.sole.returned_at).to be_present
   end
 
   it "saves only comparison values before handover and keeps them after deletion" do
@@ -70,6 +112,16 @@ RSpec.describe SendOutgoingMessageJob, "submission records" do
     retry_send
     expect(draft).to be_sent
     expect(draft.sent_message.attachments.count).to eq(128)
+  end
+
+  it "imports another reply next to an old pending one with 129 files" do
+    allow(Gmail::SendClient).to receive(:send_raw)
+    run_job
+    OutgoingAttempt.delete_all
+    row = { message_id: draft.sent_message_id, content_type: "text/plain", body: "eA==\n", created_at: Time.current, updated_at: Time.current }
+    Attachment.insert_all!(Array.new(129) { |i| row.merge(file_name: "f#{i}.txt") })
+    incoming(list_mail(id: "other@x", from: sender.email, headers: "In-Reply-To: <parent@x>", date: Time.current.rfc2822, body: "different"))
+    expect(Message.exists?(message_id: "other@x")).to be(true)
   end
 
   it "checks occupancy again after success and never claims the existing row" do
@@ -263,5 +315,162 @@ RSpec.describe SendOutgoingMessageJob, "submission records" do
     expect(draft.sent_message.sent_at).to eq(accepted)
     expect(draft.sent_message).to be_pending
     expect(Gmail::SendClient).to have_received(:send_raw).once
+  end
+
+  context "after pending insertion" do
+    before { allow(Gmail::SendClient).to receive(:send_raw) { |_, raw| submitted << raw } }
+
+    def rewritten(raw)
+      raw.sub(Mail.new(raw).message_id, "rewritten@x")
+    end
+
+    %w[log enforce].each do |mode|
+      it "takes a changed subject and footer on an exact return in #{mode} once" do
+        run_job
+        msg = draft.sent_message
+        old_time = msg.sent_at
+        raw = submitted.first.sub("original subject", "delivered") + "\r\nfooter"
+        expect { incoming(raw, mode) }.not_to change(Message, :count)
+        expect(msg.reload).to have_attributes(state: "sent", subject: "Re: delivered", sent_at: old_time,
+                                               body: MailParts.new(Mail.new(raw)).archive_body,
+                                               created_at: Mail.new(raw).date.utc, mailing_lists: [ list ])
+        expect(msg.mentioned_aliases.pluck(:email)).to include("other@example.com")
+        expect(OutgoingAttempt.sole.returned_at).to be_present
+        expect { incoming(raw.sub("footer", "second"), mode) }.not_to change { msg.reload.attributes }
+      end
+
+      it "matches a short rewrite after deletion in #{mode} and adopts merged siblings" do
+        draft.update!(body: "ok")
+        run_job
+        msg = draft.sent_message
+        allow_any_instance_of(Identity).to receive(:revoke_remotely)
+        AccountDeletionService.new(user).call
+        child, sibling = Array.new(2) { create(:message, reply_to_message_id: "rewritten@x") }
+        merge = TopicMergeService.new(source_topic: child.topic, target_topic: sibling.topic, merged_by: create(:user, admin: true))
+        expect(merge.call).to be_success
+        2.times { incoming(rewritten(submitted.first), mode) }
+        expect(msg.reload).to have_attributes(state: "sent", message_id: "rewritten@x")
+        expect(child.reload).to have_attributes(reply_to_id: msg.id, topic_id: msg.topic_id)
+        expect(sibling.reload).to have_attributes(reply_to_id: msg.id, topic_id: msg.topic_id)
+      end
+
+      it "leaves a pending id alone on an untrusted return in #{mode}" do
+        run_job
+        msg = draft.sent_message
+        expect { incoming(submitted.first, mode, dkim: "wrong.example", failed: true) }
+          .not_to change { [ msg.reload.attributes, msg.mailing_list_ids ] }
+      end
+    end
+
+    it "preserves file ids and stores archive bytes, sizes and type parameters" do
+      draft.update!(body: "  ")
+      create(:draft_attachment, outgoing_draft: draft, file_name: "a.patch", content_type: "text/plain", content: "diff --git a/x b/x\r\n")
+      run_job
+      msg = draft.sent_message
+      file = msg.attachments.sole
+      raw = rewritten(submitted.first)
+      parts = MailParts.new(Mail.new(raw))
+      bytes = parts.decode(parts.files.sole.part, binary: true)
+      incoming(raw)
+      expect(msg.reload).to be_sent
+      expect(file.reload).to have_attributes(content_type: parts.files.sole.type, decoded_body: bytes, byte_size: bytes.bytesize)
+      expect(msg.body).to eq(parts.archive_body)
+    end
+
+    it "rejects changed file bytes even with the original id" do
+      create(:draft_attachment, outgoing_draft: draft, file_name: "a.patch", content_type: "text/plain", content: "one")
+      run_job
+      raw = submitted.first
+      mail = Mail.new(raw)
+      mail.attachments.first.body = Base64.strict_encode64("two")
+      incoming(mail.encoded, failed: true)
+      expect(draft.sent_message.reload).to be_pending
+    end
+
+    %i[date parent sender list].each do |change|
+      it "refuses an exact delivery with the wrong #{change}" do
+        run_job
+        raw = submitted.first
+        case change
+        when :date then raw = raw.sub(/^Date: .+$/, "Date: #{2.days.from_now.rfc2822}\r")
+        when :parent then raw = raw.sub("In-Reply-To: <parent@x>", "In-Reply-To: <wrong@x>")
+        when :sender then raw = raw.sub("alice@example.com", "other@example.com")
+        when :list then list.update!(post_address: "different@example.org")
+        end
+        incoming(raw, failed: true)
+        expect(draft.sent_message.reload).to be_pending
+        expect(OutgoingAttempt.sole.returned_at).to be_nil
+      end
+    end
+
+    it "rolls back the confirmation and the attempt together, and checks proof again on retry" do
+      run_job
+      msg = draft.sent_message
+      allow(TopicLinks).to receive(:sync_mentions!).and_raise("interrupted")
+      incoming(submitted.first, failed: true)
+      expect(msg.reload).to be_pending
+      expect(OutgoingAttempt.sole.returned_at).to be_nil
+      expect(msg.mailing_lists).to be_empty
+      allow(TopicLinks).to receive(:sync_mentions!).and_call_original
+      id = ImapAttempt.unresolved.sole.id
+      invalid = ListMail::Check.new(mode: "log", keys: [ "other" ])
+      expect(ImapIdleRunner.new(label: "INBOX", client: @client, check: invalid).retry_mail(id)).to eq(:failed)
+      expect(msg.reload).to be_pending
+      expect(ImapIdleRunner.new(label: "INBOX", client: @client, check: list_mail_check("log")).retry_mail(id)).to eq(:import)
+      expect(msg.reload).to be_sent
+      expect(ImapAttempt.unresolved).to be_empty
+    end
+
+    it "retains only the reservation after the preflight window" do
+      run_job
+      incoming(submitted.first)
+      expect(OutgoingAttempt.sole.content).to be_present
+      travel 31.days do
+        ResetStaleSendingDraftsJob.perform_now
+        expect(OutgoingAttempt.sole.content).to be_nil
+        expect(OutgoingAttempt.sole.rfc_message_id).to eq(Mail.new(submitted.first).message_id)
+      end
+    end
+
+    it "rejects a second spelling of an occupied id" do
+      run_job
+      duplicate = create(:message, message_id: Mail.new(submitted.first).message_id)
+      incoming(submitted.first, failed: true)
+      expect(draft.sent_message.reload).to be_pending
+      expect(duplicate.reload.mailing_lists).to be_empty
+    end
+
+    %i[footer subject].each do |change|
+      it "imports a rewrite with a different #{change} separately" do
+        draft.update!(body: "A long enough message to match under the previous reading of mail.")
+        run_job
+        raw = rewritten(submitted.first)
+        incoming(change == :footer ? raw + "footer" : raw.sub("original subject", "other"))
+        expect(draft.sent_message.reload).to be_pending
+        expect(Message.find_by!(message_id: "rewritten@x")).to be_sent
+      end
+    end
+
+    %i[before after discarded different].each do |order|
+      it "counts matching original ids once per send (#{order})" do
+        run_job
+        first = draft.sent_message
+        other = draft.dup
+        other.body = "other" if order == :different
+        other.update!(status: "sending", sending_started_at: Time.current, sent_at: nil,
+                      sent_message_id: nil, rfc_message_id: nil)
+        allow(Gmail::SendClient).to receive(:send_raw) do |_, raw|
+          submitted << raw
+          incoming(rewritten(raw)) if order == :before
+          raise Gmail::UncertainError if order == :discarded
+        end
+        described_class.perform_now(other.id, other.send_generation)
+        other.reload
+        other.destroy! if order == :discarded
+        incoming(rewritten(submitted.first)) unless order == :before
+        expect(first.reload.pending?).to eq(order != :different)
+        expect(other.sent_message.reload).to be_pending if other.sent_message
+      end
+    end
   end
 end

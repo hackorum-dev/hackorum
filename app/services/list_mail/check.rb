@@ -63,8 +63,12 @@ module ListMail
 
     def archived?(incoming, lists)
       message_id = MessageIdNormalizer.normalize(incoming.message_id)
-      message = message_id.present? && Message.find_by(message_id: message_id)
-      message && !message.pending? && (lists.map(&:id) - message.mailing_list_ids).empty?
+      return false if message_id.blank?
+      messages = OutgoingAttempt.messages(message_id).limit(2).to_a
+      return false unless messages.one?
+
+      message = messages.first
+      !message.pending? && (lists.map(&:id) - message.mailing_list_ids).empty?
     end
   end
 end

@@ -100,6 +100,24 @@ RSpec.describe OrphanReplyLinker do
   end
 
   describe ".link" do
+    it "propagates deadlocks so the import can retry" do
+      parent = create(:message)
+      child = create(:message, reply_to_message_id: parent.message_id)
+      allow(child).to receive(:update_columns).and_raise(ActiveRecord::Deadlocked)
+      expect { described_class.link(child, parent) }.to raise_error(ActiveRecord::Deadlocked)
+    end
+
+    it "uses the current topic when the child moved after enumeration" do
+      parent = create(:message)
+      child = create(:message, reply_to_message_id: parent.message_id)
+      target = create(:message)
+      merge = TopicMergeService.new(source_topic: child.topic, target_topic: target.topic, merged_by: create(:user, admin: true))
+      expect(merge.call).to be_success
+      expect(described_class.link(child, parent)).to be(true)
+      expect(child.reload).to have_attributes(reply_to_id: parent.id, topic_id: parent.topic_id)
+      expect(target.reload.topic_id).to eq(parent.topic_id)
+    end
+
     it "only sets the parent when both are in one topic" do
       topic = create(:topic)
       parent = create(:message, topic: topic)

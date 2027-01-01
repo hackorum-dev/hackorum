@@ -26,6 +26,17 @@ RSpec.describe "mail:refused and mail:accept" do
     expect(imap.mails("Accepted").size).to eq(1)
   end
 
+  it "keeps the original in Refused on a pending id" do
+    pending = create(:message, message_id: "<a@example.com>", state: "pending")
+    imap.deliver("Refused", list_mail(mark: true))
+    expect {
+      expect { accept("MAIL_UID" => "1", "LIST" => "pgsql-hackers") }.to raise_error(SystemExit)
+    }.to output(/not imported/).to_stderr
+    expect(imap.mails("Refused").size).to eq(1)
+    expect(pending.reload).to be_pending
+    expect(pending.mailing_lists).to be_empty
+  end
+
   it "fails with the reason" do
     imap.deliver("Refused", list_mail(id: nil))
     [ [ { "MAIL_UID" => "1x", "LIST" => "pgsql-hackers" }, /MAIL_UID/ ],

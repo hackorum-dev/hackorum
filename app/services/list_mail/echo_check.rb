@@ -46,7 +46,7 @@ module ListMail
       return [ :author ] unless verdict.trusted_author
       list = verdict.lists.sole
       return [ :list ] unless message.mailing_lists.include?(list) && (@check.enforce? || incoming.addressed_lists.include?(list))
-      return [ :recipient ] unless recipient?(message, list)
+      return [ :recipient ] unless Outgoing::EchoMatch.recipient?(message, list)
       return [ :sender ] unless incoming.from_addresses.sole.casecmp?(message.sender.email)
 
       parent = MessageIdNormalizer.normalize(message.reply_to_message_id)
@@ -54,17 +54,9 @@ module ListMail
         parent == MessageIdNormalizer.normalize(incoming.mail.in_reply_to)
       return [ :date ] unless incoming.within_send_window?(message.sent_at)
 
-      expected = Outgoing::EchoContent.legacy(message)
+      expected = Outgoing::EchoContent.expected(message)
       actual = Outgoing::EchoContent.from_mail(incoming.mail, MailParts.new(incoming.mail))
       Outgoing::EchoContent.differences(expected, actual)
-    end
-
-    def recipient?(message, list)
-      return false if list.post_address.blank? || message.sent_to_address.blank?
-
-      Mail::AddressList.new(message.sent_to_address).addresses.any? { |a| a.address.casecmp?(list.post_address) }
-    rescue Mail::Field::ParseError
-      false
     end
 
     def fail_check(reason)

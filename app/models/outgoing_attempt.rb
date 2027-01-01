@@ -8,6 +8,14 @@ class OutgoingAttempt < ApplicationRecord
     end
   end
 
+  def self.clear_old_evidence!
+    resolved = where.not(returned_at: nil)
+    resolved.where.not(content: nil).where.not(message_id: Message.where(sent_at: 30.days.ago..).select(:id))
+            .update_all(content: nil)
+    resolved.where.not(send_digest: nil).where.not(draft_id: OutgoingDraft.where(status: %w[idle sending]).select(:id))
+            .update_all(send_digest: nil)
+  end
+
   def self.for_id(value)
     where(rfc_message_id: MessageIdNormalizer.normalize(value))
   end
@@ -43,31 +51,32 @@ class OutgoingAttempt < ApplicationRecord
         override: !Rails.env.production? || Hackorum.staging?)
   end
 
-  def self.record_return!(id, incoming, parts, list)
-    return if list.post_address.blank?
+  # Account deletion locks the account before touching drafts and aliases.
+  def self.lock_owners(id)
+    drafts = OutgoingDraft.where(id: for_id(id).where(returned_at: nil).select(:draft_id))
+    User.where(id: drafts.select(:user_id)).order(:id).lock("FOR SHARE").load
+  end
 
-    attempts = for_id(id).where(returned_at: nil, message_id: nil).lock.to_a
-    return if attempts.empty?
-
-    actual = Outgoing::EchoContent.from_mail(incoming.mail, parts)
-    parent = MessageIdNormalizer.normalize(incoming.mail.in_reply_to)
-    match = attempts.find do |attempt|
-      attempt.submitted_at && attempt.sender == incoming.from_addresses.sole.downcase &&
-        attempt.recipients.include?(list.post_address.downcase) && parent.present? &&
-        parent == attempt.in_reply_to && Message.exists?(attempt.parent_id) &&
-        incoming.within_send_window?(attempt.submitted_at) &&
-        Outgoing::EchoContent.differences(attempt.content, actual).empty?
-    end
+  def self.record_return!(id, echo)
+    attempts = for_id(id).where(returned_at: nil).lock
+    match = attempts.detect { |attempt| echo.matches_attempt?(attempt) }
     return unless match
 
     draft = OutgoingDraft.lock.find_by(id: match.draft_id)
     if draft&.idle? && MessageIdNormalizer.normalize(draft.rfc_message_id) == id && match.unchanged?(draft)
       draft.finish_send!
     end
-    changes = { returned_at: Time.current, content: nil, sender: nil, recipients: nil,
-                in_reply_to: nil, parent_id: nil, identity_id: nil }
-    changes[:send_digest] = nil unless draft&.active?
-    for_id(id).update_all(changes)
+    settle!(id, keep_digest: draft&.active?)
+  end
+
+  # Retries share the reservation. Only the linked submission can be needed for preflight.
+  def self.settle!(id, keep_digest: false)
+    attempts = for_id(id)
+    changes = { returned_at: Time.current, sender: nil, recipients: nil, in_reply_to: nil, parent_id: nil, identity_id: nil }
+    changes[:send_digest] = nil unless keep_digest
+    attempts.where(returned_at: nil).update_all(changes)
+    recent = Message.where(id: attempts.select(:message_id), sent_at: 30.days.ago..).select(:id)
+    attempts.where(message_id: nil).or(attempts.where.not(message_id: recent)).update_all(content: nil)
   end
 
   def unchanged?(draft)

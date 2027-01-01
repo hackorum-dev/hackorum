@@ -1,8 +1,17 @@
 module Outgoing
   # The submitted MIME and the delivery must go through the same archive decoder.
   class EchoContent
+    def self.expected(message)
+      if OutgoingAttempt.connection.data_source_exists?(:outgoing_attempts)
+        attempt = OutgoingAttempt.find_by(message_id: message.id)
+        return attempt.content if attempt
+      end
+      legacy(message)
+    end
+
     def self.legacy(message)
-      files = message.attachments.order(:id).to_a
+      files = message.attachments.order(:id).limit(PatchPathExtractor::MAX_FILES + 1).to_a
+      return if files.size > PatchPathExtractor::MAX_FILES
       return if files.any? { |file| file.file_name.blank? || file.body.blank? || !MailParts.valid_base64?(file.body) }
 
       mail = Mail.new

@@ -99,12 +99,12 @@ module TopicLinks
     end
   end
 
-  def sync_mentions!(message_ids)
+  def sync_mentions!(message_ids, preserve: false)
     ids = Array(message_ids).uniq
     return if ids.empty?
 
     TopicLink.transaction do
-      TopicLink.where(kind: "mention", ref_type: "Message", ref_id: ids).delete_all
+      TopicLink.where(kind: "mention", ref_type: "Message", ref_id: ids).delete_all unless preserve
       sources = Message.joins(:topic).merge(Topic.active).where(id: ids).select(:id, :topic_id, :body).to_a
       wanted = sources.to_h { |m| [ m.id, MessageLinks.message_ids(m.body) ] }
       tokens = sources.to_h { |m| [ m.id, MessageLinks.commit_tokens(m.body) ] }

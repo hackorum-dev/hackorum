@@ -51,7 +51,7 @@ module Imap
           lists.drop(1).each { |list| MessageMailingList.find_or_create_by!(message: message, mailing_list: list) }
         end
         if expected && !@check.enforce?
-          existing = message || Message.find_by(message_id: MessageIdNormalizer.normalize(incoming.message_id))
+          existing = message || OutgoingAttempt.messages(incoming.message_id).limit(2).to_a.presence&.sole
           action = :missed unless existing&.mailing_list_ids&.include?(expected.id)
         end
         action = :check_failed unless verdict

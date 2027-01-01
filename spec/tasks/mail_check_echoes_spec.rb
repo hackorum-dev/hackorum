@@ -69,6 +69,16 @@ RSpec.describe "mail:check_echoes" do
     expect(queries.grep(/\b(UPDATE|DELETE|INSERT)\b/i)).to be_empty
   end
 
+  it "checks the submission after confirmation, never the corrected mail against itself" do
+    sent.update_columns(state: Message::STATE_PENDING, body: "before", subject: "original")
+    EmailIngestor.new.ingest_raw(delivery, mailing_list: list, verified_list: list, trust_date: true)
+    expect(sent.reload).to be_sent
+    expect(sent.body.strip).to eq("Body")
+    fails("subject=1 text=1")
+    OutgoingAttempt.sole.update_columns(content: nil)
+    fails("evidence=1")
+  end
+
   it "requires production, a key and a positive example" do
     expect(imap).not_to receive(:examine)
     allow(Hackorum).to receive(:staging?).and_return(true)

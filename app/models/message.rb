@@ -64,13 +64,13 @@ class Message < ApplicationRecord
   def recompute_patch_paths!
     paths = PatchPathExtractor.call(self)
     transaction do
-      patch_submission_files.delete_all
+      current = patch_submission_files.pluck(:path)
+      patch_submission_files.where(path: current - paths).delete_all
+      paths -= current
       if paths.any?
         PatchSubmissionFile.insert_all(paths.map { |p| { message_id: id, path: p } })
       end
     end
-    # delete_all marks the association loaded with a stale empty target;
-    # insert_all is raw SQL and never updates it, so drop the cache.
     patch_submission_files.reset
   end
 
