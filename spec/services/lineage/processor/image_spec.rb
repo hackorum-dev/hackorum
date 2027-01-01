@@ -2,10 +2,10 @@ require "rails_helper"
 
 # the real image with a fake model, for both engines: TRIAGE_TEST_IMAGE=hackorum-triage [ENGINE=docker] bundle exec rspec ...
 # After a change of the codex version: check the tools it offers, then update config/lineage/codex.tools.json.
-RSpec.describe Lineage::Processor::Wiring, "in the triage image", :triage_user do
+RSpec.describe Lineage::Processor::Wiring, "in the triage image", :triage_user,
+  skip: ("set TRIAGE_TEST_IMAGE to run the image test" unless ENV["TRIAGE_TEST_IMAGE"]) do
   # not under /tmp, which commands of the agent can write; short, for the proxy socket
   around do |example|
-    skip "set TRIAGE_TEST_IMAGE to run the image test" unless ENV["TRIAGE_TEST_IMAGE"]
     Dir.mktmpdir("image", "/var/tmp") do |dir|
       @root = File.realpath(dir)
       example.run
