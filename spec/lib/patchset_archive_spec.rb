@@ -61,6 +61,18 @@ RSpec.describe PatchsetArchive do
       expect(names.uniq.size).to eq(names.size)
     end
 
+    it "has no name with control characters or a leading dash" do
+      create(:attachment, :patch_file, message: patch_message, file_name: "--unsafe\e[31m\n-v1.patch")
+
+      names = []
+      Zlib::GzipReader.wrap(StringIO.new(result[:data])) do |gz|
+        Gem::Package::TarReader.new(gz) { |tar| tar.each { |e| names << e.full_name } }
+      end
+
+      expect(names).to include("unsafe[31m-v1.patch")
+      expect(names.grep(/\A-|[[:cntrl:]]/)).to be_empty
+    end
+
     it "keeps an empty patch as an empty file" do
       create(:attachment, :patch_file, message: patch_message, file_name: "0003-empty.patch", body: "")
       create(:attachment, :patch_file, message: patch_message, file_name: "0004-null.patch", body: nil)

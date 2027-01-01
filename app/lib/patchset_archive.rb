@@ -50,10 +50,11 @@ class PatchsetArchive
     }.compact.to_json
   end
 
-  # tar entry names come from mail: no paths, at most 100 bytes (ustar
-  # without prefix), unique so extraction does not overwrite
+  # tar entry names come from mail: no paths, no control characters, nothing
+  # that a shell glob turns into an option, at most 100 bytes (ustar without
+  # prefix), unique so extraction does not overwrite
   def self.entry_name(file_name, idx, used)
-    name = File.basename(file_name.to_s.tr("\\", "/")).delete("\0")
+    name = File.basename(file_name.to_s.tr("\\", "/")).scrub("").gsub(/[[:cntrl:]]/, "").sub(/\A-+/, "")
     name = "patch-#{idx + 1}.patch" if [ "", ".", ".." ].include?(name)
     name = truncate_name(name)
     candidate = name
