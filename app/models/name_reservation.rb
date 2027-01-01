@@ -2,7 +2,7 @@
 
 class NameReservation < ApplicationRecord
   RESERVED_NAMES = %w[global receiver app noreply postmaster dmarc mailer-daemon].freeze
-  ROLE_NAMES = %w[abuse admin contact hostmaster info security support webmaster].freeze
+  ROLE_NAMES = %w[abuse admin administrator contact hostmaster info root security ssladmin support webmaster].freeze
 
   validates :name, presence: true, uniqueness: true
   validates :owner_type, presence: true

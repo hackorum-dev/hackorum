@@ -189,7 +189,7 @@ RSpec.describe "API v1 notes", type: :request do
     end
 
     it "says when the body was changed and names an editor who is not the author" do
-      admin = create(:user, username: "root", admin: true)
+      admin = create(:user, username: "moderator", admin: true)
       untouched = note(global: true)
       own = note(at: start + 1.minute, global: true, body: "first")
       own.note_edits.create!(editor: author, body: "first")
@@ -200,7 +200,7 @@ RSpec.describe "API v1 notes", type: :request do
       expect(notes_as(outsider)).to eq([ untouched.id, own.id, moderated.id ])
 
       expect(data.map { |row| row["edited"] }).to eq([ false, true, true ])
-      expect(data.map { |row| row["last_editor"] }).to eq([ nil, nil, { "name" => "root" } ])
+      expect(data.map { |row| row["last_editor"] }).to eq([ nil, nil, { "name" => "moderator" } ])
       expect(response.body).not_to include("before")
     end
 

@@ -41,6 +41,13 @@ RSpec.describe NameReservation, type: :model do
       expect { described_class.reserve!(name: "info", owner: create(:user)) }.not_to raise_error
     end
 
+    it "refuses the names that look like the operator of the site" do
+      %w[administrator Root ssladmin].each do |name|
+        expect(build(:user, username: name).tap(&:valid?).errors[:username]).to include("is reserved")
+        expect(build(:team, name: name).tap(&:valid?).errors[:name]).to include("is reserved")
+      end
+    end
+
     it "leaves an existing holder of a role name alone" do
       user = create(:user)
       user.update_columns(username: "admin")
