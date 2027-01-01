@@ -39,14 +39,57 @@ RSpec.describe Triage::Queue do
     expect(described_class.next).to eq([ fresh, "first" ])
   end
 
-  it "bug threads come from classification states" do
-    topic = create(:topic)
-    create(:message, topic:)
-    create(:classification_state, topic:, kind: "bug")
-    other = bug_thread
-    ClassificationState.where(topic_id: other.id).update_all(kind: "refactor")
-    expect(described_class.phase_scope("first")).to include(topic)
-    expect(described_class.phase_scope("first")).not_to include(other)
+  describe "who called it a bug" do
+    def run_says(topic, **attrs)
+      ClassificationRun.where(topic_id: topic.id).update_all(attrs)
+    end
+
+    def first = described_class.phase_scope("first").to_a
+    def waiting = described_class.waiting_for_admin.to_a
+
+    it "takes a thread if the current values and the run say bug" do
+      topic = bug_thread
+      run_says(topic, not_a_bug: nil)
+      expect([ first, waiting ]).to eq([ [ topic ], [] ])
+    end
+
+    it "takes no thread that only a person called a bug" do
+      no_run = bug_thread
+      ClassificationState.where(topic_id: no_run.id).update_all(classification_run_id: nil)
+      other_kind = bug_thread(last_at: 2.days.ago)
+      run_says(other_kind, kind: "refactor")
+      not_a_bug = bug_thread(last_at: 3.days.ago)
+      run_says(not_a_bug, not_a_bug: true)
+      failed = bug_thread(last_at: 4.days.ago)
+      run_says(failed, status: "failed")
+      expect([ first, waiting ]).to eq([ [], [ no_run, other_kind, not_a_bug, failed ] ])
+    end
+
+    it "takes a thread again when it is changed back to bug" do
+      topic = bug_thread
+      user = create(:user)
+      review = ->(kind) { Classify::Review.new(topic:, user:).save!(lock_version: nil, attrs: { "kind" => kind }, node: nil) }
+      review.call("refactor")
+      expect([ first, waiting ]).to eq([ [], [] ])
+      review.call("bug")
+      expect([ first, waiting ]).to eq([ [ topic ], [] ])
+    end
+
+    it "does not queue a thread because an admin edits it" do
+      topic = bug_thread(tags: %w[refactor])
+      Classify::Review.new(topic:, user: create(:user, admin: true)).save!(lock_version: nil, attrs: { "kind" => "bug" }, node: nil)
+      expect([ first, waiting ]).to eq([ [], [ topic ] ])
+    end
+
+    it "does not wait for an admin with a run, a commit, an open request or a merge" do
+      threads = Array.new(4) { bug_thread }
+      ClassificationState.update_all(classification_run_id: nil)
+      create(:triage_run, topic: threads[0], status: "failed")
+      create(:commit_topic, topic: threads[1])
+      described_class.requeue!(threads[2])
+      threads[3].update!(merged_into_topic_id: create(:topic).id)
+      expect(waiting).to eq([])
+    end
   end
 
   it "serves the oldest request first" do

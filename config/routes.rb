@@ -33,6 +33,7 @@ Rails.application.routes.draw do
     end
     resources :triage_runs, only: [ :index, :show ] do
       post :requeue, on: :member
+      post :queue_topic, on: :collection
     end
     resources :triage_holds, only: :index, param: :topic_id do
       post :release, on: :member

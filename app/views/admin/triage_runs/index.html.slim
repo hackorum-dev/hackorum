@@ -40,6 +40,25 @@
       |  /
       = link_to "clear", admin_triage_runs_path(filters.slice(:sort))
 
+  - if @waiting.any?
+    h2 Waiting for an admin
+    p Bug threads that the queue does not take on its own, because the classification run did not say bug.
+    table.email-table
+      thead
+        tr
+          th Thread
+          th Bug by
+          th
+      tbody
+        - @waiting.each do |topic|
+          - edit = @bug_makers[topic.id]
+          tr
+            td = link_to topic.title, topic_path(topic)
+            td = edit ? "#{wiki_user_name(edit.user)}, #{absolute_time_display(edit.created_at)}" : "no recorded edit"
+            td = button_to "Queue", queue_topic_admin_triage_runs_path, method: :post, params: { topic_id: topic.id, waiting_page: @waiting.current_page }, class: "button-secondary button-small", form: { data: { turbo_confirm: "Queue this thread for a triage run?" } }
+    = paginate @waiting, param_name: :waiting_page
+    h2 Runs
+
   table.email-table
     thead
       tr

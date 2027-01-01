@@ -5,6 +5,7 @@ class Admin::TriageRunsController < Admin::BaseController
   LOG_TAIL = 20_000
   LOGS = %w[logs/agent-events.txt logs/agent-stderr.txt].freeze
   SORTS = { "duration" => "duration_s DESC NULLS LAST, id DESC", "tokens" => "input_tokens DESC NULLS LAST, id DESC" }.freeze
+  WAITING_PER_PAGE = 100
   HELD_FILTERS = %w[security none].freeze
 
   def active_admin_section
@@ -29,7 +30,17 @@ class Admin::TriageRunsController < Admin::BaseController
     @status_counts = TriageRun.group(:status).count
     @held_counts = TriageRun.where.not(held: nil).group(:held).count
     @queue_counts = Triage::Queue.counts
+    @waiting = waiting_page(params[:waiting_page])
+    @bug_makers = WikiEdit.bug_makers(@waiting.map(&:id))
     @totals = TriageRun.pick(Arel.sql("sum(input_tokens), sum(cached_input_tokens), sum(output_tokens), avg(duration_s)"))
+  end
+
+  def queue_topic
+    back = admin_triage_runs_path(waiting_page: params[:waiting_page].to_s[/\A\d+\z/])
+    Triage::Queue.requeue!(Topic.find(params[:topic_id]), by: current_user)
+    redirect_to back, notice: "Thread queued"
+  rescue ArgumentError => e
+    redirect_to back, alert: e.message
   end
 
   def show
@@ -54,6 +65,12 @@ class Admin::TriageRunsController < Admin::BaseController
   end
 
   private
+
+  # the last page can go away while its threads are queued
+  def waiting_page(number)
+    page = Triage::Queue.waiting_for_admin.page(number).per(WAITING_PER_PAGE)
+    page.out_of_range? && page.total_pages.positive? ? page.page(page.total_pages).per(WAITING_PER_PAGE) : page
+  end
 
   def log_tail(body)
     tail = body.to_s.b.last(LOG_TAIL).force_encoding(Encoding::UTF_8).scrub

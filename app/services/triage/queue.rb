@@ -18,10 +18,7 @@ module Triage
 
       case phase
       when "first"
-        scope_topics
-          .where("NOT EXISTS (SELECT 1 FROM triage_runs r WHERE r.topic_id = topics.id)")
-          .where("NOT EXISTS (SELECT 1 FROM commit_topics ct WHERE ct.topic_id = topics.id)")
-          .order(Arel.sql("topics.last_message_at DESC NULLS LAST, topics.id DESC"))
+        untouched(ClassificationState.llm_bug_threads)
       when "requeue"
         Topic.active
              .joins("JOIN triage_requests q ON q.topic_id = topics.id AND q.triage_run_id IS NULL")
@@ -30,9 +27,19 @@ module Triage
       end
     end
 
-    def self.scope_topics
-      Topic.active.where(id: ClassificationState.bug_threads.select(:topic_id))
+    # bug only by the word of a person, an admin has to queue these
+    def self.waiting_for_admin
+      untouched(ClassificationState.bug_threads.where.not(id: ClassificationState.llm_bug_threads.select(:id)))
+        .where("NOT EXISTS (SELECT 1 FROM triage_requests q WHERE q.topic_id = topics.id AND q.triage_run_id IS NULL)")
     end
+
+    def self.untouched(states)
+      Topic.active.where(id: states.select(:topic_id))
+           .where("NOT EXISTS (SELECT 1 FROM triage_runs r WHERE r.topic_id = topics.id)")
+           .where("NOT EXISTS (SELECT 1 FROM commit_topics ct WHERE ct.topic_id = topics.id)")
+           .order(Arel.sql("topics.last_message_at DESC NULLS LAST, topics.id DESC"))
+    end
+    private_class_method :untouched
 
     def self.counts
       PHASES.to_h do |phase|

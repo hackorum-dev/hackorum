@@ -14,6 +14,8 @@ module TriageThreads
     topic.reload.update_columns(last_message_at: last_at)
     Classify::Setup.call!
     classify_topic(topic, tags)
+    run = create(:classification_run, topic:, kind: Classify.kind(tags), not_a_bug: tags.include?("not-a-bug"))
+    ClassificationState.where(topic_id: topic.id).update_all(classification_run_id: run.id)
     topic.reload
   end
 end

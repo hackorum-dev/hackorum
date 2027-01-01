@@ -39,6 +39,16 @@ class WikiEdit < ApplicationRecord
     time ? rows.where(arel_table[:created_at].gteq(time)) : rows
   }
 
+  # newest edit of each thread that made it a bug, by topic id
+  def self.bug_makers(topic_ids)
+    domain("classification").where(topic_id: topic_ids, kind: "edit").where(<<~SQL.squish)
+      wiki_edits.diff->'not_a_bug'->>1 IS DISTINCT FROM 'true'
+      AND (wiki_edits.diff->'kind'->>1 = 'bug'
+           OR (wiki_edits.diff->'kind' IS NULL AND wiki_edits.diff->'not_a_bug'->>0 = 'true'))
+    SQL
+      .select("DISTINCT ON (wiki_edits.topic_id) wiki_edits.*").order(:topic_id, id: :desc).includes(:user).index_by(&:topic_id)
+  end
+
   def human?
     HUMAN_KINDS.fetch(domain, []).include?(kind)
   end

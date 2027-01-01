@@ -7,6 +7,9 @@ RSpec.describe "Admin::TriageRuns", type: :request do
     expect(response).to redirect_to(root_path)
     post requeue_admin_triage_run_path(create(:triage_run))
     expect(response).to redirect_to(root_path)
+    post queue_topic_admin_triage_runs_path(topic_id: create(:topic).id)
+    expect(response).to redirect_to(root_path)
+    expect(TriageRequest.count).to eq(0)
   end
 
   describe "as admin" do
@@ -34,6 +37,79 @@ RSpec.describe "Admin::TriageRuns", type: :request do
       expect(response.body).to include("Crash in foo", "Secure thread", "Broken run", "4321", "schema")
       expect(response.body).to include("requeue:", "first:", "remaining", "failed: 1", "done: 2", "held security: 1")
       expect(response.body.index("Crash in foo")).to be < response.body.index("Secure thread")
+    end
+
+    describe "threads that wait for an admin" do
+      let!(:topic) do
+        create(:topic, title: "Called a bug by hand").tap { |t| create(:classification_state, topic: t, kind: "bug") }
+      end
+
+      def row
+        get admin_triage_runs_path
+        Nokogiri::HTML(response.body).css("tr").find { |tr| tr.text.include?(topic.title) }&.text
+      end
+
+      def edited(by:, **diff)
+        create(:wiki_edit, domain: "classification", kind: "edit", topic:, user: by, diff: diff.stringify_keys)
+      end
+
+      it "names the newest edit that made it a bug" do
+        edited(by: create(:user, username: "first"), kind: [ nil, "bug" ])
+        edited(by: create(:user, username: "second"), not_a_bug: [ true, false ])
+        edited(by: create(:user, username: "third"), not_a_bug: [ false, true ])
+        edited(by: create(:user, username: "fourth"), kind: [ "bug", "refactor" ], not_a_bug: [ true, false ])
+        create(:wiki_edit, domain: "classification", kind: "agree", topic:, user: create(:user, username: "fifth"))
+        text = row
+        expect(text).to include("second, ")
+        expect(text).not_to match(/first|third|fourth|fifth/)
+        edited(by: create(:user, username: "seventh"), kind: [ nil, "bug" ], not_a_bug: [ false, true ])
+        expect(row).to include("second, ")
+
+        edited(by: create(:user, username: "sixth"), kind: [ "refactor", "bug" ], not_a_bug: [ false, false ])
+        expect(row).to include("sixth, ")
+      end
+
+      it "says so if there is no such edit or no name" do
+        expect(row).to include("no recorded edit")
+        user = create(:user, username: nil)
+        edited(by: user, kind: [ nil, "bug" ])
+        expect(row).to include("someone, ")
+      end
+
+      it "queues a thread with the button" do
+        post queue_topic_admin_triage_runs_path(topic_id: topic.id)
+        expect(response).to redirect_to(admin_triage_runs_path)
+        expect(TriageRequest.open.sole).to have_attributes(topic_id: topic.id, requested_by_id: admin.id)
+        expect(row).to be_nil
+      end
+
+      it "refuses a merged thread" do
+        topic.update!(merged_into_topic: create(:topic))
+        post queue_topic_admin_triage_runs_path(topic_id: topic.id)
+        expect(flash[:alert]).to be_present
+        expect(TriageRequest.count).to eq(0)
+      end
+
+      it "has pages of its own" do
+        older = create(:topic, title: "Older one", last_message_at: 1.year.ago)
+        create(:classification_state, topic: older, kind: "bug")
+        topic.update_columns(last_message_at: Time.current)
+        stub_const("Admin::TriageRunsController::WAITING_PER_PAGE", 1)
+        runs = TriageRun.count
+        get admin_triage_runs_path
+        expect(response.body).to include("Called a bug by hand", "waiting_page=2")
+        expect(response.body).not_to include("Older one")
+
+        get admin_triage_runs_path(waiting_page: 2)
+        expect(response.body).to include("Older one")
+        expect(response.body).not_to include("Called a bug by hand")
+        expect(response.body.scan(%r{href="/admin/triage_runs/\d+"}).size).to eq(runs)
+
+        post queue_topic_admin_triage_runs_path(topic_id: older.id, waiting_page: 2)
+        expect(response).to redirect_to(admin_triage_runs_path(waiting_page: 2))
+        follow_redirect!
+        expect(response.body).to include("Called a bug by hand")
+      end
     end
 
     it "filters by status, phase and held" do

@@ -12,6 +12,9 @@ class ClassificationState < ApplicationRecord
   validate :not_a_bug_only_for_bug
 
   scope :bug_threads, -> { where(kind: "bug", not_a_bug: false) }
+  scope :llm_bug_threads, -> {
+    bug_threads.where(classification_run_id: ClassificationRun.done.where(kind: "bug").where("not_a_bug IS NOT TRUE").select(:id))
+  }
   scope :feature_threads, -> { where(kind: Classify::SIZED_KINDS) }
   scope :human, -> { where(human: true) }
   scope :hiding_bugs, -> { human.where.not(kind: "bug") }
