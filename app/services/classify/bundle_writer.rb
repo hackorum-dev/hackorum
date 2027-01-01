@@ -19,7 +19,7 @@ module Classify
     PLACEHOLDER_RE = /\{\{(\w+)\}\}/
     SEP = " > "
     MEMBERSHIP_SOURCES = { "seed" => "suggested by the automatic first pass", "llm" => "set by an earlier run",
-                           "human" => "set by an admin" }.freeze
+                           "human" => "set by a person" }.freeze
 
     def self.prompt_version
       Digest::SHA256.hexdigest(File.read(PROMPT_PATH) + File.read(SCHEMA_PATH))[0, 12]
