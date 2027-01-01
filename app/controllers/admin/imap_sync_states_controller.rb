@@ -5,10 +5,23 @@ class Admin::ImapSyncStatesController < Admin::BaseController
     :imap_sync
   end
 
+  def acknowledge
+    id = params[:message_id].to_s
+    return head :bad_request unless id.match?(/\A[1-9]\d{0,18}\z/)
+    return head :conflict unless MailEchoAcknowledgement.acknowledge(id, current_user)
+
+    redirect_to admin_imap_sync_states_path, notice: "Pending report acknowledged."
+  end
+
   def index
     @states = ImapSyncState.order(:mailbox_label)
     respond_to do |format|
       format.html do
+        @pending = MailEchoReport.outstanding.select(:id, :topic_id, :sent_at, :created_at)
+                                 .order(id: :desc).page(params[:pending_page].to_i.clamp(1, 1_000_000)).per(50)
+        @candidates = MailEchoReport.where(message_id: MailEchoReport.outstanding.select(:id))
+                                    .includes(:message, :candidate).order(id: :desc)
+                                    .page(params[:candidate_page].to_i.clamp(1, 1_000_000)).per(50)
         @page = params[:page].to_i.clamp(1, 1_000_000)
         @misses = ImapAttempt.unresolved.where(reason: "missed").count
         @failures = ImapAttempt.failures.count

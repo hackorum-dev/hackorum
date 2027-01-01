@@ -39,6 +39,7 @@ module Outgoing
           sent_via_identity_id: Identity.lock("FOR KEY SHARE").where(id: attempt.identity_id).pick(:id),
           sent_to_address:      rfc.recipient
         )
+        MailEchoReport.reconcile(pending)
         FeedEvents::Recorder.message_received(pending)
         files.each do |a|
           pending.attachments.create!(file_name: a.file_name, content_type: a.content_type, body: a.body)

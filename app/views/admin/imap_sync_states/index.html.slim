@@ -7,6 +7,40 @@
         h1.mb-0 IMAP Sync Status
         = link_to 'JSON', admin_imap_sync_states_path(format: :json), class: 'btn btn-sm btn-outline-secondary'
 
+      h2 Pending replies (#{@pending.total_count})
+      - if @pending.any?
+        table.table
+          thead
+            tr
+              th Message
+              th Sent (UTC)
+              th
+          tbody
+            - @pending.each do |message|
+              tr
+                td = link_to message.id, topic_path(message.topic_id, anchor: "message-#{message.id}")
+                td = (message.sent_at || message.created_at).utc.iso8601
+                td = button_to "Acknowledge", acknowledge_admin_imap_sync_states_path, params: { message_id: message.id }, data: { turbo_confirm: "Close the report for message #{message.id}? The mail will stay pending." }
+        = paginate @pending, param_name: :pending_page
+
+      - if @candidates.any?
+        h2 Unconfirmed deliveries
+        table.table
+          thead
+            tr
+              th Pending
+              th Delivery
+              th Imported (UTC)
+              th Reason
+          tbody
+            - @candidates.each do |row|
+              tr
+                td = link_to row.message_id, topic_path(row.message.topic_id, anchor: "message-#{row.message_id}")
+                td = link_to row.candidate_id, topic_path(row.candidate.topic_id, anchor: "message-#{row.candidate_id}")
+                td = row.created_at.utc.iso8601
+                td = row.reason
+        = paginate @candidates, param_name: :candidate_page
+
       h2 Failed mail (#{@failures})
       p Missed in log mode (#{@misses})
       - if @records.any?

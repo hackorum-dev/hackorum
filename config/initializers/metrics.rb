@@ -25,6 +25,22 @@ if Hackorum::Metrics.enabled?
     Yabeda.configure! unless Yabeda.already_configured?
   end
 
+  # Read active cases on each scrape. A per-process gauge would keep old labels after acknowledgement.
+  class Hackorum::Metrics::PendingReplies
+    def name = :hackorum_pending_reply
+    def type = :gauge
+    def docstring = "Unconfirmed delivery or overdue pending reply"
+
+    def values
+      MailEchoReport.alert_ids.to_h { |id| [ { message_id: id }, 1 ] }
+    rescue ActiveRecord::StatementInvalid, ActiveRecord::ConnectionNotEstablished => e
+      Rails.logger.warn("[metrics] pending replies unavailable: #{e.class}")
+      {}
+    end
+  end
+
+  Yabeda::Prometheus.registry.register(Hackorum::Metrics::PendingReplies.new)
+
   Yabeda.configure do
     group :hackorum do
       gauge :solid_queue_ready_jobs,     comment: "Jobs waiting in ready executions", aggregation: :most_recent

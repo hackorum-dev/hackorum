@@ -440,6 +440,20 @@ RSpec.describe SendOutgoingMessageJob, "submission records" do
       expect(duplicate.reload.mailing_lists).to be_empty
     end
 
+    it "reports an unmatched copy once and still confirms after acknowledgement" do
+      run_job
+      msg = draft.sent_message
+      raw = rewritten(submitted.first) + "footer"
+      2.times { incoming(raw) }
+      expect(MailEchoReport.sole).to have_attributes(message_id: msg.id, candidate_id: Message.find_by!(message_id: "rewritten@x").id)
+      MailEchoAcknowledgement.create!(message_id: msg.id, admin_id: create(:user, admin: true).id)
+      incoming(raw.sub("rewritten@x", "different@x"))
+      expect(MailEchoReport.count).to eq(1)
+      incoming(submitted.first)
+      expect(msg.reload).to be_sent
+      expect(MailEchoReport.outstanding).to be_empty
+    end
+
     %i[footer subject].each do |change|
       it "imports a rewrite with a different #{change} separately" do
         draft.update!(body: "A long enough message to match under the previous reading of mail.")
@@ -472,5 +486,22 @@ RSpec.describe SendOutgoingMessageJob, "submission records" do
         expect(other.sent_message.reload).to be_pending if other.sent_message
       end
     end
+  end
+
+  it "reports a rewritten return that beat completion" do
+    allow(Gmail::SendClient).to receive(:send_raw) do |_, raw|
+      submitted << raw.sub(Mail.new(raw).message_id, "early@x")
+      incoming(submitted.last, "enforce")
+    end
+    run_job
+    msg = draft.sent_message
+    copy = Message.find_by!(message_id: "early@x")
+    expect(msg).to be_pending
+    expect([ copy.sender.email, copy.reply_to_message_id ]).to eq([ msg.sender.email, msg.reply_to_message_id ])
+    expect(copy.created_at).to be_within(24.hours).of(msg.sent_at)
+    before = MailEchoReport.alert_ids
+    incoming(submitted.last, "enforce")
+    expect([ before, MailEchoReport.alert_ids, MailEchoReport.pluck(:message_id, :candidate_id) ])
+      .to eq([ [ msg.id ], [ msg.id ], [ [ msg.id, copy.id ] ] ])
   end
 end

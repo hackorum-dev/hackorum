@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2027_01_01_113000) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_114500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -621,6 +621,21 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_113000) do
     t.index ["topic_id"], name: "index_lineage_rechecks_on_topic_id"
   end
 
+  create_table "mail_echo_acknowledgements", force: :cascade do |t|
+    t.bigint "message_id", null: false
+    t.bigint "admin_id", null: false
+    t.datetime "created_at", null: false
+    t.index ["message_id"], name: "index_mail_echo_acknowledgements_on_message_id", unique: true
+  end
+
+  create_table "mail_echo_reports", force: :cascade do |t|
+    t.bigint "message_id", null: false
+    t.bigint "candidate_id", null: false
+    t.string "reason", null: false
+    t.datetime "created_at", null: false
+    t.index ["message_id", "candidate_id"], name: "index_mail_echo_reports_on_message_id_and_candidate_id", unique: true
+  end
+
   create_table "mailbox_addresses", force: :cascade do |t|
     t.bigint "mailbox_id", null: false
     t.string "local_part", null: false
@@ -731,6 +746,7 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_113000) do
     t.index ["created_at", "sender_id"], name: "index_messages_on_created_at_and_sender_id"
     t.index ["created_at", "topic_id"], name: "index_messages_on_created_at_and_topic_id"
     t.index ["created_at"], name: "index_messages_on_created_at"
+    t.index ["id"], name: "index_messages_pending", where: "((state)::text = 'pending'::text)"
     t.index ["is_patch_submission"], name: "index_messages_on_is_patch_submission", where: "(is_patch_submission = true)"
     t.index ["message_id"], name: "index_messages_on_message_id", using: :hash
     t.index ["reply_to_id"], name: "index_messages_on_reply_to_id"

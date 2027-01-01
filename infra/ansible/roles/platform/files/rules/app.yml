@@ -31,6 +31,10 @@ groups:
         for: 15m
         labels: { severity: warning }
         annotations: { summary: "{{ $labels.host }} more than 50 deferred mails" }
+      - alert: UnconfirmedReply
+        expr: hackorum_pending_reply > 0
+        labels: { severity: warning }
+        annotations: { summary: "{{ $labels.host }} pending reply {{ $labels.message_id }}, see /admin/imap_sync_states" }
       - alert: ImapFailures
         expr: hackorum_imap_failures > 0
         labels: { severity: warning }

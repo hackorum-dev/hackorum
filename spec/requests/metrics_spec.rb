@@ -55,6 +55,18 @@ RSpec.describe "GET /metrics with METRICS_ENABLED=1" do
     expect(response.body).to include("hackorum_imap_failures 1")
   end
 
+  it "removes acknowledged pending alerts from the next scrape" do
+    skip unless Hackorum::Metrics.enabled?
+    msg = create(:message, state: "pending")
+    MailEchoReport.create!(message_id: msg.id, candidate_id: create(:message).id, reason: "unmatched")
+    get "/metrics"
+    label = %(hackorum_pending_reply{message_id="#{msg.id}"})
+    expect(response.body).to include(label)
+    MailEchoAcknowledgement.create!(message_id: msg.id, admin_id: create(:user, admin: true).id)
+    get "/metrics"
+    expect(response.body).not_to include(label)
+  end
+
   it "exposes the list mail check, no refused number until the worker looked" do
     skip "run with METRICS_ENABLED=1 to exercise the exporter" unless Hackorum::Metrics.enabled?
     label = "INBOX-#{SecureRandom.hex(4)}" # the store keeps the values of earlier runs

@@ -60,7 +60,9 @@ Rails.application.routes.draw do
     end
     resources :person_merges, only: [ :index ]
     resources :email_changes, only: [ :index ]
-    resources :imap_sync_states, only: [ :index ]
+    resources :imap_sync_states, only: [ :index ] do
+      post :acknowledge, on: :collection
+    end
     resources :topic_merges, only: [ :index ]
     resources :topics, only: [] do
       resource :merge, controller: "topic_merges", only: [ :new, :create ] do

@@ -46,7 +46,7 @@ module Imap
           raise Invalid unless incoming.message_id.present?
           verified = expected if verdict&.trusted_author && lists.include?(expected)
           message = @ingestor.ingest_raw(raw, mailing_list: lists.first, trust_date: true, trusted_author: trusted,
-                                        verified_list: verified)
+                                        verified_list: verified, imap: true)
           raise Invalid unless message
           lists.drop(1).each { |list| MessageMailingList.find_or_create_by!(message: message, mailing_list: list) }
         end

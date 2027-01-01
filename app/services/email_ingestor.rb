@@ -11,7 +11,7 @@ class EmailIngestor
 
   # trusted_author: false for a From address that nothing proves. The mail then changes nothing for its owner.
   def ingest(raw_message, mailing_list:, fallback_threading: false, trust_date: false, update_existing: [],
-             trusted_author: true, verified_list: nil)
+             trusted_author: true, verified_list: nil, imap: false)
     incoming = ListMail::IncomingMail.new(raw_message)
     m = incoming.mail
     message_id = clean_reference(incoming.message_id)
@@ -123,6 +123,16 @@ class EmailIngestor
     OrphanReplyLinker.adopt_for(msg)
     TopicLinks.sync_mentions!([ msg.id ])
     OutgoingAttempt.record_return!(message_id, echo) if reserved && echo
+    if imap
+      reason = if reserved
+        "reserved"
+      elsif echo
+        "unmatched"
+      else
+        "unverified"
+      end
+      MailEchoReport.record(msg, incoming, reason)
+    end
 
     msg
   end

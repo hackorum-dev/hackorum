@@ -342,6 +342,17 @@ recipients, subject, text and files. In log mode To or Cc must include the marke
 Keep the old workers on a failed or incomplete scan or if matched is zero. Check
 the numeric ids privately. A send to the staging override cannot verify production.
 
+After the switch check `/admin/imap_sync_states` for pending replies, including those
+sent before the upgrade. UnconfirmedReply points to the pending message number.
+It fires when another copy could not be matched or the reply is over 24 hours old.
+Sends to the development and staging override do not get an overdue alert.
+
+Inspect the linked messages and any failed imports. For an import failure use
+`mail:retry` or `mail:ack` below. Acknowledge on the page closes only that pending
+report. It records the admin and time and leaves the mail pending. A matching
+delivery can still confirm it later. Neither mbox imports nor `mail:accept` can
+confirm a pending reply.
+
 ### Failed imports
 
 Give AllowLargeMail its own deploy. Push and deploy the preceding list mail check, CI changes,

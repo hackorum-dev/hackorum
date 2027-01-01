@@ -52,6 +52,49 @@ RSpec.describe "Admin::ImapSyncStates", type: :request do
     expect(ImapAttempt.count).to eq(0)
   end
 
+  it "acknowledges a single pending message and leaves import failures and mail alone" do
+    first, second = create_list(:message, 2, state: "pending", sent_at: 25.hours.ago, subject: "private subject")
+    candidate = create(:message)
+    MailEchoReport.create!(message_id: first.id, candidate_id: candidate.id, reason: "unmatched")
+    failure = ImapAttempt.create!(imap_sync_state: ImapSyncState.for_label, receiver: "test", folder: "INBOX",
+      uidvalidity: 1, uid: 3, attempts: 1, stage: "import", reason: "missing", failed_at: Time.current)
+
+    get admin_imap_sync_states_path
+    expect(response.body).to include("Pending replies (2)", "unmatched", "#message-#{candidate.id}")
+    expect(response.body).not_to include("private subject")
+    2.times { post acknowledge_admin_imap_sync_states_path, params: { message_id: first.id } }
+    expect(MailEchoAcknowledgement.sole).to have_attributes(message_id: first.id, admin_id: admin_user.id)
+    expect(first.reload).to be_pending
+    expect(ImapAttempt.failures.sole).to eq(failure)
+    get admin_imap_sync_states_path
+    expect(response.body).to include("Pending replies (1)", "#message-#{second.id}")
+    expect(response.body).not_to include("unmatched", "#message-#{candidate.id}")
+    post acknowledge_admin_imap_sync_states_path, params: { message_id: candidate.id }
+    expect(response).to have_http_status(:conflict)
+    expect(MailEchoAcknowledgement.count).to eq(1)
+  end
+
+  it "requires an admin to acknowledge" do
+    msg = create(:message, state: "pending")
+    admin_user.update_column(:admin, false)
+    post acknowledge_admin_imap_sync_states_path, params: { message_id: msg.id }
+    expect(response).not_to be_successful
+    expect(MailEchoAcknowledgement.count).to eq(0)
+  end
+
+  it "alerts once per case, including old rows, and skips overdue overrides" do
+    msg = create(:message, state: "pending", sent_at: 25.hours.ago)
+    allow(Rails.env).to receive(:production?).and_return(true)
+    allow(Hackorum).to receive(:staging?).and_return(false)
+    expect(MailEchoReport.alert_ids).to eq([ msg.id ])
+    OutgoingAttempt.create!(rfc_message_id: "override@x", message_id: msg.id, override: true)
+    expect(MailEchoReport.alert_ids).to be_empty
+    2.times { MailEchoReport.create!(message_id: msg.id, candidate_id: create(:message).id, reason: "unmatched") }
+    expect(MailEchoReport.alert_ids).to eq([ msg.id ])
+    post acknowledge_admin_imap_sync_states_path, params: { message_id: msg.id }
+    expect(MailEchoReport.alert_ids).to be_empty
+  end
+
   it 'renders HTML table' do
     ImapSyncState.create!(mailbox_label: 'INBOX')
     get "/admin/imap_sync_states"
