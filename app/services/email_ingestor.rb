@@ -140,6 +140,7 @@ class EmailIngestor
   def confirm(message, incoming, echo, id, body, date, list)
     old_date = message.created_at
     echo.resolve!(message)
+    MailRepair.create!(message_id: message.id, outcome: "confirmed")
     mail = incoming.mail
     message.update_columns(message_id: id, state: Message::STATE_SENT, created_at: date,
                            subject: MailParts.text(mail.subject).presence || "No title",

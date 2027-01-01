@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2027_01_01_122500) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_130000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -634,6 +634,25 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_122500) do
     t.string "reason", null: false
     t.datetime "created_at", null: false
     t.index ["message_id", "candidate_id"], name: "index_mail_echo_reports_on_message_id_and_candidate_id", unique: true
+  end
+
+  create_table "mail_rebuilds", id: :serial, force: :cascade do |t|
+    t.datetime "completed_at"
+  end
+
+  create_table "mail_repair_events", force: :cascade do |t|
+    t.bigint "message_id", null: false
+    t.string "action", null: false
+    t.string "reason"
+    t.string "approval"
+    t.datetime "created_at", null: false
+    t.index ["message_id"], name: "index_mail_repair_events_on_message_id"
+  end
+
+  create_table "mail_repairs", primary_key: "message_id", force: :cascade do |t|
+    t.string "outcome"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
   end
 
   create_table "mail_stats_refreshes", force: :cascade do |t|

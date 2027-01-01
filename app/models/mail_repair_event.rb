@@ -1,0 +1,2 @@
+class MailRepairEvent < ApplicationRecord
+end

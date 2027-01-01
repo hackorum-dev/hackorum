@@ -1,3 +1,5 @@
+MailRebuild.initialize_empty!
+
 require "base64"
 
 unless Rails.env.development?
