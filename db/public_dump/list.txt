@@ -94,6 +94,7 @@ private note_edits
 private note_mentions
 private note_tags
 private notes
+private outgoing_attempts
 private outgoing_drafts
 private page_load_stats
 private patchset_pairs

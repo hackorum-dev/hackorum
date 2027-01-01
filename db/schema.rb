@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_31_220000) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_113000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -800,6 +800,27 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_220000) do
     t.index ["message_id"], name: "index_notes_on_message_id"
     t.index ["topic_id"], name: "index_notes_on_topic_id"
     t.index ["topic_id"], name: "index_notes_on_topic_id_global", where: "global"
+  end
+
+  create_table "outgoing_attempts", force: :cascade do |t|
+    t.string "rfc_message_id", null: false
+    t.bigint "draft_id"
+    t.string "send_digest"
+    t.datetime "submitted_at"
+    t.bigint "parent_id"
+    t.string "in_reply_to"
+    t.string "sender"
+    t.jsonb "recipients"
+    t.jsonb "content"
+    t.boolean "override"
+    t.datetime "accepted_at"
+    t.bigint "identity_id"
+    t.datetime "returned_at"
+    t.bigint "message_id"
+    t.index ["draft_id"], name: "index_outgoing_attempts_on_draft_id"
+    t.index ["message_id"], name: "index_outgoing_attempts_on_message_id"
+    t.index ["rfc_message_id"], name: "index_outgoing_attempts_on_rfc_message_id", using: :hash
+    t.index ["submitted_at"], name: "index_outgoing_attempts_on_submitted_at"
   end
 
   create_table "outgoing_drafts", force: :cascade do |t|

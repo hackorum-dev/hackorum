@@ -51,9 +51,20 @@ class SendOutgoingMessageJob < ApplicationJob
   end
 
   def self.reopen(draft, message)
-    draft.with_current_send do |current|
-      outcome = current.rfc_message_id.present? ? IN_DOUBT : NOT_SENT
-      current.update!(status: OutgoingDraft::STATUS_IDLE, last_send_error: "#{message} #{outcome}", sending_started_at: nil)
+    OutgoingAttempt.synchronize do
+      attempt = OutgoingAttempt.latest(draft) if draft.rfc_message_id.present?
+      if attempt&.accepted_at && attempt.unchanged?(draft)
+        next Outgoing::Completion.call(draft, Outgoing::MessageBuilder.build(draft), attempt)
+      end
+
+      draft.with_current_send do |current|
+        if attempt && attempt.unchanged?(current) && OutgoingAttempt.messages(current.rfc_message_id).exists?
+          attempt.proven? ? current.finish_send! : current.hold_for_inspection!
+          next
+        end
+        outcome = current.rfc_message_id.present? ? IN_DOUBT : NOT_SENT
+        current.update!(status: OutgoingDraft::STATUS_IDLE, last_send_error: "#{message} #{outcome}", sending_started_at: nil)
+      end
     end
   end
 
@@ -71,62 +82,33 @@ class SendOutgoingMessageJob < ApplicationJob
       draft.sender_alias = correct_sender
     end
 
-    rfc = Outgoing::MessageBuilder.build(draft)
-    files = draft.ordered_files
-    identity = deliver(draft, rfc)
-    return unless identity
-
-    msg = completion_transaction do
-      # Disconnect and account deletion both lock the account first.
-      User.lock("FOR SHARE").find(draft.user_id)
-      topic = lock_parent_topic(draft.reply_to_message_id)
-      current = OutgoingDraft.lock.find_by(id: draft.id)
-      if current
-        next unless current.send_generation == draft.send_generation && current.rfc_message_id == rfc.message_id
-        next unless current.sending? || (current.idle? && unchanged?(current, draft, rfc, files))
-      end
-
-      # A failed counter update can leave the sender incremented in memory.
-      sender = Alias.find(draft.sender_alias_id)
-      pending = Message.create!(
-        topic:                topic,
-        sender:               sender,
-        sender_person_id:     sender.person_id,
-        reply_to:             draft.reply_to_message,
-        reply_to_message_id:  draft.reply_to_message.message_id,
-        subject:              rfc.subject,
-        body:                 draft.body,
-        message_id:           rfc.message_id,
-        state:                Message::STATE_PENDING,
-        sent_at:              Time.current,
-        # nil when the login was disconnected meanwhile
-        sent_via_identity_id: Identity.lock("FOR KEY SHARE").where(id: identity.id).pick(:id),
-        sent_to_address:      rfc.recipient
-      )
-      FeedEvents::Recorder.message_received(pending)
-      files.each do |a|
-        pending.attachments.create!(file_name: a.file_name, content_type: a.content_type, body: a.body)
-      end
-      current&.update_columns(
-        status:             OutgoingDraft::STATUS_SENT,
-        sent_message_id:    pending.id,
-        sent_at:            Time.current,
-        last_send_error:    nil,
-        sending_started_at: nil,
-        updated_at:         Time.current
-      )
-      MessageActivityBuilder.new(pending).process!
-      pending
+    if draft.draft_attachments.count > PatchPathExtractor::MAX_FILES
+      raise OutgoingDraft::NotSendable, "Remove files to send at most #{PatchPathExtractor::MAX_FILES} attachments."
     end
 
-    return unless msg
+    rfc = Outgoing::MessageBuilder.build(draft)
+    if draft.rfc_message_id.present?
+      previous = OutgoingAttempt.latest(draft)
+      if previous&.send_digest == OutgoingAttempt.digest(draft, rfc)
+        return Outgoing::Completion.call(draft, rfc, previous) if previous.proven?
+      else
+        rfc = Outgoing::MessageBuilder.build(draft, message_id: Outgoing::MessageBuilder.new_message_id)
+      end
+    end
 
-    ActiveSupport::Notifications.instrument("outgoing.send.success",
-      draft_id: draft.id, message_id: msg.id, recipient: rfc.recipient)
-    # Note: a Turbo Stream broadcast lived here but the topic show view has no
-    # turbo_stream_from subscription wired up yet, and the message partial relies
-    # on request-time locals (number, current_user) that aren't available in the
-    # broadcast renderer. Users see the pending message after refreshing the topic.
+    4.times do
+      attempt = OutgoingAttempt.prepare(draft, rfc)
+      result = deliver(draft, rfc, attempt)
+      case result
+      when :collision
+        rfc = Outgoing::MessageBuilder.build(draft, message_id: Outgoing::MessageBuilder.new_message_id)
+      when OutgoingAttempt
+        return Outgoing::Completion.call(draft, rfc, result)
+      else
+        return
+      end
+    end
+    raise Gmail::TransientError, "could not allocate a Message-ID"
   rescue OutgoingDraft::NotSendable => e
     fail_draft(draft, e.message, e)
   rescue UnreadableGrant => e
@@ -143,59 +125,17 @@ class SendOutgoingMessageJob < ApplicationJob
     fail_draft(draft, e.is_a?(Gmail::ScopeError) ? MISSING_SCOPE : NOT_ACCEPTED, e)
   end
 
-  # A late parent import can lock the sender before the topic. Gmail has
-  # already accepted the mail, so retry only the rolled back database work.
-  def completion_transaction(&block)
-    retries = 0
-    begin
-      Message.transaction(requires_new: true, &block)
-    rescue ActiveRecord::Deadlocked
-      raise if retries == 3
-      retries += 1
-      retry
-    end
-  end
-
-  # Merges lock topics before drafts. If a merge won, release the old
-  # topic lock before following the parent to avoid reversing topic order.
-  def lock_parent_topic(parent_id)
-    parent = Message.where(id: parent_id)
-    loop do
-      topic = Topic.transaction(requires_new: true) do
-        id = parent.pick(:topic_id)
-        Topic.hold_off_merge!(id)
-        raise ActiveRecord::Rollback unless parent.pick(:topic_id) == id
-        Topic.find(id)
-      end
-      return topic if topic
-    end
-  end
-
-  def unchanged?(current, draft, rfc, files)
-    return false unless current.body == draft.body && current.subject == draft.subject &&
-                        current.sender_alias_id == draft.sender_alias_id && current.reply_to_message_id == draft.reply_to_message_id
-    return false unless current.sender_alias.email == draft.sender_alias.email && current.sender_alias.name == draft.sender_alias.name
-    return false unless current.reply_to_message.message_id == draft.reply_to_message.message_id
-
-    values = ->(file) { [ file.file_name, file.content_type, file.body ] }
-    return false unless current.ordered_files.map(&values) == files.map(&values)
-
-    Outgoing::MessageBuilder.build(current).recipients == rfc.recipients
-  rescue Outgoing::RecipientResolver::MissingPostAddressError, Outgoing::RecipientResolver::MissingDevOverrideError,
-         Outgoing::RecipientResolver::RealListAddressInDevError
-    false
-  end
-
-  # returns the login that was used
-  def deliver(draft, rfc)
+  def deliver(draft, rfc, attempt)
     rejected = nil
     identity = nil
     begin
       3.times do
         identity = ready_identity(draft, rejected)
-        case hand_over(draft, rfc, identity)
+        result = hand_over(draft, rfc, identity, attempt)
+        case result
         when :changed then next
-        when true then return identity
+        when :collision then return :collision
+        when OutgoingAttempt then return result
         else return
         end
       end
@@ -203,30 +143,49 @@ class SendOutgoingMessageJob < ApplicationJob
     rescue Gmail::UnauthorizedError
       raise if rejected
       rejected = identity.access_token
+      attempt = attempt.dup
       retry
     end
   end
 
   # A stored message id means that gmail may have the mail, a duplicate send then
   # carries the same id. A refusal is only about this attempt, not an earlier one.
-  def hand_over(draft, rfc, identity)
-    first = draft.rfc_message_id.blank?
-    ready = draft.with_current_send do |current|
-      next unless current.rfc_message_id == draft.rfc_message_id
-      next :changed unless still_authorized?(current, identity)
-      !first || current.update_columns(rfc_message_id: rfc.message_id)
+  def hand_over(draft, rfc, identity, attempt)
+    previous_id = draft.rfc_message_id
+    ready = OutgoingAttempt.synchronize do
+      draft.with_current_send do |current|
+        next unless current.rfc_message_id == previous_id
+        previous = OutgoingAttempt.latest(current) if previous_id.present?
+        if previous_id.present? && !previous
+          OutgoingAttempt.create!(draft_id: current.id, rfc_message_id: MessageIdNormalizer.normalize(previous_id))
+        end
+        if previous && previous.send_digest == attempt.send_digest && previous.rfc_message_id == attempt.rfc_message_id
+          if OutgoingAttempt.messages(rfc.message_id).exists?
+            previous.proven? ? current.finish_send! : current.hold_for_inspection!
+            next
+          end
+          next previous if previous.proven?
+        elsif OutgoingAttempt.for_id(rfc.message_id).exists? || OutgoingAttempt.messages(rfc.message_id).exists?
+          next :collision
+        end
+
+        next :changed unless still_authorized?(current, identity)
+        current.update_columns(rfc_message_id: rfc.message_id)
+        attempt.update!(submitted_at: Time.current)
+      end
     end
     return ready unless ready == true
 
-    Gmail::SendClient.send_raw(identity, rfc.encoded)
-    true
-  rescue Gmail::PermanentError, Gmail::TransientError
-    if first
-      draft.with_current_send do |current|
-        current.update_columns(rfc_message_id: nil) if current.rfc_message_id == rfc.message_id
-      end
+    draft.rfc_message_id = rfc.message_id
+    begin
+      Gmail::SendClient.send_raw(identity, rfc.encoded)
+    rescue Gmail::PermanentError, Gmail::TransientError
+      return attempt unless attempt.refuse!(draft, previous_id)
+      draft.rfc_message_id = previous_id
+      raise
     end
-    raise
+    OutgoingAttempt.synchronize { attempt.update_columns(accepted_at: Time.current, identity_id: identity.id) }
+    attempt
   end
 
   # A disconnect or merge may hold the draft lock. Recheck after waiting

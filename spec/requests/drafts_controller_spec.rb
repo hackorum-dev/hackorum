@@ -288,6 +288,29 @@ RSpec.describe DraftsController, type: :request do
              reply_to_message: parent, identity: identity, sender_alias: sender)
     }
 
+    it 'allows inspection and editing but no send or retry for an unchanged conflict' do
+      with_env('HACKORUM_DEV_REPLY_TO' => 'test@example.com') do
+        expect(Gmail::SendClient).to receive(:send_raw).once.and_raise(Gmail::UncertainError)
+        post send_now_draft_path(draft), params: { version: draft.version }
+        create(:message, message_id: MessageIdNormalizer.normalize(draft.reload.rfc_message_id))
+
+        get drafts_path
+        expect(response.body).to include('Inspect')
+        expect(response.body).not_to include('Retry')
+        get edit_draft_path(draft)
+        expect(response.body).to include('Message-ID conflict')
+        expect(response.body).not_to include('openConfirm')
+        get confirm_draft_path(draft, version: draft.version)
+        expect(response).to have_http_status(:conflict)
+        post send_now_draft_path(draft), params: { version: draft.version }
+        expect(response).to have_http_status(:conflict)
+
+        patch draft_path(draft), params: { outgoing_draft: { body: 'edited' } }
+        get edit_draft_path(draft)
+        expect(response.body).to include('openConfirm', 'may have gone out')
+      end
+    end
+
     it 'transitions to sending and runs the job inline' do
       expect(SendOutgoingMessageJob).to receive(:perform_now).with(draft.id, 1)
       post send_now_draft_path(draft), params: { version: draft.version }

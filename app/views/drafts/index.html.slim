@@ -35,8 +35,8 @@
                 span.badge.badge-draft Draft
             td = draft.subject
             td
-              - if draft.sent? && draft.sent_message&.sent_to_address.present?
-                = draft.sent_message.sent_to_address
+              - if draft.sent?
+                = draft.sent_message&.sent_to_address
               - else
                 = draft.sender_alias.email
             td
@@ -48,6 +48,8 @@
             td
               - if draft.sent?
                 = link_to "View", draft_path(draft), class: "button-secondary"
+              - elsif draft.send_conflict?
+                = link_to "Inspect", topic_path(draft.topic, anchor: "message-#{draft.reply_to_message_id}"), class: "button-secondary"
               - elsif draft.failed?
                 = link_to "Retry", topic_path(draft.topic, anchor: "message-#{draft.reply_to_message_id}"),
                           class: "button-secondary"

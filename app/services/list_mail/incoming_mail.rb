@@ -15,6 +15,24 @@ module ListMail
       mail.message_id if mail.header[:message_id]&.unparsed_value.present?
     end
 
+    def within_send_window?(sent_at)
+      dates = headers("Date")
+      return false unless dates.one?
+
+      parsed = Date._rfc2822(dates.first.gsub(/\([^()]*\)/, "").strip)
+      return false unless parsed[:offset] && parsed[:offset].abs < 24.hours
+      return false if parsed[:zone].match?(/[6-9]\d\z/)
+
+      date = mail.date
+      return false unless date.respond_to?(:utc) && date.utc_offset == parsed[:offset]
+      # Mail rolls 24:00 into tomorrow and ignores a conflicting weekday.
+      return false unless parsed.values_at(:year, :mon, :mday) == [ date.year, date.month, date.day ]
+      return false unless parsed.values_at(:hour, :min) == [ date.hour, date.min ] && parsed.fetch(:sec, 0) == date.sec
+      return false if parsed[:wday] && parsed[:wday] != date.wday
+
+      (date.utc - sent_at).abs <= 24.hours
+    end
+
     # Mail keeps only one of a repeated From or Return-Path, so read them from the source.
     def headers(name)
       raw_headers.filter_map { |key, value| value if key.casecmp?(name) }

@@ -1,9 +1,15 @@
 # frozen_string_literal: true
 
 class EmailIngestor
+  def ingest_raw(...)
+    OutgoingAttempt.synchronize { ingest(...) }
+  end
+
+  private
+
   # trusted_author: false for a From address that nothing proves. The mail then changes nothing for its owner.
-  def ingest_raw(raw_message, mailing_list:, fallback_threading: false, trust_date: false, update_existing: [],
-                 trusted_author: true)
+  def ingest(raw_message, mailing_list:, fallback_threading: false, trust_date: false, update_existing: [],
+             trusted_author: true, verified_list: nil)
     incoming = ListMail::IncomingMail.new(raw_message)
     m = incoming.mail
     message_id = clean_reference(incoming.message_id)
@@ -26,7 +32,7 @@ class EmailIngestor
     body = @parts.archive_body
     reply_to_message_id = m.in_reply_to ? clean_reference(m.in_reply_to) : nil
 
-    existing_message = Message.find_by_message_id(message_id)
+    existing_message = OutgoingAttempt.messages(message_id).limit(2).to_a.presence&.sole
     if existing_message
       update_existing_message(existing_message, body: body, sent_at: sent_at,
                               reply_to_message_id: reply_to_message_id, update_existing: update_existing)
@@ -34,7 +40,8 @@ class EmailIngestor
       return existing_message
     end
 
-    pending_echo = trusted_author && find_pending_echo(
+    reserved = OutgoingAttempt.for_id(message_id).exists?
+    pending_echo = !reserved && trusted_author && find_pending_echo(
       reply_to_message_id: reply_to_message_id,
       from_addresses: extract_from_emails(m),
       echo_body: body,
@@ -93,7 +100,7 @@ class EmailIngestor
       end
     rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid => e
       raise unless message_id && (e.is_a?(ActiveRecord::RecordNotUnique) || e.message.include?("Message has already been taken"))
-      existing_message = Message.find_by(message_id: message_id)
+      existing_message = OutgoingAttempt.messages(message_id).sole
       raise unless existing_message
       associate_mailing_list(existing_message, mailing_list)
       return existing_message
@@ -116,11 +123,12 @@ class EmailIngestor
 
     OrphanReplyLinker.adopt_for(msg)
     TopicLinks.sync_mentions!([ msg.id ])
+    if reserved && verified_list
+      OutgoingAttempt.record_return!(message_id, incoming, @parts, verified_list)
+    end
 
     msg
   end
-
-  private
 
   def associate_mailing_list(message, mailing_list)
     MessageMailingList.find_or_create_by!(message: message, mailing_list: mailing_list)

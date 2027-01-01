@@ -23,13 +23,14 @@
         = f.label :body, "Message"
         = f.text_area :body, data: { reply_composer_target: "body" }, rows: 14, placeholder: "Type your reply…"
     = render "drafts/attachments", draft: draft
-    - if draft.last_send_error.present?
+    - conflict = draft.send_conflict?
+    - if conflict || draft.last_send_error.present?
       .composer-error-banner
         i.fa-solid.fa-triangle-exclamation
         div
-          strong Last send failed:
+          strong Send status
           '
-          = draft.last_send_error
+          = conflict ? OutgoingDraft::CONFLICT : draft.last_send_error
     .composer-error-banner hidden=true data-reply-composer-target="conflict"
       i.fa-solid.fa-triangle-exclamation
       div
@@ -41,8 +42,9 @@
                   data: { turbo_confirm: ("Discard draft?" if draft.body.present?) },
                   class: "button-secondary"
       .composer-spacer
-      = button_tag type: "button", class: "button-primary",
-                   data: { action: "click->reply-composer#openConfirm" } do
-        i.fa-solid.fa-paper-plane
-        |  Send…
+      - unless conflict
+        = button_tag type: "button", class: "button-primary",
+                     data: { action: "click->reply-composer#openConfirm" } do
+          i.fa-solid.fa-paper-plane
+          |  Send…
     = turbo_frame_tag "confirm-#{draft.id}"

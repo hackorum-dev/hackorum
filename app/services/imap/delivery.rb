@@ -44,7 +44,9 @@ module Imap
       Message.transaction(requires_new: true) do
         if action == :import
           raise Invalid unless incoming.message_id.present?
-          message = @ingestor.ingest_raw(raw, mailing_list: lists.first, trust_date: true, trusted_author: trusted)
+          verified = expected if verdict&.trusted_author && lists.include?(expected)
+          message = @ingestor.ingest_raw(raw, mailing_list: lists.first, trust_date: true, trusted_author: trusted,
+                                        verified_list: verified)
           raise Invalid unless message
           lists.drop(1).each { |list| MessageMailingList.find_or_create_by!(message: message, mailing_list: list) }
         end

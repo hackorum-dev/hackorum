@@ -11,6 +11,16 @@ RSpec.describe ListMail::IncomingMail do
     expect(described_class.new(list_mail(id: nil, headers: "message-id : <x@example.com>")).message_id).to eq("x@example.com")
   end
 
+  it "checks the original local date, time and optional weekday before converting to UTC" do
+    sent = Time.utc(2026, 12, 29, 21, 1)
+    [ "Wed, 30 Dec 2026 00:01:00 +0300", "30 Dec 2026 00:01 +0300" ].each do |date|
+      expect(described_class.new(list_mail(date: date)).within_send_window?(sent)).to be(true)
+    end
+    [ "Tue, 30 Dec 2026 00:01:00 +0300", "Tue, 29 Dec 2026 24:00:00 +0300" ].each do |date|
+      expect(described_class.new(list_mail(date: date)).within_send_window?(sent)).to be(false)
+    end
+  end
+
   it "reads the headers that the mail gem reads" do
     parts = [ "From: a@example.com", "From: b@example.com", "X-Test: \xFF".b, "Subject: x", " y", "\tz", "\r\n", "\r\n", "\n", "\r" ]
     random = Random.new(1)

@@ -21,14 +21,15 @@ RSpec.describe SendOutgoingMessageJob do
 
   let(:builder_result) {
     Outgoing::MessageBuilder::Result.new(
-      encoded: "raw-encoded", message_id: "<m@x>",
+      encoded: "In-Reply-To: <parent@x>\r\n\r\nhello", message_id: "<m@x>",
       subject: "Re: hi", recipient: "to@x")
   }
 
   let!(:enrollment) { create(:user_feature, user: user, feature: 'email_sending') }
 
   before do
-    allow(Outgoing::MessageBuilder).to receive(:build).with(draft).and_return(builder_result)
+    draft
+    allow(Outgoing::MessageBuilder).to receive(:build).and_return(builder_result)
   end
 
   it 'drops the in-memory increment when the sender counter deadlocks' do
@@ -215,7 +216,10 @@ RSpec.describe SendOutgoingMessageJob do
   end
 
   it 'keeps earlier uncertainty after repeated rate limits' do
-    draft.update_columns(rfc_message_id: builder_result.message_id, send_generation: 1)
+    allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::UncertainError)
+    described_class.perform_now(draft.id)
+    draft.reload.update!(status: "sending", send_generation: 2)
+    allow(Gmail::SendClient).to receive(:send_raw).and_call_original
     http = double('Net::HTTP')
     allow(Net::HTTP).to receive(:start).and_yield(http)
     expect(http).to receive(:request).exactly(5).times.and_return(double(code: '429', body: ''))
@@ -258,7 +262,7 @@ RSpec.describe SendOutgoingMessageJob do
     expect(msg.sender_id).to eq(sender.id)
     expect(msg.sender_person_id).to eq(sender.person_id)
     expect(msg.reply_to_id).to eq(parent.id)
-    expect(msg.reply_to_message_id).to eq(parent.message_id)
+    expect(msg.reply_to_message_id).to eq("parent@x")
 
     draft.reload
     expect(draft).to be_sent
@@ -424,6 +428,7 @@ RSpec.describe SendOutgoingMessageJob do
 
     it 'checks the feature after the draft lock wait even with a retained id' do
       draft.update_columns(send_generation: 1, rfc_message_id: builder_result.message_id)
+      OutgoingAttempt.prepare(draft, builder_result).save!
       during_draft_lock_wait { elsewhere("DELETE FROM user_features") }
 
       described_class.new.perform(draft.id, 1)

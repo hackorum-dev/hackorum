@@ -74,6 +74,7 @@ class DraftsController < ApplicationController
     return render plain: CHANGED_ELSEWHERE, status: :conflict unless current_version?
 
     @draft.send_identity!
+    return render plain: OutgoingDraft::CONFLICT, status: :conflict if @draft.send_conflict?
     @recipients = Outgoing::RecipientResolver.for(@draft)
     render layout: false
   rescue OutgoingDraft::NotSendable => e
@@ -98,6 +99,10 @@ class DraftsController < ApplicationController
         next if conflict
 
         @draft.send_identity!
+        if @draft.send_conflict?
+          conflict = OutgoingDraft::CONFLICT
+          next
+        end
         authorized.call
         @draft.update!(
           status: OutgoingDraft::STATUS_SENDING,

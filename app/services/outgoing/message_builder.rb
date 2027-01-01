@@ -12,9 +12,9 @@ module Outgoing
       "<#{SecureRandom.uuid}@#{ENV.fetch('HACKORUM_OUTGOING_DOMAIN', DEFAULT_DOMAIN)}>"
     end
 
-    def self.build(draft)
+    def self.build(draft, message_id: nil)
       recipients = RecipientResolver.for(draft)
-      msg_id     = draft.rfc_message_id.presence || new_message_id
+      msg_id     = message_id || draft.rfc_message_id.presence || new_message_id
 
       from_addr = Mail::Address.new
       from_addr.address = draft.sender_alias.email

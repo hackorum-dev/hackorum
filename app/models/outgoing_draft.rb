@@ -84,6 +84,27 @@ class OutgoingDraft < ApplicationRecord
     end
   end
 
+  CONFLICT = "Message-ID conflict. The mail may have gone out. Check the list before editing this draft. Reload after editing."
+
+  def send_conflict?
+    return false if sent? || rfc_message_id.blank?
+    return false unless OutgoingAttempt.messages(rfc_message_id).exists?
+
+    attempt = OutgoingAttempt.latest(self)
+    attempt && !attempt.proven? && attempt.unchanged?(self)
+  end
+
+  def finish_send!(message = nil)
+    Rails.logger.warn("Outgoing draft #{id} completed with an occupied Message-ID") unless message
+    OutgoingAttempt.where(draft_id: id).update_all(send_digest: nil, identity_id: nil)
+    update_columns(status: STATUS_SENT, sent_message_id: message&.id, sent_at: Time.current,
+                   last_send_error: nil, sending_started_at: nil, updated_at: Time.current)
+  end
+
+  def hold_for_inspection!
+    update!(status: STATUS_IDLE, last_send_error: CONFLICT, sending_started_at: nil)
+  end
+
   def failed? = idle? && last_send_error.present?
 
   # Use status_was, not sent?: the sending->sent transition save needs readonly? to

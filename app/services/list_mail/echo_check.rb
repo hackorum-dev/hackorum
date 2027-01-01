@@ -52,7 +52,7 @@ module ListMail
       parent = MessageIdNormalizer.normalize(message.reply_to_message_id)
       return [ :parent ] unless parent.present? && message.reply_to&.topic_id == message.topic_id &&
         parent == MessageIdNormalizer.normalize(incoming.mail.in_reply_to)
-      return [ :date ] unless valid_date?(incoming, message.sent_at)
+      return [ :date ] unless incoming.within_send_window?(message.sent_at)
 
       expected = Outgoing::EchoContent.legacy(message)
       actual = Outgoing::EchoContent.from_mail(incoming.mail, MailParts.new(incoming.mail))
@@ -65,18 +65,6 @@ module ListMail
       Mail::AddressList.new(message.sent_to_address).addresses.any? { |a| a.address.casecmp?(list.post_address) }
     rescue Mail::Field::ParseError
       false
-    end
-
-    def valid_date?(incoming, sent_at)
-      dates = incoming.headers("Date")
-      return false unless dates.one?
-
-      parsed = Date._rfc2822(dates.first.gsub(/\([^()]*\)/, "").strip)
-      return false unless parsed[:offset] && parsed[:offset].abs < 24.hours
-      return false if parsed[:zone].match?(/[6-9]\d\z/)
-
-      date = incoming.mail.date
-      date.respond_to?(:utc) && date.utc_offset == parsed[:offset] && (date.utc - sent_at).abs <= 24.hours
     end
 
     def fail_check(reason)
