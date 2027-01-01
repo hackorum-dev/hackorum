@@ -131,6 +131,8 @@ RSpec.describe "db/public_dump/dump.sh" do
     @db.exec("SELECT format('ALTER TABLE %s DROP CONSTRAINT %I', conrelid::regclass, conname) AS sql FROM pg_constraint
               WHERE contype = 'c' AND connamespace = 'public'::regnamespace").each { |row| @db.exec(row["sql"]) }
     PublicDumpList.private_tables.each { |t| add(t) }
+    add(:mail_rebuilds, id: 1)
+    %w[confirmed repaired unchanged].each_with_index { |v, i| add(:mail_repairs, message_id: i + 1, outcome: v) }
     @db.exec("CREATE TABLE later_table (id bigserial PRIMARY KEY, note text); INSERT INTO later_table (note) VALUES ('hidden')")
 
     # 1 sends, 2 only gets mail, 3 has only an account, 4 starts a thread, 5 is only a contributor
@@ -145,7 +147,9 @@ RSpec.describe "db/public_dump/dump.sh" do
 
     [ 1, 2 ].each { |id| add(:topics, id: id, title: "Topic #{id}", creator_id: 40, creator_person_id: 4) }
     add(:messages, id: 1, topic_id: 1, sender_id: 10, sender_person_id: 1, body: "tab\t back\\slash\nline \\. äö")
-    add(:messages, id: 2, topic_id: 2, sender_id: 11, sender_person_id: 1)
+    add(:messages, id: 2, topic_id: 2, sender_id: 11, sender_person_id: 1, body: "delivered\n", created_at: "2025-03-01 01:02:03")
+    add(:attachments, id: 1, message_id: 2, file_name: "a.patch", content_type: "text/plain; charset=utf-8",
+        body: Base64.encode64("abc\n"), byte_size: 4)
     # too many words for the search index, which has only the start of it
     add(:messages, id: 3, topic_id: 2, sender_id: 11, sender_person_id: 1, body: (1..110_000).map { |i| "word#{i}" }.join(" "), body_search_length: 1000)
     add(:mentions, id: 1, message_id: 1, alias_id: 20, person_id: 2)
@@ -275,6 +279,35 @@ RSpec.describe "db/public_dump/dump.sh" do
     expect(rows(public_only, ours.join(";\n"))).to be_empty
   end
 
+  it "publishes the delivered date, body and type and keeps the repair record private" do
+    expect(rows(public_only, "SELECT created_at, encode(convert_to(body,'UTF8'),'hex') FROM messages WHERE id=2"))
+      .to eq([ "2025-03-01 01:02:03|64656c6976657265640a" ])
+    expect(rows(public_only, "SELECT content_type FROM attachments WHERE message_id=2")).to eq([ "text/plain; charset=utf-8" ])
+    expect(rows(public_only, "SELECT outcome FROM mail_repairs")).to be_empty
+    expect(rows(full, "SELECT outcome FROM mail_repairs WHERE message_id=2")).to eq([ "repaired" ])
+  end
+
+  it "keeps the previous files until rebuild and all outcomes exist in the exported snapshot" do
+    before = state
+    @db.exec("UPDATE mail_rebuilds SET completed_at = NULL WHERE id = 1")
+    expect(dump.last).not_to be_success
+    expect(state).to eq(before)
+    @db.exec("UPDATE mail_rebuilds SET completed_at = '2007-07-07 07:07:07' WHERE id = 1")
+    @db.exec("DELETE FROM mail_repairs WHERE message_id = 1")
+    expect(dump.last).not_to be_success
+    expect(state).to eq(before)
+    markers = @db.exec("SELECT sent_at, sent_via_identity_id FROM messages WHERE id = 1").values.first
+    @db.exec("UPDATE messages SET sent_at = NULL, sent_via_identity_id = NULL WHERE id = 1")
+    add(:mail_repairs, message_id: 1, outcome: nil)
+    expect(dump.last).not_to be_success
+    expect(state).to eq(before)
+  ensure
+    @db.exec_params("UPDATE messages SET sent_at = $1, sent_via_identity_id = $2 WHERE id = 1", markers) if markers
+    @db.exec("UPDATE mail_rebuilds SET completed_at = '2007-07-07 07:07:07' WHERE id = 1")
+    @db.exec("DELETE FROM mail_repairs WHERE message_id = 1")
+    add(:mail_repairs, message_id: 1, outcome: "confirmed")
+  end
+
   it "restores everything with the private file" do
     tables = rows(source, "SELECT relname FROM pg_class WHERE relkind = 'r' AND relnamespace = 'public'::regnamespace ORDER BY 1")
     content = tables.map { |t| "SELECT '#{t}', t::text FROM public.\"#{t}\" t ORDER BY 2" }.join(";\n")
@@ -395,7 +428,7 @@ RSpec.describe "db/public_dump/dump.sh" do
       expect(status).not_to be_success
       expect(state).to eq(before)
 
-      newer = PublicDumpList::PATH.read.sub("version 1", "version 2")
+      newer = PublicDumpList::PATH.read.sub("version 2", "version 3")
       [ [ "comm", "*" ], [ "rm", "*schema-2026-12*" ], [ "rm", "*2026-12.list*" ] ].each do |command, pattern|
         out, status = dump(list: newer, month: "2027-01", env: broken(command, pattern))
         expect(status).not_to be_success, "#{command} #{pattern}: #{out}"
@@ -411,7 +444,7 @@ RSpec.describe "db/public_dump/dump.sh" do
       expect(dump(list: later, month: "2027-01").last).to be_success
       expect(files).to include(*month["2026-12"], *month["2027-01"])
 
-      { "version" => later.sub("version 1", "version 2"),
+      { "version" => later.sub("version 2", "version 3"),
         "now private" => later.sub("  sender_count\n", "  sender_count private\n"),
         "now filtered" => later.sub("table topics\n", "table topics\n  rows: id > 0\n") }.each do |name, changed|
         dump(list: later, month: "2027-02")

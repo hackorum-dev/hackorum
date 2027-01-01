@@ -353,6 +353,83 @@ report. It records the admin and time and leaves the mail pending. A matching
 delivery can still confirm it later. Neither mbox imports nor `mail:accept` can
 confirm a pending reply.
 
+### Repair old site mail before the first version 2 dump
+
+Run the repair on the host with the same candidate TAG as the INBOX check.
+Use a one-off imap_worker_local container. It has access to the primary
+database and needs no master key. It has no host directories by default.
+Set WORK to the absolute path of a private writable directory for the
+manifest and plans, and ARCHIVES to a separate directory of trusted mbox
+files. Keep both outside the web root and published dumps. Only an operator
+who can inspect the originals should run this. Keep the output private.
+
+    repair_mail() {
+      sudo env IMAGE_TAG="${TAG:?}" docker compose -f /srv/hackorum/compose/compose.yml \
+        run --rm --no-deps -l autoheal=false -v "${WORK:?}:/work" -v "${ARCHIVES:?}:/archives:ro" \
+        imap_worker_local bundle exec ruby script/repair_mail.rb "$@"
+    }
+
+1. Before migration, check INBOX as above. Make /work/mail.json with one
+   entry per file. Use the mailing list identifier from the database, even
+   for a cross-post. An empty archives array lists missing ids. Example JSON
+
+       {"archives":[{"list":"pgsql-hackers","framing":"postgresql","path":"/archives/hackers.mbox"}]}
+
+   Use postgresql for list dumps with one extra empty separator line after
+   every record, including the last. Use unpadded only if every line after
+   the envelope belongs to the message. Check the framing first. The reader
+   expects From envelope lines, and cannot distinguish an extra separator
+   from a deliberate final blank line. Split or obtain a clean archive if
+   framing is uncertain.
+
+       repair_mail preview /work/mail.json /work/early
+
+   This reads the database and files. Only a complete preview writes a new
+   plan file. Get missing archives and inspect every unresolved numeric id.
+   For a footer, changed subject or competing copies, add a top-level select
+   object like {"123":[2,17]} to choose record 17 of file 2 for message 123.
+   File and record numbers start at 1. This keeps the id, list, sender,
+   parent, date and file checks. For an unrecoverable message get dutow's
+   approval for its specific id and reason (missing or irreconcilable).
+   Only then add a top-level close object like {"123":["missing","m1234.0"]}
+   with the real approval message reference. The operator verifies the
+   approval in Rend. The command records the reference and leaves the old
+   public fields in place. Never approve a range.
+
+2. Schedule a stopped deployment on staging and then production. Keep
+   independent backups running and postpone the combined dump. Stop web,
+   send jobs, IMAP workers, the orchestrator and other writers including
+   mbox imports. Wait for in-flight sends. Run db:prepare with the new
+   image and keep writers stopped. The migrations reserve old draft ids,
+   capture old sent mail and install the private reports and cache versions.
+   Review the pending rows on the sync page after startup.
+
+       repair_mail preview /work/mail.json /work/final
+       repair_mail apply /work/mail.json /work/final
+       repair_mail rebuild
+
+   Check the proposed changes before apply. Stop at preview on any unresolved
+   record. Use a fresh plan name for every preview. Apply checks the files,
+   choices and targets again. Each finished message commits separately. If
+   interrupted, remove choices for completed ids and repeat preview and apply.
+   Retry a failed rebuild on its own. To revisit an approved exception, run
+   `repair_mail reopen 123`, remove the close
+   entry and repeat all three steps. Reopening blocks publication immediately.
+
+3. Start only the new workers. Run the normal dump job after rebuild and
+   check that the new public data and schema both exist and older version 1
+   pairs are gone. Verify the corrected mail in the anonymous API. Earlier
+   downloads and observations of Pending cannot be recalled.
+
+On a failed migration, keep services stopped through rollback. After a
+committed capture the previous compatible image can run on the expanded
+schema. Leave the private tables intact. Its version 1 dump can publish old
+fields. On return repeat the preview and reconcile any replies confirmed by
+that worker, then check the version 2 replacement again. Restores still run
+db:prepare before services start. They need no archive or plan. A private
+restore keeps the outcomes and completion, and an older backup gets the
+capture migration. Only dump publication waits for unfinished work.
+
 ### Failed imports
 
 Give AllowLargeMail its own deploy. Push and deploy the preceding list mail check, CI changes,

@@ -275,6 +275,25 @@ COMMIT;"
 }
 
 plan list | LC_ALL=C sort > "$WORK/list"
+# A worker from an older release can confirm mail after the initial capture.
+# Check the actual rows in the same snapshot as pg_dump.
+ready="$("${PSQL[@]}" -f - <<<"$SESSION
+SELECT EXISTS (SELECT FROM public.mail_rebuilds WHERE id = 1 AND completed_at IS NOT NULL)
+   AND NOT EXISTS (
+     SELECT FROM public.messages m
+     WHERE m.state = 'sent' AND (m.sent_at IS NOT NULL OR m.sent_via_identity_id IS NOT NULL
+       OR EXISTS (SELECT FROM public.mail_repairs r WHERE r.message_id = m.id))
+       AND NOT EXISTS (
+         SELECT FROM public.mail_repairs r WHERE r.message_id = m.id
+           AND r.outcome IN ('confirmed', 'repaired', 'unchanged')
+       )
+   );
+COMMIT;")"
+if [[ "$ready" != t ]]; then
+  echo "Mail repair or statistics rebuild incomplete" >&2
+  exit 1
+fi
+
 plan tables > "$WORK/tables"
 PUBLIC_TABLES=()
 while read -r table; do PUBLIC_TABLES+=("--exclude-table-data=public.$table"); done < "$WORK/tables"

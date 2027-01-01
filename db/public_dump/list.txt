@@ -19,7 +19,7 @@
 # When the new list does not have all entries of an old one, the public files
 # made with the old one are deleted. Raise the version to delete them when the
 # data was wrong and not the list.
-version 1
+version 2
 
 set public_aliases:
     SELECT sender_id AS id FROM messages
