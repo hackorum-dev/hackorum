@@ -11,13 +11,7 @@ class NotesController < ApplicationController
 
     redirect_to topic_path(topic, anchor: note_anchor(note)), notice: "Note added"
   rescue NoteBuilder::Error, ActiveRecord::RecordInvalid => e
-    flash[:alert] = e.message
-    flash[:note_error] = {
-      body: note_params[:body],
-      message_id: note_params[:message_id].presence,
-      topic_id: note_params[:topic_id],
-      error: e.message
-    }
+    keep_refused_note(e.message)
     redirect_back fallback_location: topic_path(topic)
   end
 
@@ -28,14 +22,7 @@ class NotesController < ApplicationController
 
     redirect_to topic_path(@note.topic, anchor: note_anchor(@note)), notice: "Note updated"
   rescue NoteBuilder::Error, ActiveRecord::RecordInvalid => e
-    flash[:alert] = e.message
-    flash[:note_error] = {
-      body: note_params[:body],
-      message_id: note_params[:message_id].presence,
-      topic_id: note_params[:topic_id],
-      note_id: @note.id,
-      error: e.message
-    }
+    keep_refused_note(e.message, note_id: @note.id)
     redirect_back fallback_location: topic_path(@note.topic)
   end
 
@@ -55,6 +42,26 @@ class NotesController < ApplicationController
   end
 
   private
+
+  # the flash is in the session cookie, and a browser takes only 4 KB
+  FLASH_BODY_LIMIT = 1000
+
+  def keep_refused_note(error, **ids)
+    error = error.truncate(200)
+    body = note_params[:body].to_s
+    if body.to_json.bytesize > FLASH_BODY_LIMIT
+      body = nil
+      error += " The note was too long to keep here, go back in the browser to get the text."
+    end
+    flash[:alert] = error
+    flash[:note_error] = {
+      body:,
+      message_id: note_params[:message_id].to_s.first(20).presence,
+      topic_id: note_params[:topic_id].to_s.first(20),
+      error:,
+      **ids
+    }
+  end
 
   def set_note
     @note = Note.visible_to(current_user).find_by(id: params[:id]) ||

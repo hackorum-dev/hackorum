@@ -159,7 +159,7 @@ html data-theme="light"
         .layout-sidebar-resizer data-sidebar-target="resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" data-action="mousedown->sidebar#startResize touchstart->sidebar#startResize"
         .layout-sidebar-overlay data-sidebar-target="overlay" data-action="click->sidebar#closeMobile"
         main.container
-          - flash.each do |type, message|
+          - flash.to_h.except("note_error").each do |type, message|
             .flash class=type data-controller="flash"
               = flash_icon(type)
               span.flash-message = flash_message(message)
@@ -167,7 +167,7 @@ html data-theme="light"
           = yield
     - else
       main.container
-        - flash.each do |type, message|
+        - flash.to_h.except("note_error").each do |type, message|
           .flash class=type data-controller="flash"
             = flash_icon(type)
             span.flash-message = flash_message(message)
