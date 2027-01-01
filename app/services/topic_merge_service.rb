@@ -45,6 +45,7 @@ class TopicMergeService
       copy_mailing_lists!
       mark_source_merged!
       recalculate_target_stats!
+      MessageBatchVersion.change!([ source_topic.id, target_topic.id ])
 
       Result.new(success?: true, topic_merge: topic_merge)
     end

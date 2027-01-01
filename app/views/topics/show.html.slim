@@ -82,7 +82,7 @@
   button.person-nav-button type="button" aria-label="Stop stepping" data-action="person-nav#stop"
     i.fa-solid.fa-xmark aria-hidden="true"
 
-.messages-container.flat.asc data-controller="batch-loader" data-batch-loader-url-value=message_batch_topic_path(@topic) data-batch-loader-signed-in-value=(user_signed_in? ? true : false)
+.messages-container.flat.asc data-controller="batch-loader" data-batch-loader-url-value=versioned_batch_topic_path(@topic, @batch_version) data-batch-loader-signed-in-value=(user_signed_in? ? true : false)
   - last_message = @messages.last
   - if last_message.present?
     .thread-actions data-controller="thread-actions" data-thread-actions-topic-id-value=@topic.id data-thread-actions-read-all-url-value=read_all_topic_path(@topic, format: :json) data-thread-actions-unread-all-url-value=unread_all_topic_path(@topic, format: :json)

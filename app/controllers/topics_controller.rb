@@ -92,6 +92,7 @@ class TopicsController < ApplicationController
   end
 
   def show
+    @batch_version = MessageBatchVersion.current(@topic.id)
     messages_scope = @topic.messages
       .metadata
       .preload(
@@ -181,13 +182,21 @@ class TopicsController < ApplicationController
     ids = params[:ids].to_s.split(",").map(&:to_i).reject(&:zero?).first(50)
     return head :bad_request if ids.empty?
 
+    version = request.path_parameters[:batch_version]
+    current = version && version == MessageBatchVersion.current(@topic.id)
     @messages = @topic.messages
       .where(id: ids)
       .for_display
       .preload(:sender, :sender_person, { sender_person: :default_alias })
       .order(:created_at)
 
-    expires_in 1.year, public: false
+    # Recheck after the preloads in case a merge or correction committed during the read.
+    if current && @messages.to_a.size == ids.uniq.size && @messages.none?(&:pending?) &&
+        !@topic.merged? && version == MessageBatchVersion.current(@topic.id)
+      expires_in 1.year, public: false
+    else
+      response.headers["Cache-Control"] = "private, no-store"
+    end
     render layout: false
   end
 

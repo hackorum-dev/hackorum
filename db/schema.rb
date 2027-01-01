@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2027_01_01_114500) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_121500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -683,6 +683,10 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_114500) do
     t.index ["alias_id"], name: "index_mentions_on_alias_id"
     t.index ["message_id"], name: "index_mentions_on_message_id"
     t.index ["person_id"], name: "index_mentions_on_person_id"
+  end
+
+  create_table "message_batch_versions", primary_key: "topic_id", force: :cascade do |t|
+    t.string "token", null: false
   end
 
   create_table "message_mailing_lists", force: :cascade do |t|
@@ -1789,6 +1793,7 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_114500) do
   add_foreign_key "mentions", "aliases"
   add_foreign_key "mentions", "messages"
   add_foreign_key "mentions", "people"
+  add_foreign_key "message_batch_versions", "topics", on_delete: :cascade
   add_foreign_key "message_mailing_lists", "mailing_lists"
   add_foreign_key "message_mailing_lists", "messages"
   add_foreign_key "message_moves", "messages"

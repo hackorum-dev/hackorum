@@ -290,6 +290,7 @@ Rails.application.routes.draw do
       delete :unignore
       get :latest_patchset
       get :message_batch
+      get "message_batch/v2/:batch_version", action: :message_batch, as: :versioned_batch
       get :commits_details
       get :related_details
       get :commitfest_details

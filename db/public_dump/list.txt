@@ -89,6 +89,7 @@ private mail_echo_reports
 private mailbox_addresses
 private mailboxes
 private mentions
+private message_batch_versions
 private message_moves
 private message_read_ranges
 private name_reservations

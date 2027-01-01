@@ -16,6 +16,7 @@ module Outgoing
         source.recalculate_participants! if source.merged? && !source.messages.exists?
       end
 
+      MessageBatchVersion.change!(topics.keys)
       topic.resync_last_message!
       participant = TopicParticipant.find_by(topic_id: topic.id, person_id: message.sender_person_id)
       if participant
