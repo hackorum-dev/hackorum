@@ -95,6 +95,25 @@ jobs:
           test "$(psql -U hackorum -d hackorum -c "SELECT rolsuper FROM pg_roles WHERE rolname = 'hackorum_app'")" = f
           psql -U hackorum_app -d hackorum -c 'DROP FUNCTION public.format(text, regclass), public.format(text, regprocedure), public.format(text, regtype)'
 
+      - name: Only the roles of the services connect over the network
+        working-directory: rendered/ci/hackorum/compose
+        run: |
+          net() { docker compose run --rm -T --no-deps --entrypoint psql psql -X -w -At -c 'SELECT current_user' "postgresql://$1@db:5432/$2" 2>&1; }
+          refused() { grep -q "$1" <<< "$2" || { echo "expected '$1', got: $2"; exit 1; }; }
+          test "$(net hackorum_app:dummy-app-db-password hackorum | tail -n 1)" = hackorum_app
+          test "$(net hackorum_monitor:dummy-monitor-db-password hackorum | tail -n 1)" = hackorum_monitor
+          test "$(net umami:dummy-umami-db-password umami | tail -n 1)" = umami
+          refused 'password authentication failed' "$(net hackorum_app:wrong hackorum)"
+          refused 'no pg_hba.conf entry' "$(net hackorum:dummy-postgres-password hackorum)"
+          docker compose exec -T db psql -X -q -U hackorum -d postgres -c "CREATE ROLE other SUPERUSER LOGIN PASSWORD 'other'"
+          refused 'no pg_hba.conf entry' "$(net other:other hackorum)"
+          docker compose exec -T db psql -X -q -U hackorum -d postgres -c 'DROP ROLE other'
+          refused 'no pg_hba.conf entry' "$(docker compose exec -T db psql -X -w -h 127.0.0.1 -U hackorum -d postgres -c 'SELECT 1' 2>&1)"
+          # no other rule for the network, also none that the connections above do not reach
+          test "$(docker compose exec -T db psql -X -q -At -U hackorum -d postgres -c "
+            SELECT count(*) FROM pg_hba_file_rules WHERE error IS NOT NULL OR (type <> 'local' AND (type <> 'host'
+              OR auth_method <> 'scram-sha-256' OR database <> '{all}' OR NOT user_name <@ '{hackorum_app,hackorum_monitor,umami}'))")" = 0
+
       - name: Nobody can read the passwords while they are set
         working-directory: rendered/ci/hackorum/compose
         run: |

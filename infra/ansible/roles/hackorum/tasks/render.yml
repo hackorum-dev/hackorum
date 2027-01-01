@@ -1,3 +1,10 @@
+# before the compose file, docker would create a directory for a missing one
+- name: Connection rules of PostgreSQL
+  ansible.builtin.copy:
+    src: pg_hba.conf
+    dest: "{{ hackorum_root }}/postgres/{{ hackorum_pg_hba }}"
+    mode: "0644"
+
 - name: Compose file
   ansible.builtin.template:
     src: compose.yml.j2

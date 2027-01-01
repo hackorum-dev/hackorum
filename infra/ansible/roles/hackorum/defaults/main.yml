@@ -1,5 +1,7 @@
 render_only: false  # noqa: var-naming[no-role-prefix]
 hackorum_compose: "{{ hackorum_root }}/compose/compose.yml"
+# the content is in the name: a container keeps its file, other rules are another container
+hackorum_pg_hba: "pg_hba-{{ lookup('file', 'pg_hba.conf', rstrip=False) | hash('sha256') | truncate(12, true, '') }}.conf"
 # vault values that must be non-empty strings (a bare `key:` in the vault renders None)
 hackorum_required_secrets:
   - rails_master_key

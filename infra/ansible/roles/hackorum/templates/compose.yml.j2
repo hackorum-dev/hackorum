@@ -136,8 +136,9 @@ services:
       - {{ hackorum_root }}/data/postgres:/var/lib/postgresql
       - {{ hackorum_dumps_root }}:/dumps
       - {{ hackorum_root }}/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - {{ hackorum_root }}/postgres/{{ hackorum_pg_hba }}:/etc/postgresql/pg_hba.conf:ro
       - {{ hackorum_root }}/postgres/init:/docker-entrypoint-initdb.d:ro
-    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U hackorum -d hackorum"]
       interval: 10s

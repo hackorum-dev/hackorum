@@ -170,6 +170,12 @@ Caddy access logs: `/srv/bulk/logs/caddy/access.log`, rolled at 250MiB, 100 kept
 - `hackorum_monitor` is the metrics exporter, it reads statistics (`pg_monitor`). `umami` owns its database.
 - `secrets/db_roles.sql` creates them on every deploy and sets the passwords of the vault, also the one of `hackorum`.
   It gives the app what the superuser created in `public`.
+- Over the network only `hackorum_app`, `hackorum_monitor` and `umami` can connect, everybody else gets
+  `no pg_hba.conf entry`. Use `docker compose exec db psql -U hackorum -d postgres` for the superuser. A new role that
+  needs the network gets a line in `roles/hackorum/files/pg_hba.conf` and its name in the check of `infra-boot.yml`,
+  then `scope=site`: it replaces the db container.
+- The rules are in `/srv/hackorum/postgres/pg_hba-<hash>.conf`. Leave the old files there, a container that was
+  created with one needs it to start again.
 - An extension that is not trusted (`pg_available_extension_versions`) cannot be created by a migration of the app.
   Create it in `db_roles.sql.j2`, `create_extension` in the migration then finds it.
 - Change a password: new value in the vault, then any scope. The running containers cannot open new connections
