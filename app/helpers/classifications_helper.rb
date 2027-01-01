@@ -22,7 +22,7 @@ module ClassificationsHelper
   def classification_status(state, endorsers)
     return "Not classified yet" unless state
 
-    names = ->(users) { users.map(&:username).join(", ") }
+    names = ->(users) { users.map { |u| wiki_user_name(u) }.join(", ") }
     unless state.human
       at = state.classification_run&.finished_at || state.created_at
       return "LLM classification, #{at.strftime('%b %-d')} - not checked yet"

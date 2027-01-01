@@ -49,7 +49,7 @@
             .activity-body
               .activity-title
                 = link_to subject.feature_group.name, read_activity_path(activity)
-              .activity-snippet = "#{subject.kind.humanize} by #{subject.user&.username}"
+              .activity-snippet = "#{subject.kind.humanize} by #{wiki_user_name(subject.user)}"
           - else
             .activity-body
               span.activity-missing Content not available anymore.

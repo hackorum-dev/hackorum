@@ -10,7 +10,7 @@
         = link_to other.title, topic_path(other), target: "_top"
         span.triage-tag = triage_words(link[:relation] || "same_bug")
         - if link[:source] == "human"
-          span.triage-tag = adders[other.id] ? "by #{adders[other.id].username}" : triage_evidence("human")
+          span.triage-tag = adders[other.id] ? "by #{wiki_user_name(adders[other.id])}" : triage_evidence("human")
         - else
           span.triage-tag = triage_evidence(link[:evidence])
         - if state && link[:source] != "human" && state.reviewed_at && link[:updated_at] > state.reviewed_at

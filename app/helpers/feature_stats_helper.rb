@@ -142,8 +142,7 @@ module FeatureStatsHelper
   end
 
   def feature_edit_actor(edit)
-    return edit.user.username if edit.user
-    return "Someone" if edit.human?
+    return wiki_user_name(edit.user) if edit.user || edit.human?
 
     SYSTEM_NAMES[edit.kind] || (edit.domain == "classification" ? "LLM classification" : "System")
   end

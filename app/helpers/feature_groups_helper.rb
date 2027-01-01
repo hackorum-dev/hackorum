@@ -26,7 +26,7 @@ module FeatureGroupsHelper
   end
 
   def feature_group_status(group, endorsers)
-    names = endorsers.map(&:username).join(", ")
+    names = endorsers.map { |u| wiki_user_name(u) }.join(", ")
     return "Not checked by people yet" if !group.human && endorsers.empty?
 
     group.human ? "Edited by people#{", checked by #{names}" if endorsers.any?}" : "Checked by #{names}"

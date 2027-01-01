@@ -127,7 +127,7 @@ module BugsHelper
   def bug_review_status(state, endorsers)
     return "LLM triage, not checked yet" unless state.human
 
-    names = ->(users) { users.map(&:username).join(", ") }
+    names = ->(users) { users.map { |u| wiki_user_name(u) }.join(", ") }
     if state.review_state == "stale"
       before = WikiEdit.domain("bug").where(topic_id: state.topic_id).endorsing_since(nil)
       before = before.where("wiki_edits.created_at < ?", state.edited_at) if state.edited_at
@@ -174,7 +174,7 @@ module BugsHelper
   private
 
   def bug_actor(edit)
-    edit.user&.username || "someone"
+    wiki_user_name(edit.user)
   end
 
   def bug_relation_suffix(relation)

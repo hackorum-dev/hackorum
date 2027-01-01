@@ -19,8 +19,10 @@ RSpec.describe FeatureStatsHelper, type: :helper do
     end
     rerun = create(:wiki_edit, domain: "classification", topic: topic, kind: "llm_rerun", user: nil, diff: {})
     expect(helper.feature_edit_actor(rerun)).to eq("LLM re-run")
-    human = create(:wiki_edit, domain: "classification", topic: topic, kind: "edit")
-    expect(helper.feature_edit_actor(human)).to eq(human.user.username)
+    human = create(:wiki_edit, domain: "classification", topic: topic, kind: "edit", user: create(:user, username: "ann"))
+    expect(helper.feature_edit_actor(human)).to eq("ann")
+    human.user.update_columns(username: nil)
+    expect(helper.feature_edit_actor(human)).to eq("someone")
   end
 
   it "names tree system rows in the group edit line" do

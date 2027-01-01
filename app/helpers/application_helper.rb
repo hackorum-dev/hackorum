@@ -105,6 +105,10 @@ module ApplicationHelper
     user.person&.safe_public_name || user.username.presence || "User ##{user.id}"
   end
 
+  def wiki_user_name(user)
+    user&.username.presence || "someone"
+  end
+
   def nav_user_profile_link(user)
     @nav_user_profile_links ||= {}
     return @nav_user_profile_links[user.id] if @nav_user_profile_links.key?(user.id)
