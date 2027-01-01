@@ -216,7 +216,7 @@ RSpec.describe "Bot guard", type: :request do
     expect(response).not_to have_http_status(:service_unavailable)
   end
 
-  it "turns off hover prefetch for anonymous visitors" do
+  it "turns off hover prefetch for everybody" do
     prefetch = -> { Nokogiri::HTML(response.body).at_css('meta[name="turbo-prefetch"]')&.[]("content") }
     get "/"
     expect(prefetch.call).to eq("false")
@@ -224,7 +224,7 @@ RSpec.describe "Bot guard", type: :request do
     log_in
     get "/"
     expect(response).to have_http_status(:ok)
-    expect(prefetch.call).to be_nil
+    expect(prefetch.call).to eq("false")
   end
 
   it "keeps the member reserve on login paths" do
