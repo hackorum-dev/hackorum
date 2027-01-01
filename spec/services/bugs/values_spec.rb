@@ -92,8 +92,8 @@ RSpec.describe Bugs::Values do
       base = { "verdict" => "needs_info", "affected_versions" => [] }
       expect { described_class.normalize(base.merge("summary" => " ")) }.to raise_error(ArgumentError, "Summary can not be blank")
       long = "x" * (Bugs::Values::TEXT_LIMIT + 1)
-      expect { described_class.normalize(base.merge("summary" => long)) }.to raise_error(ArgumentError, "Text is too long")
-      expect { described_class.normalize(base.merge("summary" => "ok", "impact_note" => long)) }.to raise_error(ArgumentError, "Text is too long")
+      expect { described_class.normalize(base.merge("summary" => long)) }.to raise_error(ArgumentError, /longer than 4000/)
+      expect { described_class.normalize(base.merge("summary" => "ok", "impact_note" => long)) }.to raise_error(ArgumentError, /longer than 4000/)
     end
 
     it "keeps unchanged stored text even when blank or long" do
@@ -105,11 +105,37 @@ RSpec.describe Bugs::Values do
       expect { described_class.normalize(base.merge("summary" => ""), "summary" => "a") }.to raise_error(ArgumentError, "Summary can not be blank")
     end
 
+    it "refuses control and format characters in texts, except line breaks and tabs" do
+      base = { "verdict" => "needs_info", "affected_versions" => [] }
+      expect(described_class.normalize(base.merge("summary" => "a\n\tb"))["summary"]).to eq("a\n\tb")
+      [ "a\u0000b", "a\u202Eb", "a\u200Bb", "a\u2028b" ].each do |text|
+        expect { described_class.normalize(base.merge("summary" => text)) }.to raise_error(ArgumentError, /Summary has control/)
+        expect { described_class.normalize(base.merge("impact_note" => text)) }.to raise_error(ArgumentError, /Impact note has control/)
+        expect(described_class.normalize(base.merge("impact_note" => text), { "impact_note" => text })["impact_note"]).to eq(text)
+      end
+    end
+
+    it "limits the affected versions" do
+      base = { "verdict" => "needs_info" }
+      many = (1..31).map(&:to_s)
+      expect(described_class.normalize(base.merge("affected_versions" => many.first(30)))["affected_versions"].size).to eq(30)
+      expect { described_class.normalize(base.merge("affected_versions" => many)) }.to raise_error(ArgumentError, "More than 30 versions")
+      expect(described_class.normalize(base.merge("affected_versions" => [ "1234567890" ]))["affected_versions"]).to eq([ "1234567890" ])
+      expect { described_class.normalize(base.merge("affected_versions" => [ "12345678901" ])) }
+        .to raise_error(ArgumentError, "A version is longer than 10 characters")
+    end
+
+    it "does not check versions that stay" do
+      kept = (1..31).map(&:to_s) + [ "all supported" ]
+      attrs = { "verdict" => "needs_info", "affected_versions" => kept.reverse }
+      expect(described_class.normalize(attrs, { "affected_versions" => kept })["affected_versions"]).to eq(kept)
+    end
+
     it "keeps odd versions already known, rejects new ones" do
-      known = { "affected_versions" => [ "all supported" ] }
-      expect(described_class.normalize({ "verdict" => "needs_info", "affected_versions" => [ "17", "all supported" ] }, known)["affected_versions"])
-        .to eq([ "17", "all supported" ])
-      expect { described_class.normalize({ "verdict" => "needs_info", "affected_versions" => [ "all supported", "junk" ] }, known) }
+      known = { "affected_versions" => [ "supported" ] }
+      expect(described_class.normalize({ "verdict" => "needs_info", "affected_versions" => [ "17", "supported" ] }, known)["affected_versions"])
+        .to eq([ "17", "supported" ])
+      expect { described_class.normalize({ "verdict" => "needs_info", "affected_versions" => [ "supported", "junk" ] }, known) }
         .to raise_error(ArgumentError, "bad version junk")
     end
   end

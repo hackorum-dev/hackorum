@@ -84,11 +84,12 @@ class ClassificationReviewsController < ApplicationController
   end
 
   def act(notice)
+    Wiki::Limits.check!(current_user)
     yield
     redirect_to back_path, notice: notice
   rescue Classify::Review::Stale, ActiveRecord::StaleObjectError
     @topic.reload.merged? ? refuse_merged : refuse(STALE)
-  rescue Classify::Review::Invalid => e
+  rescue Classify::Review::Invalid, Wiki::Limits::Reached => e
     refuse(e.message)
   end
 

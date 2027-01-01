@@ -9,6 +9,7 @@ module FeatureGroups
     class Invalid < StandardError; end
 
     LEVELS = %w[category area feature].freeze
+    ADMIN_ONLY = "Only admins can create or change a category".freeze
     PARENT_LEVEL = { "area" => "category", "feature" => "area" }.freeze
 
     attr_reader :user
@@ -24,13 +25,19 @@ module FeatureGroups
     def create!(name:, level:, parent: nil, summary: nil)
       raise Invalid, "Pick a level" unless LEVELS.include?(level)
 
+      raise Invalid, ADMIN_ONLY if level == "category" && !user.admin?
+
+      problem = Wiki::Limits.nodes_problem(user)
+      raise Invalid, problem if problem
+
       name = clean_name(name)
+      summary = clean_summary(summary)
       parent = parent&.surviving
       check_parent!(level, parent)
       raise Invalid, "A node named #{name} already exists" if FeatureGroup.find_by_normalized_name(name)
 
       FeatureGroup.transaction do
-        group = FeatureGroup.create!(name:, summary: summary.to_s.strip.presence, parent:, source: "human",
+        group = FeatureGroup.create!(name:, summary:, parent:, source: "human",
                                      category: level == "category", area: level == "area")
         log(group, "create", { "name" => name, "level" => level, "parent_id" => parent&.id })
         group.reload
@@ -89,12 +96,24 @@ module FeatureGroups
     end
 
     def clean_name(name)
-      name = name.to_s.strip.gsub(/\s+/, " ")
+      name = one_line(name)
       raise Invalid, "Give it a name" if name.blank?
-      raise Invalid, "The name is too long" if name.length > 200
+
+      problem = AgentText.problem(name, Wiki::Limits::NAME, line: true)
+      raise Invalid, "The name #{problem}" if problem
 
       name
     end
+
+    def clean_summary(summary)
+      summary = one_line(summary)
+      problem = AgentText.problem(summary, Wiki::Limits::SUMMARY, line: true)
+      raise Invalid, "The summary #{problem}" if problem
+
+      summary.presence
+    end
+
+    def one_line(text) = text.to_s.strip.gsub(/\s+/, " ")
 
     def agree(node)
       already = WikiEdit.domain("tree").where(feature_group_id: node.id).endorsing_since(node.edited_at)
@@ -110,10 +129,12 @@ module FeatureGroups
       old_parent = node.parent_id
       new_level = level.presence || old_level
       new_parent = parent || (new_level == old_level ? node.parent : nil)
-      new_name = name.nil? ? node.name : clean_name(name)
-      new_summary = summary.nil? ? node.summary : summary.to_s.strip.presence
+      new_name = name.nil? || one_line(name) == one_line(node.name) ? node.name : clean_name(name)
+      new_summary = summary.nil? || one_line(summary) == one_line(node.summary) ? node.summary : clean_summary(summary)
 
       renamed = new_name != node.name
+      raise Invalid, ADMIN_ONLY if node.category? && !user.admin? && (renamed || new_summary != node.summary)
+
       if renamed
         other = FeatureGroup.find_by_normalized_name(new_name)
         raise Invalid, "A node named #{new_name} already exists" if other && other.id != node.id

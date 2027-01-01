@@ -113,11 +113,12 @@ class BugReviewsController < ApplicationController
   end
 
   def act(notice, refused: method(:refuse))
+    Wiki::Limits.check!(current_user)
     yield
     redirect_to topic_triage_path(@topic), notice: notice
   rescue Bugs::Review::Stale, ActiveRecord::StaleObjectError
     @topic.reload.merged? ? refuse_merged : refused.call(STALE)
-  rescue Bugs::Review::Invalid => e
+  rescue Bugs::Review::Invalid, Wiki::Limits::Reached => e
     refused.call(e.message)
   end
 

@@ -63,6 +63,9 @@ RSpec.describe "Classification review", type: :request do
       params = { new_feature_name: "Left over", new_feature_area: area.id, classification: { kind: "feature", size: "minor" } }
       patch topic_classification_review_path(topic), params: params.merge(lock_version: state.lock_version - 1)
       expect(flash[:alert]).to eq(stale_msg)
+      stub_const("Wiki::Limits::EDITS", 0)
+      patch topic_classification_review_path(topic), params: params.merge(lock_version: state.lock_version)
+      expect(flash[:alert]).to include("limit of 0 changes")
       expect(FeatureGroup.where(name: "Left over")).to be_empty
       expect(WikiEdit.count).to eq(0)
     end

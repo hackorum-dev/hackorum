@@ -29,7 +29,9 @@ module Bugs
       locked(lock_version, need_state: true) do |state|
         raise Invalid, "No LLM run for this thread" unless state.triage_run
 
-        edit = apply(state, Values.from_run(state.triage_run))
+        values = Values.from_run(state.triage_run)
+        check_versions(values["affected_versions"]) if values["affected_versions"] != state.affected_versions
+        edit = apply(state, values)
         state.reload.update!(llm_differs: false)
         edit
       end
@@ -77,8 +79,14 @@ module Bugs
       end
     end
 
-    def normalize(attrs, known)
-      Values.normalize(attrs, known)
+    def normalize(attrs, known, current = known)
+      Values.normalize(attrs, known, current)
+    rescue ArgumentError => e
+      raise Invalid, e.message
+    end
+
+    def check_versions(versions)
+      Values.check_version_limits!(versions)
     rescue ArgumentError => e
       raise Invalid, e.message
     end
@@ -232,7 +240,7 @@ module Bugs
 
         current = current_values(state)
         old = current.merge(edit.diff.slice(*FIELDS, *Values::TEXT_FIELDS).transform_values(&:first))
-        values = normalize(old, old)
+        values = normalize(old, old, known_values(state))
         raise Invalid, "Nothing to revert" if changes(state, values).empty?
 
         apply(state, values, reverted: edit.id)

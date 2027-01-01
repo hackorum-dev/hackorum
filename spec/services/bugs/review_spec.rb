@@ -198,6 +198,22 @@ RSpec.describe Bugs::Review do
     expect(state.reload).to have_attributes(impact: "high", effect: "crash", affected_versions: %w[16 17], llm_differs: false)
   end
 
+  it "holds the versions of the run to the limits, unless the bug has them" do
+    allow(Bugs::BotTags).to receive(:sync!)
+    [ [ "12345678901" ], (1..31).map(&:to_s), [ "17" ] * 31 ].each do |versions|
+      run = create(:triage_run, verdict: "confirmed_bug", impact: "high",
+                                result: { "impact" => { "effect" => "crash" }, "affected_versions" => versions })
+      state = create(:bug_state, topic: run.topic, triage_run: run, human: true, llm_differs: true)
+      expect { review(state).take_llm!(lock_version: nil) }.to raise_error(Bugs::Review::Invalid, /10 characters|30 versions/)
+      expect(state.reload).to have_attributes(impact: "low", affected_versions: [ "17" ], llm_differs: true)
+      expect(WikiEdit.where(topic_id: state.topic_id)).to be_empty
+
+      state.update!(affected_versions: versions)
+      review(state).take_llm!(lock_version: nil)
+      expect(state.reload).to have_attributes(impact: "high", affected_versions: versions, llm_differs: false)
+    end
+  end
+
   describe "triage coupling" do
     it "triage agree also agrees with the classification" do
       state = create(:bug_state)
@@ -414,10 +430,20 @@ RSpec.describe Bugs::Review do
     end
 
     it "restores a confirmed bug with a blank effect and odd versions" do
-      state = create(:bug_state, effect: nil, affected_versions: [ "all supported" ])
+      state = create(:bug_state, effect: nil, affected_versions: [ "supported" ])
       changed = review(state).edit!(lock_version: nil, attrs: same_values(state, verdict: "needs_info", affected_versions: []))
       review(state).revert!(changed, lock_version: nil)
-      expect(state.reload).to have_attributes(verdict: "confirmed_bug", impact: "low", effect: nil, affected_versions: [ "all supported" ])
+      expect(state.reload).to have_attributes(verdict: "confirmed_bug", impact: "low", effect: nil, affected_versions: [ "supported" ])
+    end
+
+    it "holds old values to the limits" do
+      long = "x" * 4001
+      state = create(:bug_state, summary: long, affected_versions: [ "all supported" ])
+      text = review(state).edit!(lock_version: nil, attrs: same_values(state, summary: "short"))
+      versions = review(state).edit!(lock_version: nil, attrs: same_values(state.reload, affected_versions: %w[17]))
+      expect { review(state).revert!(text, lock_version: nil) }.to raise_error(Bugs::Review::Invalid, /longer than 4000/)
+      expect { review(state).revert!(versions, lock_version: nil) }.to raise_error(Bugs::Review::Invalid, /longer than 10/)
+      expect(state.reload).to have_attributes(summary: "short", affected_versions: %w[17])
     end
 
     it "follows a linked thread that was merged" do

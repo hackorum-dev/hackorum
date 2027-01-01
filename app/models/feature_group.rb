@@ -1,5 +1,7 @@
 class FeatureGroup < ApplicationRecord
   SOURCES = %w[seed llm human].freeze
+  # /features/new is the form
+  RESERVED_SLUGS = %w[new].freeze
 
   belongs_to :merged_into, class_name: "FeatureGroup", optional: true
   belongs_to :parent, class_name: "FeatureGroup", optional: true
@@ -12,6 +14,7 @@ class FeatureGroup < ApplicationRecord
 
   validates :name, presence: true
   validates :slug, presence: true
+  validates :slug, exclusion: { in: RESERVED_SLUGS }, if: :will_save_change_to_slug?
   validates :source, inclusion: { in: SOURCES }
 
   validate :tree_rules
@@ -137,7 +140,7 @@ class FeatureGroup < ApplicationRecord
     base = "group" if base.blank?
     candidate = base
     n = 1
-    candidate = "#{base}-#{n += 1}" while FeatureGroup.exists?(slug: candidate)
+    candidate = "#{base}-#{n += 1}" while RESERVED_SLUGS.include?(candidate) || FeatureGroup.exists?(slug: candidate)
     self.slug = candidate
   end
 end

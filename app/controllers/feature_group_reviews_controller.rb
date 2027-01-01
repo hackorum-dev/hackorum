@@ -13,13 +13,14 @@ class FeatureGroupReviewsController < ApplicationController
   end
 
   def create
+    Wiki::Limits.check!(current_user)
     created = nil
     FeatureGroup.transaction do
       parent = FeatureGroup.live.find_by(id: params[:parent_id].to_s[/\A\d+\z/])
       created = review.create!(name: params[:name], level: params[:level].to_s, parent:, summary: params[:summary])
     end
     redirect_to feature_group_path(created.slug), notice: "Created"
-  rescue FeatureGroups::Review::Invalid => e
+  rescue FeatureGroups::Review::Invalid, Wiki::Limits::Reached => e
     refuse(e.message, nil)
   end
 
@@ -72,11 +73,12 @@ class FeatureGroupReviewsController < ApplicationController
   end
 
   def act(notice)
+    Wiki::Limits.check!(current_user)
     yield
     redirect_to feature_group_path(@group.slug), notice: notice
   rescue FeatureGroups::Review::Stale, ActiveRecord::StaleObjectError
     refuse(STALE, @group)
-  rescue FeatureGroups::Review::Invalid => e
+  rescue FeatureGroups::Review::Invalid, Wiki::Limits::Reached => e
     refuse(e.message, @group)
   end
 

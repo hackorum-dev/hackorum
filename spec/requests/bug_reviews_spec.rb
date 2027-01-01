@@ -93,6 +93,28 @@ RSpec.describe "Bug review", type: :request do
       expect(TriageLink.sole.attributes.values_at("topic_id", "other_topic_id")).to contain_exactly(topic.id, target.id)
     end
 
+    it "refuses edits over the limit, but never half of one" do
+      stub_const("Wiki::Limits::EDITS", 2)
+      create(:wiki_edit, topic:, user:, kind: "agree")
+      group = create(:feature_group, area: true, parent: create(:feature_group, category: true))
+      create(:classification_state, topic:, kind: "bug")
+      save = lambda do |impact|
+        patch topic_bug_review_path(topic), params: {
+          lock_version: state.reload.lock_version, feature_group: group.id, feature_group_name: group.name,
+          bug: { verdict: "confirmed_bug", impact:, effect: "error", affected_versions: [ "17" ] }
+        }
+      end
+      save.call("high")
+      expect(flash[:notice]).to eq("Saved")
+      expect(WikiEdit.where(user:).count).to be > 2
+      expect { save.call("medium") }.not_to change(WikiEdit, :count)
+      expect(flash[:alert]).to include("limit of 2 changes")
+      expect(state.reload.impact).to eq("high")
+      user.update!(admin: true)
+      save.call("medium")
+      expect(state.reload.impact).to eq("medium")
+    end
+
     it "edits and shows the change in history" do
       patch topic_bug_review_path(topic), params: { lock_version: state.lock_version, bug: { verdict: "confirmed_bug", impact: "high", effect: "error", affected_versions: [ "17" ] } }
       expect(flash[:notice]).to eq("Saved")

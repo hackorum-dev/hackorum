@@ -2,6 +2,7 @@
 - name = draft.key?("name") ? draft["name"] : group&.name
 - summary = draft.key?("summary") ? draft["summary"] : group&.summary
 - parent_id = (draft.key?("parent_id") ? draft["parent_id"] : group&.parent_id).to_s
+- locked = level == "category" && !current_user.admin?
 - action = group ? feature_group_review_path(group.slug) : feature_groups_path
 .triage-dialog.classif-dialog
   - flash.each do |type, message|
@@ -26,10 +27,10 @@
       = hidden_field_tag :level, level, id: nil
     .bug-field
       = label_tag "feature_group_name", "Name"
-      = text_field_tag :name, name, id: "feature_group_name", maxlength: 200
+      = text_field_tag :name, name, id: "feature_group_name", maxlength: Wiki::Limits::NAME, disabled: locked
     .bug-field
       = label_tag "feature_group_summary", "Summary"
-      = text_area_tag :summary, summary, id: "feature_group_summary", rows: 3
+      = text_area_tag :summary, summary, id: "feature_group_summary", rows: 3, maxlength: Wiki::Limits::SUMMARY, disabled: locked
     - if level != "category"
       - if group
         fieldset.bug-versions
@@ -56,8 +57,11 @@
                 - next if o.id == group.id
                 option value=o.id selected=(o.id.to_s == parent_id) = o.display_name(" > ")
       p.triage-muted Merging into another node: admins only, from the admin page.
+    - if locked
+      p.triage-muted = FeatureGroups::Review::ADMIN_ONLY
     .classif-actions
-      = button_tag group ? "Save" : "Create", type: "submit", class: "button button-primary button-small"
+      - unless locked
+        = button_tag group ? "Save" : "Create", type: "submit", class: "button button-primary button-small"
       - if group
         - if feature_group_user_agrees?(group, current_user)
           span.bug-agreed.button.button-secondary.button-small aria-disabled="true" You agreed
@@ -71,7 +75,7 @@
         li.bug-edit
           = feature_group_edit_line(edit)
           span.triage-when = edit.created_at.strftime("%-d %b %Y %H:%M")
-          - if edit.revertible?
+          - if edit.revertible? && !locked
             = button_to "Revert", revert_feature_group_review_path(group.slug), method: :post, params: { edit_id: edit.id, lock_version: group.lock_version }, class: "triage-act", form: { class: "triage-inline-form", data: { turbo_frame: frame } }
       - if @edits.empty?
         li.bug-edit.triage-muted No changes yet

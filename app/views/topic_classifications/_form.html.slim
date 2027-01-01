@@ -43,7 +43,7 @@
     .bug-form-grid
       .bug-field
         = label_tag "new_feature_name", "New feature name"
-        = text_field_tag :new_feature_name, draft["new_feature_name"], id: "new_feature_name", maxlength: 200
+        = text_field_tag :new_feature_name, draft["new_feature_name"], id: "new_feature_name", maxlength: Wiki::Limits::NAME
       .bug-field
         = label_tag "new_feature_area_name", "Area"
         div.autocomplete data-controller="autocomplete" data-autocomplete-url-value=groups_bugs_path(area: 1)

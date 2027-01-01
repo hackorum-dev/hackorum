@@ -53,6 +53,25 @@ RSpec.describe "Feature group reviews", type: :request do
       expect(feature.reload.name).to eq("Slots")
     end
 
+    it "has no form fields for a category, except for admins" do
+      get edit_feature_group_review_path(category.slug), headers: frame
+      expect(response.body).to include("Only admins can create or change a category", "Agree")
+      expect(response.body).not_to include(">Save<")
+      user.update!(admin: true)
+      get edit_feature_group_review_path(category.slug), headers: frame
+      expect(response.body).to include(">Save<")
+      expect(response.body).not_to include("Only admins can")
+    end
+
+    it "names the limit for too many changes" do
+      stub_const("Wiki::Limits::EDITS", 0)
+      patch feature_group_review_path(feature.slug), params: { lock_version: feature.lock_version, name: "Mine" }, headers: frame
+      expect(response.body).to include("limit of 0 changes")
+      post feature_groups_path, params: { name: "Failover", level: "feature", parent_id: area.id }, headers: frame
+      expect(response.body).to include("limit of 0 changes")
+      expect([ feature.reload.name, FeatureGroup.where(name: "Failover").count ]).to eq([ "Slots", 0 ])
+    end
+
     it "creates a node" do
       post feature_groups_path, params: { name: "Failover", level: "feature", parent_id: area.id }
       created = FeatureGroup.find_by!(name: "Failover")

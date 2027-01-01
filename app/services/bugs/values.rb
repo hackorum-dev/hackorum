@@ -49,9 +49,12 @@ module Bugs
       sort_versions(BugState.distinct.pluck(Arel.sql("unnest(affected_versions)")))
     end
 
-    def normalize(attrs, known = {})
+    # known: values that are fine as they are, current: what the thread has now.
+    # The limits hold for everything that is not current, also for a revert.
+    def normalize(attrs, known = {}, current = known)
       attrs = attrs.to_h.stringify_keys
       known = known.to_h.stringify_keys
+      current = current.to_h.stringify_keys
       verdict = attrs["verdict"]
       raise ArgumentError, "bad verdict" unless BugState::VERDICTS.include?(verdict)
 
@@ -61,6 +64,8 @@ module Bugs
       raise ArgumentError, "bad effect" if effect && !BugState::EFFECTS.include?(effect)
 
       versions = Array(attrs["affected_versions"]).map(&:to_s).uniq
+      same_versions = versions.to_set == Array(current["affected_versions"]).to_set
+      check_version_limits!(versions) unless same_versions
       bad = versions.find { |v| !VERSION.match?(v) && !Array(known["affected_versions"]).include?(v) }
       raise ArgumentError, "bad version #{bad}" if bad
 
@@ -74,20 +79,35 @@ module Bugs
         "verdict" => verdict,
         "impact" => confirmed ? impact : nil,
         "effect" => confirmed ? effect : nil,
-        "affected_versions" => sort_versions(versions)
-      }.merge(normalize_text(attrs, known))
+        "affected_versions" => same_versions ? Array(current["affected_versions"]) : sort_versions(versions)
+      }.merge(normalize_text(attrs, known, current))
     end
 
-    def normalize_text(attrs, known)
+    def check_version_limits!(versions)
+      raise ArgumentError, "More than #{Wiki::Limits::VERSIONS} versions" if versions.size > Wiki::Limits::VERSIONS
+      return if versions.all? { |v| v.length <= Wiki::Limits::VERSION }
+
+      raise ArgumentError, "A version is longer than #{Wiki::Limits::VERSION} characters"
+    end
+
+    def normalize_text(attrs, known, current)
       TEXT_FIELDS.each_with_object({}) do |field, out|
         next unless attrs.key?(field)
 
         text = clean_text(attrs[field])
+        if current.key?(field) && text == clean_text(current[field])
+          out[field] = current[field]
+          next
+        end
+
+        label = field.humanize
+        raise ArgumentError, "#{label} is longer than #{TEXT_LIMIT} characters" if text.size > TEXT_LIMIT
+        raise ArgumentError, "#{label} has control or format characters" if text.match?(AgentText::ODD_IN_TEXT)
+
         if known.key?(field) && text == clean_text(known[field])
           out[field] = known[field]
         else
           raise ArgumentError, "Summary can not be blank" if field == "summary" && text.empty?
-          raise ArgumentError, "Text is too long" if text.size > TEXT_LIMIT
 
           out[field] = text.presence
         end

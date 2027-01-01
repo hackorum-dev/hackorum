@@ -46,6 +46,13 @@ RSpec.describe "Admin::FeatureGroups", type: :request do
     expect(group.reload.slug).to eq(slug)
   end
 
+  it "rejects the address of the form" do
+    patch admin_feature_group_path(group), params: { feature_group: { name: "New", slug: "new" } }
+    expect(response).to have_http_status(:unprocessable_entity)
+    expect(response.body).to include("Slug is reserved")
+    expect(group.reload.name).to eq("SQL PGQ")
+  end
+
   it "merges into another group" do
     post merge_admin_feature_group_path(group), params: { target_id: other.id }
     expect(group.reload.merged_into_id).to eq(other.id)
