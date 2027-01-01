@@ -7,11 +7,11 @@ module ApplicationHelper
     base = if content_for?(:meta_title)
       content_for(:meta_title)
     elsif content_for?(:title)
-      "#{content_for(:title)} - Hackorum"
+      safe_join([ content_for(:title), " - Hackorum" ])
     else
       "Hackorum"
     end
-    Rails.env.production? ? base : "[DEV] #{base}"
+    Rails.env.production? ? base : safe_join([ "[DEV] ", base ])
   end
 
   def meta_description
