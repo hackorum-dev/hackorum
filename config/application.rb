@@ -19,6 +19,9 @@ module Hackorum
     require_relative "../app/middleware/api_exceptions_app"
     config.exceptions_app = ApiExceptionsApp.new(ActionDispatch::PublicExceptions.new(Rails.public_path))
 
+    require_relative "../app/middleware/discard_client_ip"
+    config.middleware.insert_before ActionDispatch::RemoteIp, DiscardClientIp
+
     require_relative "../app/middleware/api_rate_limit_headers"
     config.middleware.insert_before ActionDispatch::ShowExceptions, ApiRateLimitHeaders
 

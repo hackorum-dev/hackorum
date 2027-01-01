@@ -46,7 +46,9 @@
 	import access_log
 	import sites/*.caddy
 	# fallback: no snippet -> web unresolvable -> 502 -> error page
-	reverse_proxy web:3000
+	reverse_proxy web:3000 {
+		header_up -Client-IP
+	}
 }
 {% for host in app_host_redirects %}
 

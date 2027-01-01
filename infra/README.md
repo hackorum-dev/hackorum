@@ -694,6 +694,10 @@ Area pass export (offline): `bin/rails runner script/feature_area_export.rb OUT.
 
 ## Bot guard
 
+Deploy the Caddy change with `scope=site`. Both the app snippet and the platform fallback drop
+`Client-IP`. Rails also ignores it independently. Caddy forwards the connection address in
+`X-Forwarded-For` as before.
+
 `BotGuard` (Rack middleware, `app/middleware/bot_guard.rb`) keeps puma threads free for logged-in users when
 scrapers flood the site.
 Every request gets a tier:

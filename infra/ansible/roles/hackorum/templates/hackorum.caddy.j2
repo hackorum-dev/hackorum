@@ -2,6 +2,7 @@
 @metrics path /metrics /metrics/*
 respond @metrics 404
 reverse_proxy web:3000 {
+	header_up -Client-IP
 	transport http {
 		response_header_timeout 30s
 	}
