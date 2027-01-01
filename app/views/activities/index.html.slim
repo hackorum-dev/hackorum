@@ -24,7 +24,7 @@
           - if subject.is_a?(Note) && @visible_note_ids.include?(subject.id)
             .activity-body
               .activity-title
-                = link_to subject.topic.title, read_activity_path(activity)
+                = activity_link subject.topic.title, activity
               .activity-snippet = truncate(subject.body, length: 160)
               - if subject.note_tags.any?
                 .activity-tags
@@ -36,25 +36,25 @@
           - elsif subject.is_a?(Message)
             .activity-body
               .activity-title
-                = link_to subject.topic.title, read_activity_path(activity)
+                = activity_link subject.topic.title, activity
               .activity-snippet
                 strong> = subject.subject
                 = truncate(subject.body, length: 140)
           - elsif subject.is_a?(WikiEdit) && subject.topic_id && (subject.domain == "classification" || bug_visibility.visible?(subject.topic_id))
             .activity-body
               .activity-title
-                = link_to subject.topic.title, read_activity_path(activity)
+                = activity_link subject.topic.title, activity
               .activity-snippet = bug_edit_line(subject)
           - elsif subject.is_a?(WikiEdit) && subject.feature_group
             .activity-body
               .activity-title
-                = link_to subject.feature_group.name, read_activity_path(activity)
+                = activity_link subject.feature_group.name, activity
               .activity-snippet = "#{subject.kind.humanize} by #{wiki_user_name(subject.user)}"
           - else
             .activity-body
               span.activity-missing Content not available anymore.
               - if activity.read_at.nil?
                 '
-                = link_to "Mark read", read_activity_path(activity), class: "activity-mark-read"
+                = button_to "Mark read", read_activity_path(activity), class: "activity-mark-read", form: { class: "activity-mark-read-form" }
   - else
     p No activity yet.

@@ -93,3 +93,20 @@
 .activity-missing {
   color: var(--color-text-muted);
 }
+
+.activity-mark-read-form {
+  display: inline;
+}
+
+.activity-mark-read {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-text-link);
+  font: inherit;
+  cursor: pointer;
+}
+
+.activity-mark-read:hover {
+  color: var(--color-text-link-hover);
+}

@@ -224,11 +224,10 @@ class WebDatabaseBudget
     if action.nil?
       action = case req.path_info
       when %r{\A/auth/[^/]+/callback(?:[./]|\z)} then "google_oauth2"
-      when %r{\A/activities/[^/]+/read(?:[./]|\z)} then "read"
       when %r{\A/topics/(search|new_topics_count)(?:[./]|\z)} then Regexp.last_match(1)
       end
     end
-    write = !(req.get? || req.head?) || %w[read google_oauth2].include?(action)
+    write = !(req.get? || req.head?) || action == "google_oauth2"
     message = busy ? BUSY : (write ? WRITE : READ)
     message += " Try fewer terms or a narrower search." if action == "search" ||
         (action == "new_topics_count" && req.query_parameters.slice("q", "saved_search_id").values.any?(&:present?))

@@ -24,6 +24,10 @@ RSpec.describe "Activities", type: :request do
     response.body
   end
 
+  def entry_link(page)
+    Nokogiri::HTML(page).at_css(".activity-title a")
+  end
+
   let!(:topic) { create(:topic, title: "Thread with a note") }
   let!(:author) { create(:user, username: "alice", password: "secret", password_confirmation: "secret") }
   let!(:reader) { create(:user, username: "bob", password: "secret", password_confirmation: "secret") }
@@ -98,31 +102,66 @@ RSpec.describe "Activities", type: :request do
       user.activities.visible.find_by!(subject: note)
     end
 
-    it "goes to the note the user can see" do
+    it "links to the note, and marks the entry read only by a POST", :aggregate_failures do
       note = write_note("the zebra plan @bob #todo")
-      sign_in_as(reader)
+      other = write_note("the lion plan @bob")
+      link = entry_link(activity_page(reader, q: "zebra"))
+      url = read_activity_path(entry_of(reader, note))
 
-      get read_activity_path(entry_of(reader, note))
+      expect(link["href"]).to eq(topic_path(topic, anchor: "thread-notes"))
+      expect(link["data-activity-link-url-value"]).to eq(url)
 
-      expect(response).to redirect_to(topic_path(topic, anchor: "thread-notes"))
+      get link["href"]
+      get url
+      expect(response).to have_http_status(:not_found)
+      expect(entry_of(reader, note).read_at).to be_nil
+
+      post url, headers: { "Accept" => "application/json" }
+      expect(response).to have_http_status(:no_content)
       expect(entry_of(reader, note).read_at).to be_present
+      expect(entry_of(reader, other).read_at).to be_nil
     end
 
-    it "does not go to a note the user can no longer see, and marks the entry read" do
+    it "links to the message of a note and of a new message" do
+      message = create(:message, topic: topic)
+      NoteBuilder.new(author: author).create!(topic: topic, message: message, body: "the zebra plan @bob")
+      expect(entry_link(activity_page(reader))["href"]).to eq(topic_path(topic, anchor: "message-#{message.id}"))
+
+      Activity.delete_all
+      create(:activity, user: reader, subject: message, activity_type: "topic_message_received")
+      expect(entry_link(activity_page(reader))["href"]).to eq(topic_path(topic, anchor: "message-#{message.id}"))
+    end
+
+    it "marks all entries about the same note, and none of another user" do
+      note = write_note("the zebra plan @bob #todo")
+      entry = entry_of(reader, note)
+      second = entry.dup.tap(&:save!)
+      foreign = entry_of(author, note).tap { |row| row.update!(read_at: nil) }
+      sign_in_as(reader)
+
+      post read_activity_path(entry)
+      expect([ entry, second ].map { |row| row.reload.read_at }).to all(be_present)
+
+      post read_activity_path(foreign)
+      expect(response).to have_http_status(:not_found)
+      expect(foreign.reload.read_at).to be_nil
+    end
+
+    it "offers only the button for a note the user can no longer see, and leads back to the list", :aggregate_failures do
       note = write_note("the zebra plan @bob #todo")
       sign_in_as(reader)
       delete note_mention_path(note.note_mentions.sole)
       entry = entry_of(reader, note)
-      expect(entry.read_at).to be_nil
+      html = activity_page(reader)
+      expect(entry_link(html)).to be_nil
+      expect(html).not_to include(topic_path(topic))
 
-      get read_activity_path(entry)
+      post read_activity_path(entry)
 
       expect(response).to redirect_to(activities_path)
-      expect(response.location).not_to include("topic")
-      expect(flash[:notice]).to eq("This note is no longer available.")
       expect(entry.reload.read_at).to be_present
       follow_redirect!
-      expect(response.body).to include("This note is no longer available.", missing)
+      expect(response.body).to include(missing)
       expect(response.body).not_to include("zebra", "Thread with a note", "Mark read")
     end
 
@@ -133,10 +172,11 @@ RSpec.describe "Activities", type: :request do
       html = activity_page(reader)
       expect_withheld(html)
       page = Nokogiri::HTML(html)
-      link = page.at_css(".activity-card .activity-mark-read")
+      form = page.at_css(".activity-card form:has(.activity-mark-read)")
 
-      expect(link.text).to eq("Mark read")
-      expect(link["href"]).to eq(read_activity_path(entry_of(reader, note)))
+      expect(form.text).to eq("Mark read")
+      expect(form["method"]).to eq("post")
+      expect(form["action"]).to eq(read_activity_path(entry_of(reader, note)))
       expect(page.css(".activity-mark-read").size).to eq(1)
 
       write_note("the lion plan @bob")
@@ -154,9 +194,7 @@ RSpec.describe "Activities", type: :request do
       page = activity_page(author)
       expect(page).to include("Bug classification changed", "Crash in vacuum", "bob changed impact low -&gt; high")
 
-      activity = author.activities.sole
-      get read_activity_path(activity)
-      expect(response).to redirect_to(topic_path(state.topic, triage: "open"))
+      expect(entry_link(page)["href"]).to eq(topic_path(state.topic, triage: "open"))
     end
 
     it "withholds the line once the thread is held" do
@@ -166,6 +204,8 @@ RSpec.describe "Activities", type: :request do
       create(:triage_hold, topic: state.topic)
 
       expect(activity_page(author)).to include(missing)
+      post read_activity_path(author.activities.sole)
+      expect(response).to redirect_to(activities_path)
     end
   end
 
@@ -180,18 +220,30 @@ RSpec.describe "Activities", type: :request do
       page = activity_page(author)
       expect(page).to include("Doc tweak")
       expect(page).not_to include(missing)
+      expect(entry_link(page)["href"]).to eq(topic_path(state.topic))
     end
 
-    it "falls back to the activity list when the group is gone" do
+    it "links a tree change to the page of the feature" do
       group = create(:feature_group)
       Wiki::Log.record!(domain: "tree", kind: "agree", feature_group_id: group.id, user: author)
       Wiki::Log.record!(domain: "tree", kind: "rename", feature_group_id: group.id, user: reader,
                         diff: { "name" => %w[a b] })
-      activity = author.activities.sole
+
+      expect(entry_link(activity_page(author))["href"]).to eq(feature_group_path(group.slug))
+    end
+
+    it "offers only the button when the group is gone" do
+      group = create(:feature_group)
+      Wiki::Log.record!(domain: "tree", kind: "agree", feature_group_id: group.id, user: author)
+      Wiki::Log.record!(domain: "tree", kind: "rename", feature_group_id: group.id, user: reader,
+                        diff: { "name" => %w[a b] })
       WikiEdit.where(feature_group_id: group.id).update_all(feature_group_id: nil, topic_id: create(:topic).id)
 
-      sign_in_as(author)
-      get read_activity_path(activity)
+      page = activity_page(author)
+      expect(page).to include(missing)
+      expect(entry_link(page)).to be_nil
+
+      post read_activity_path(author.activities.sole)
       expect(response).to redirect_to(activities_path)
     end
   end
