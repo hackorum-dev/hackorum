@@ -21,13 +21,15 @@ class Admin::FeatureGroupMembershipsController < Admin::BaseController
     end
     write(group)
     back_with(notice: "Feature group updated")
-  rescue Bugs::Review::Invalid => e
+  rescue Bugs::Review::Invalid, Bugs::Review::Stale => e
     back_with(alert: e.message)
   end
 
   def destroy
     write(nil)
     back_with(notice: "Thread removed from group")
+  rescue Bugs::Review::Stale => e
+    back_with(alert: e.message)
   end
 
   # no row at all: the bot may assign it again

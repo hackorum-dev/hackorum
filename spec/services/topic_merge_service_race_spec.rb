@@ -4,8 +4,12 @@ RSpec.describe TopicMergeService, "racing other writers of the same topics" do
   self.use_transactional_tests = false
 
   let(:created) { {} }
+  let(:threads) { [] }
 
-  after { clean_up }
+  after do
+    threads.each(&:kill).each { |thread| thread.join rescue nil }
+    clean_up
+  end
 
   def row_counts
     connection = ActiveRecord::Base.lease_connection
@@ -27,6 +31,10 @@ RSpec.describe TopicMergeService, "racing other writers of the same topics" do
     aliases = Alias.where(id: messages.pluck(:sender_id) + Topic.where(id: topic_ids).pluck(:creator_id))
     people = Person.where(id: aliases.pluck(:person_id) + [ created[:admin].person_id ]).pluck(:id)
     aliases = Alias.where(person_id: people)
+    WikiEdit.where(topic_id: topic_ids).delete_all
+    BugState.where(topic_id: topic_ids).delete_all
+    ClassificationState.where(topic_id: topic_ids).delete_all
+    FeatureGroupTopic.where(topic_id: topic_ids).delete_all
     MessageMove.where(message_id: messages.select(:id)).delete_all
     TopicMerge.where(source_topic_id: topic_ids).delete_all
     TopicParticipant.where(topic_id: topic_ids).delete_all
@@ -57,12 +65,15 @@ RSpec.describe TopicMergeService, "racing other writers of the same topics" do
   end
 
   def in_thread(pid_queue, &block)
-    Thread.new do
+    thread = Thread.new do
+      # or the example waits forever for a thread that is gone
+      Thread.current.abort_on_exception = true
       ActiveRecord::Base.connection_pool.with_connection do |c|
         pid_queue << c.select_value("SELECT pg_backend_pid()")
         block.call
       end
     end
+    thread.tap { threads << it }
   end
 
   def wait_until_blocked(pid)
@@ -140,5 +151,74 @@ RSpec.describe TopicMergeService, "racing other writers of the same topics" do
 
     writer.value
     expect(merge.value.success?).to be true
+  end
+
+  describe "with an edit of the bug" do
+    let(:values) { { "verdict" => "confirmed_bug", "impact" => "high", "effect" => "error", "affected_versions" => %w[17] } }
+
+    before do
+      allow_any_instance_of(Classify::BotNote).to receive(:write_state!)
+      setup_rows
+      create(:bug_state, topic: created[:source])
+      create(:bug_state, topic: created[:target])
+      create(:classification_state, topic: created[:source], kind: "bug")
+      create(:classification_state, topic: created[:target], kind: "bug")
+    end
+
+    def review(topic) = Bugs::Review.new(topic: Topic.find(topic.id), user: created[:admin])
+
+    def edit_during_merge(topic)
+      entered = Queue.new
+      release = Queue.new
+      pids = Queue.new
+      merge = in_thread(Queue.new) { paused_merge(entered, release).call }
+      entered.pop
+      service = review(topic)
+      edit = in_thread(pids) do
+        yield service
+      rescue Bugs::Review::Stale => e
+        e
+      end
+      wait_until_blocked(pids.pop)
+      release << true
+      expect(merge.value.success?).to be true
+      edit.value
+    end
+
+    it "refuses an edit of the thread that is merged away" do
+      result = edit_during_merge(created[:source]) { |service| service.edit!(lock_version: nil, attrs: values) }
+      expect(result).to be_a(Bugs::Review::Stale)
+      expect(WikiEdit.count).to eq(0)
+      expect(BugState.sole.impact).to eq("low")
+    end
+
+    it "lets an edit of the other thread wait for the merge" do
+      result = edit_during_merge(created[:target]) { |service| service.edit!(lock_version: nil, attrs: values) }
+      expect(result).to be_a(WikiEdit)
+      expect(BugState.sole).to have_attributes(topic_id: created[:target].id, impact: "high")
+    end
+
+    it "makes a merge wait for an edit, then moves it" do
+      held = Queue.new
+      release = Queue.new
+      pids = Queue.new
+      service = review(created[:source])
+      service.define_singleton_method(:known_values) do |state|
+        held << true
+        release.pop
+        super(state)
+      end
+      edit = in_thread(Queue.new) { service.edit!(lock_version: nil, attrs: values) }
+      held.pop
+      merging = merge_service
+      merge = in_thread(pids) { merging.call }
+      wait_until_blocked(pids.pop)
+      release << true
+
+      edit.value
+      expect(merge.value.success?).to be true
+      expect(WikiEdit.pluck(:topic_id).uniq).to eq([ created[:target].id ])
+      expect(BugState.sole).to have_attributes(topic_id: created[:target].id, impact: "high")
+    end
   end
 end

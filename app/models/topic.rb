@@ -92,6 +92,13 @@ class Topic < ApplicationRecord
     lock("FOR KEY SHARE").where(id: id).pick(:id)
   end
 
+  # false if one of them is gone or merged. In id order, like the merge locks them
+  def self.hold_off_merges!(ids)
+    ids = ids.uniq
+    merged = lock("FOR KEY SHARE").where(id: ids).order(:id).pluck(:merged_into_topic_id)
+    merged.size == ids.size && merged.none?
+  end
+
   def self.refresh_hidden_by_default!(topic_ids)
     where(id: topic_ids)
       .where("topics.hidden_by_default <> #{HIDDEN_BY_DEFAULT_SQL}")

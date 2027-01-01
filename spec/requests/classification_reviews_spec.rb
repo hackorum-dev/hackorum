@@ -58,6 +58,43 @@ RSpec.describe "Classification review", type: :request do
       expect(FeatureGroupTopic.find_by(topic_id: topic.id).feature_group_id).to eq(created.id)
     end
 
+    it "makes no feature for a save that is refused" do
+      state = classified
+      params = { new_feature_name: "Left over", new_feature_area: area.id, classification: { kind: "feature", size: "minor" } }
+      patch topic_classification_review_path(topic), params: params.merge(lock_version: state.lock_version - 1)
+      expect(flash[:alert]).to eq(stale_msg)
+      expect(FeatureGroup.where(name: "Left over")).to be_empty
+      expect(WikiEdit.count).to eq(0)
+    end
+
+    it "refuses the form of a thread that was merged" do
+      target = create(:topic)
+      other = create(:classification_state, topic: target, kind: "feature", size: "minor", enhancement: false)
+      topic.update!(merged_into_topic: target)
+      patch topic_classification_review_path(topic), params: {
+        lock_version: other.lock_version, new_feature_name: "Left over", new_feature_area: area.id,
+        classification: { kind: "feature", size: "major" }
+      }
+      expect(response).to redirect_to(topic_classification_path(target))
+      expect(flash[:alert]).to eq(ClassificationReviewsController::MERGED)
+      expect([ other.reload.size, WikiEdit.count, FeatureGroup.where(name: "Left over").count ]).to eq([ "minor", 0, 0 ])
+    end
+
+    it "shows the other thread without the draft after a merge" do
+      target = create(:topic)
+      allow(Classify::Review).to receive(:new).and_wrap_original do |original, **args|
+        Topic.where(id: topic.id).update_all(merged_into_topic_id: target.id)
+        original.call(**args)
+      end
+      patch topic_classification_review_path(topic), params: {
+        lock_version: "new", node: feature.id, node_name: "Typed draft name", classification: { kind: "bug" }
+      }, headers: { "Turbo-Frame" => "topic-classification-modal" }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include("merged into another one", topic_classification_review_path(target))
+      expect(response.body).not_to include("Typed draft name")
+      expect(ClassificationState.count).to eq(0)
+    end
+
     it "refuses a category as node" do
       patch topic_classification_review_path(topic), params: {
         lock_version: "new", node: category.id, classification: { kind: "feature", size: "minor", enhancement: "0" }

@@ -58,8 +58,8 @@ module Bugs
     def revert!(edit, lock_version:)
       raise Invalid, "This change can not be reverted" unless edit.revertible? && edit.topic_id == topic.id
 
-      other_id = edit.diff["other_topic_id"]
-      locked(lock_version, other: other_id) { |state| revert(state, edit) }
+      other = Topic.find_by(id: edit.diff["other_topic_id"])&.final_topic
+      locked(lock_version, other: other&.id) { |state| revert(state, edit, other) }
     end
 
     private
@@ -67,6 +67,8 @@ module Bugs
     def locked(lock_version, need_state: false, other: nil)
       BugState.transaction do
         ids = [ topic.id, other ].compact.uniq.sort
+        raise Stale unless Topic.hold_off_merges!(ids)
+
         state = BugState.where(topic_id: ids).order(:topic_id).lock.to_a.find { |s| s.topic_id == topic.id }
         raise Invalid, "This thread has no bug triage" if need_state && !state
         raise Stale if state && !lock_version.nil? && lock_version.to_i != state.lock_version
@@ -221,7 +223,9 @@ module Bugs
       edit
     end
 
-    def revert(state, edit)
+    def revert(state, edit, other)
+      raise Invalid, "The linked thread is gone" if edit.diff["other_topic_id"] && !other
+
       case edit.kind
       when "edit"
         raise Invalid, "This thread has no bug triage" unless state
@@ -240,22 +244,18 @@ module Bugs
 
         set_group(state, group, reverted: edit.id)
       when "link_add"
-        remove_link(other_topic(edit), reverted: edit.id)
+        remove_link(other, reverted: edit.id)
       when "link_remove"
-        add_link(other_topic(edit), relation: edit.diff["relation"] || "same_bug", reverted: edit.id)
+        add_link(other, relation: edit.diff["relation"] || "same_bug", reverted: edit.id)
       when "link_relation"
-        set_link_relation(other_topic(edit), edit.diff.dig("relation", 0).to_s, reverted: edit.id)
+        set_link_relation(other, edit.diff.dig("relation", 0).to_s, reverted: edit.id)
       when "suggestion_dismiss"
         if edit.diff["restored"]
-          dismiss_suggestion(other_topic(edit), reverted: edit.id)
+          dismiss_suggestion(other, reverted: edit.id)
         else
-          restore_suggestion(other_topic(edit), edit)
+          restore_suggestion(other, edit)
         end
       end
-    end
-
-    def other_topic(edit)
-      Topic.find_by(id: edit.diff["other_topic_id"]) || raise(Invalid, "The linked thread is gone")
     end
 
     def log(kind, diff, reverted: nil)

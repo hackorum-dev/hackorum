@@ -50,6 +50,49 @@ RSpec.describe "Bug review", type: :request do
       expect(WikiEdit.count).to eq(0)
     end
 
+    describe "a thread that was merged since the form was loaded" do
+      let(:target) { public_bug("Target") }
+      let(:merged_msg) { BugReviewsController::MERGED }
+
+      before { topic.update!(merged_into_topic: target) }
+
+      it "writes nothing to the other thread" do
+        version = target.bug_state.lock_version
+        patch topic_bug_review_path(topic), params: { lock_version: version, bug: { verdict: "confirmed_bug", impact: "high", effect: "error", affected_versions: [ "17" ] } }
+        expect(response).to redirect_to(topic_triage_path(target))
+        expect(flash[:alert]).to eq(merged_msg)
+        post agree_topic_bug_review_path(topic), params: { lock_version: version }
+        expect(flash[:alert]).to eq(merged_msg)
+        expect(WikiEdit.count).to eq(0)
+      end
+
+      it "does not show where a held thread went" do
+        create(:triage_hold, topic: target, reason: "security")
+        post agree_topic_bug_review_path(topic), params: { lock_version: 0 }
+        expect(response).to have_http_status(:not_found)
+      end
+    end
+
+    it "refuses an edit if the merge happens after the thread was loaded" do
+      target = public_bug("Target")
+      allow(Bugs::Review).to receive(:new).and_wrap_original do |original, **args|
+        Topic.where(id: topic.id).update_all(merged_into_topic_id: target.id)
+        original.call(**args)
+      end
+      post agree_topic_bug_review_path(topic), params: { lock_version: state.lock_version }
+      expect(response).to redirect_to(topic_triage_path(target))
+      expect(flash[:alert]).to eq(BugReviewsController::MERGED)
+      expect(WikiEdit.count).to eq(0)
+    end
+
+    it "links to the thread that the given one was merged into" do
+      target = public_bug("Target")
+      merged = create(:topic, merged_into_topic: target)
+      post link_topic_bug_review_path(topic), params: { lock_version: state.lock_version, other_topic_id: merged.id }
+      expect(flash[:notice]).to eq("Linked")
+      expect(TriageLink.sole.attributes.values_at("topic_id", "other_topic_id")).to contain_exactly(topic.id, target.id)
+    end
+
     it "edits and shows the change in history" do
       patch topic_bug_review_path(topic), params: { lock_version: state.lock_version, bug: { verdict: "confirmed_bug", impact: "high", effect: "error", affected_versions: [ "17" ] } }
       expect(flash[:notice]).to eq("Saved")

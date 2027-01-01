@@ -76,9 +76,8 @@ RSpec.describe Bugs::Review do
     merged.update!(merged_into_topic: create(:topic))
     linked = seeded.topic
     TriageLink.upsert_pair!(state.topic_id, linked.id, evidence: "judged", source: "agent")
-    [ merged, linked ].each do |other|
-      expect { review(state).add_link!(other, lock_version: nil) }.to raise_error(Bugs::Review::Invalid)
-    end
+    expect { review(state).add_link!(merged, lock_version: nil) }.to raise_error(Bugs::Review::Stale)
+    expect { review(state).add_link!(linked, lock_version: nil) }.to raise_error(Bugs::Review::Invalid)
   end
 
   describe "#edit!" do
@@ -419,6 +418,17 @@ RSpec.describe Bugs::Review do
       changed = review(state).edit!(lock_version: nil, attrs: same_values(state, verdict: "needs_info", affected_versions: []))
       review(state).revert!(changed, lock_version: nil)
       expect(state.reload).to have_attributes(verdict: "confirmed_bug", impact: "low", effect: nil, affected_versions: [ "all supported" ])
+    end
+
+    it "follows a linked thread that was merged" do
+      state = create(:bug_state)
+      other = seeded.topic
+      added = review(state).add_link!(other, lock_version: nil)
+      target = create(:topic)
+      TopicMergeService.new(source_topic: other, target_topic: target, merged_by: create(:user, admin: true)).call
+      review(state).revert!(added, lock_version: nil)
+      expect(TriageLink.count).to eq(0)
+      expect(WikiEdit.where(kind: "link_remove").pluck(:topic_id)).to contain_exactly(state.topic_id, target.id)
     end
 
     it "restores the old group" do

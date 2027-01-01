@@ -10,7 +10,7 @@ class Admin::TriageDismissalsController < Admin::BaseController
       Bugs::Review.new(topic: topic, user: current_user).remove_link!(other, lock_version: nil)
       redirect_to topic_triage_path(topic), notice: "Same-bug link removed"
     end
-  rescue Bugs::Review::Invalid
+  rescue Bugs::Review::Invalid, Bugs::Review::Stale
     redirect_to topic_triage_path(topic), alert: "The link was already removed"
   end
 

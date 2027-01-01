@@ -25,11 +25,13 @@ module Classify
       locked(nil) { |state| agree(state) if state && !already_agrees?(state) }
     end
 
-    def save!(lock_version:, attrs:, node:, agree_unchanged: true)
+    # new_feature: name and area of a feature to make, instead of a node
+    def save!(lock_version:, attrs:, node: nil, new_feature: nil, agree_unchanged: true)
       node = node&.surviving
       raise Invalid, "A category can not hold threads, pick an area or a group" if node&.category?
 
       locked(lock_version) do |state|
+        node = create_feature!(**new_feature) if new_feature
         state ? update(state, attrs, node, agree_unchanged:) : create(attrs, node)
       end
     end
@@ -72,6 +74,8 @@ module Classify
 
     def locked(lock_version, need_state: false)
       ClassificationState.transaction do
+        raise Stale unless Topic.hold_off_merges!([ topic.id ])
+
         state = ClassificationState.lock.find_by(topic_id: topic.id)
         raise Invalid, "This thread has no classification" if need_state && !state
         raise Stale if state && !lock_version.nil? && lock_version.to_i != state.lock_version

@@ -6,6 +6,8 @@ class BugReviewsController < ApplicationController
 
   STALE = "Someone changed this bug since you loaded the page. Check the current version and try again.".freeze
 
+  MERGED = "This thread was merged into another one since you loaded the page. Nothing was saved, this is the thread it is in now.".freeze
+
   def agree
     act("Agreed") { review.agree!(lock_version:) }
   end
@@ -54,9 +56,18 @@ class BugReviewsController < ApplicationController
   private
 
   def set_topic
-    @topic = Topic.find(params[:topic_id]).final_topic
-    render_404 unless Bugs::Visibility.new(current_user).topic_visible?(@topic.id)
+    @topic = Topic.find(params[:topic_id])
+    return refuse_merged if @topic.merged?
+
+    render_404 unless visible?
   end
+
+  def refuse_merged
+    @topic = @topic.final_topic
+    visible? ? refuse(MERGED) : render_404
+  end
+
+  def visible? = Bugs::Visibility.new(current_user).topic_visible?(@topic.id)
 
   def review
     Bugs::Review.new(topic: @topic, user: current_user)
@@ -105,7 +116,7 @@ class BugReviewsController < ApplicationController
     yield
     redirect_to topic_triage_path(@topic), notice: notice
   rescue Bugs::Review::Stale, ActiveRecord::StaleObjectError
-    refused.call(STALE)
+    @topic.reload.merged? ? refuse_merged : refused.call(STALE)
   rescue Bugs::Review::Invalid => e
     refused.call(e.message)
   end

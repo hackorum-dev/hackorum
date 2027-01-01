@@ -6,16 +6,17 @@ class ClassificationReviewsController < ApplicationController
 
   STALE = "Someone changed this classification since you loaded the page. Check the current version and try again.".freeze
 
+  MERGED = "This thread was merged into another one since you loaded the page. Nothing was saved, this is the thread it is in now.".freeze
+
   def agree
     act("Agreed") { review.agree!(lock_version:) }
   end
 
   def update
     act("Saved") do
-      ClassificationState.transaction do
-        node = new_feature || find_node
-        review.save!(lock_version: save_lock_version, attrs: classification_params, node:)
-      end
+      new_feature = new_feature_params
+      review.save!(lock_version: save_lock_version, attrs: classification_params, new_feature:,
+                   node: (find_node unless new_feature))
     end
   end
 
@@ -33,7 +34,14 @@ class ClassificationReviewsController < ApplicationController
   private
 
   def set_topic
-    @topic = Topic.find(params[:topic_id]).final_topic
+    @topic = Topic.find(params[:topic_id])
+    refuse_merged if @topic.merged?
+  end
+
+  # without the draft, it was made for the other thread
+  def refuse_merged
+    @topic = @topic.final_topic
+    refuse(MERGED, draft: {})
   end
 
   def review
@@ -64,12 +72,11 @@ class ClassificationReviewsController < ApplicationController
     FeatureGroup.live.find_by(id: key) || raise(Classify::Review::Invalid, "No such feature")
   end
 
-  def new_feature
+  def new_feature_params
     name = params[:new_feature_name].to_s.strip
     return nil if name.blank?
 
-    area = FeatureGroup.live.find_by(id: params[:new_feature_area].to_s[/\A\d+\z/])
-    review.create_feature!(name:, area:)
+    { name:, area: FeatureGroup.live.find_by(id: params[:new_feature_area].to_s[/\A\d+\z/]) }
   end
 
   def back_path
@@ -80,12 +87,12 @@ class ClassificationReviewsController < ApplicationController
     yield
     redirect_to back_path, notice: notice
   rescue Classify::Review::Stale, ActiveRecord::StaleObjectError
-    refuse(STALE)
+    @topic.reload.merged? ? refuse_merged : refuse(STALE)
   rescue Classify::Review::Invalid => e
     refuse(e.message)
   end
 
-  def refuse(message)
+  def refuse(message, draft: self.draft)
     return redirect_to(back_path, alert: message) unless turbo_frame_request? && params[:from] != "triage"
 
     load_classification_frame
