@@ -1,8 +1,8 @@
 module TopicLinks
   module_function
 
-  def link!(a, b, kind:, ref:, direction:)
-    now = Time.current
+  def link!(a, b, kind:, ref:, direction:, at: Time.current)
+    now = at
     rows = [ [ a.id, b.id, direction ], [ b.id, a.id, TopicLink::MIRROR.fetch(direction) ] ].map do |t, o, d|
       { topic_id: t, other_topic_id: o, kind: kind, direction: d, ref_type: ref.class.base_class.name, ref_id: ref.id, created_at: now }
     end
@@ -99,7 +99,7 @@ module TopicLinks
     end
   end
 
-  def sync_mentions!(message_ids, preserve: false)
+  def sync_mentions!(message_ids, preserve: false, at: Time.current)
     ids = Array(message_ids).uniq
     return if ids.empty?
 
@@ -121,7 +121,7 @@ module TopicLinks
         next if targets.empty?
 
         ref = Message.new(id: m.id)
-        targets.each { |t| link!(Topic.new(id: m.topic_id), Topic.new(id: t), kind: "mention", ref: ref, direction: "out") }
+        targets.each { |t| link!(Topic.new(id: m.topic_id), Topic.new(id: t), kind: "mention", ref: ref, direction: "out", at: at) }
       end
     end
   end

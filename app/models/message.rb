@@ -53,12 +53,12 @@ class Message < ApplicationRecord
     sender_person&.safe_public_name || sender&.name || "Unknown"
   end
 
-  def recompute_patch_submission!
+  def recompute_patch_submission!(record: true)
     new_value = attachments.reload.any?(&:patch_submission_candidate?)
     return if is_patch_submission == new_value
 
     update_column(:is_patch_submission, new_value)
-    FeedEvents::Recorder.patchset_posted(self) if new_value
+    FeedEvents::Recorder.patchset_posted(self) if record && new_value
   end
 
   def recompute_patch_paths!

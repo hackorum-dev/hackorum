@@ -20,4 +20,16 @@ class MailRepair < ApplicationRecord
       ids.sort
     end
   end
+
+  def self.reopen!(id)
+    transaction do
+      rebuild = MailRebuild.lock.find(1)
+      repair = lock.find(id)
+      raise ArgumentError unless repair.outcome == "unchanged"
+
+      rebuild.update!(completed_at: nil)
+      repair.update!(outcome: nil)
+      MailRepairEvent.create!(message_id: id, action: "reopened")
+    end
+  end
 end

@@ -7,6 +7,16 @@ class EmailIngestor
     OutgoingAttempt.synchronize { ingest(...) }
   end
 
+  def repair!(message, incoming, parts, date)
+    @parts = parts
+    %i[to cc].each do |key|
+      @nul ||= SecureRandom.hex if incoming.mail[key]&.unparsed_value&.include?("\0")
+      MailParts.clean_field(incoming.mail, key, nul: @nul.to_s)
+    end
+    correct(message, incoming, parts.archive_body, date, historical: true)
+    TopicLinks.sync_mentions!([ message.id ], preserve: true, at: date)
+  end
+
   private
 
   # trusted_author: false for a From address that nothing proves. The mail then changes nothing for its owner.
@@ -138,11 +148,22 @@ class EmailIngestor
   end
 
   def confirm(message, incoming, echo, id, body, date, list)
-    old_date = message.created_at
     echo.resolve!(message)
     MailRepair.create!(message_id: message.id, outcome: "confirmed")
+    message.update_columns(message_id: id, state: Message::STATE_SENT)
+    associate_mailing_list(message, list)
+    correct(message, incoming, body, date, historical: false)
+    OrphanReplyLinker.adopt_for(message)
+    TopicLinks.sync_mentions!([ message.id ], preserve: true)
+    ActiveSupport::Notifications.instrument("outgoing.echo.matched",
+      message_id: id, pending_age_seconds: (Time.current - message.sent_at).to_i)
+    message
+  end
+
+  def correct(message, incoming, body, date, historical:)
+    old_date = message.created_at
     mail = incoming.mail
-    message.update_columns(message_id: id, state: Message::STATE_SENT, created_at: date,
+    message.update_columns(created_at: date,
                            subject: MailParts.text(mail.subject).presence || "No title",
                            body: body, body_search_length: search_length(body))
     files = message.attachments.order(:id).lock.to_a
@@ -152,18 +173,12 @@ class EmailIngestor
       attachment.update_columns(file_name: file.name, content_type: file.type,
                                 body: Base64.encode64(bytes), byte_size: bytes.bytesize)
     end
-    message.recompute_patch_submission!
+    message.recompute_patch_submission!(record: !historical)
     message.recompute_patch_paths!
     message.topic.update_column(:has_attachments, true) if files.any? && !message.topic.has_attachments?
-    associate_mailing_list(message, list)
     recipients = create_users(mail[:to], date, keep_names: true) + create_users(mail[:cc], date, keep_names: true)
     add_mentions(message, recipients.uniq(&:id) - message.mentioned_aliases.to_a)
     Outgoing::Correction.refresh!(message, old_date)
-    OrphanReplyLinker.adopt_for(message)
-    TopicLinks.sync_mentions!([ message.id ], preserve: true)
-    ActiveSupport::Notifications.instrument("outgoing.echo.matched",
-      message_id: id, pending_age_seconds: (Time.current - message.sent_at).to_i)
-    message
   end
 
   def associate_mailing_list(message, mailing_list)
