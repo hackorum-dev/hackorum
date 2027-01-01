@@ -23,7 +23,8 @@ class Rack::Attack
     ip_bucket((req.env["action_dispatch.remote_ip"] || req.ip).to_s)
   end
 
-  LOGIN_POSTS = %w[/session /registration /verify /password].freeze
+  # Rack::Attack normalizes slashes before matching. Rails also accepts one format suffix.
+  LOGIN_POSTS = %r{\A/(?:session|registration|verify|password)(?:\.[^/.]+)?\z}
 
   throttle(ApiRateLimitHeaders::TOKEN_THROTTLE, limit: ->(_req) { Rails.configuration.x.api_rate_limit.token }, period: PERIOD) do |req|
     api_token(req)&.user_id
@@ -46,8 +47,8 @@ class Rack::Attack
   # limits and mode are read per request: settings can be swapped at runtime
   {
     "site/regular" => [ ->(s) { s.regular_rpm }, ->(req) { req.env["hackorum.bot_guard.tier"] == :regular && req.env["hackorum.bot_guard.visitor_id"] } ],
-    "site/crawler" => [ ->(s) { s.crawler_rpm }, ->(req) { req.env["hackorum.bot_guard.tier"] != :member && req.env["hackorum.bot_guard.crawler"] } ],
-    "site/login" => [ ->(_s) { 10 }, ->(req) { req.post? && LOGIN_POSTS.include?(req.path) && req.env["hackorum.bot_guard.tier"] != :member && remote_ip_bucket(req) } ],
+    "site/crawler" => [ ->(s) { s.crawler_rpm }, ->(req) { req.env["hackorum.bot_guard.tier"] != :member && req.env["hackorum.bot_guard.crawler"] && remote_ip_bucket(req) } ],
+    "site/login" => [ ->(_s) { 10 }, ->(req) { req.post? && LOGIN_POSTS.match?(req.path.b) && req.env["hackorum.bot_guard.tier"] != :member && remote_ip_bucket(req) } ],
     "site/verify" => [ ->(_s) { 30 }, ->(req) { req.path.start_with?("/hk/") && remote_ip_bucket(req) } ]
   }.each do |name, (limit, discriminator)|
     throttle(name, limit: ->(_req) { limit.call(BotGuard.state.settings) }, period: PERIOD) do |req|

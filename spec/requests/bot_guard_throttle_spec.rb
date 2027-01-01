@@ -34,26 +34,46 @@ RSpec.describe "Bot guard throttles", type: :request do
     expect(response.headers["retry-after"]).to be_present
   end
 
-  it "throttles a crawler family across IPs" do
-    headers = { "User-Agent" => perplexity }
-    [ "198.51.100.1", "198.51.100.2" ].each do |ip|
-      get "/", headers: headers, env: { "REMOTE_ADDR" => ip }
-      expect(response).to have_http_status(:ok)
-    end
-    get "/", headers: headers, env: { "REMOTE_ADDR" => "198.51.100.3" }
-
-    expect(response).to have_http_status(:too_many_requests)
+  def crawl(ip, agent = perplexity)
+    get "/", headers: { "User-Agent" => agent }, env: { "REMOTE_ADDR" => ip }
+    response.status
   end
 
-  it "never throttles members" do
+  it "shares one allowance across crawler families and command line clients at an address" do
+    expect(crawl("198.51.100.1")).to eq(200)
+    expect(crawl("::ffff:198.51.100.1", "curl/8")).to eq(200)
+    expect(crawl("198.51.100.1", "AnotherBot")).to eq(429)
+    expect(response.headers["retry-after"].to_i).to be_between(1, 60)
+    expect(crawl("198.51.100.2")).to eq(200)
+  end
+
+  it "counts crawlers per IPv6 /64" do
+    expect(crawl("2001:db8:1::1")).to eq(200)
+    expect(crawl("2001:db8:1::2")).to eq(200)
+    expect(crawl("2001:db8:1::3")).to eq(429)
+    expect(crawl("2001:db8:1:1::1")).to eq(200)
+  end
+
+  def sign_in_member
     user = create(:user, password: "oldsecret", password_confirmation: "oldsecret")
     create(:alias, user: user, person: user.person, email: "me@example.com", verified_at: Time.current)
     post session_path, params: { email: "me@example.com", password: "oldsecret" }
     expect(response).to redirect_to(root_path)
+  end
 
+  it "never throttles members" do
+    sign_in_member
     10.times do
-      get "/"
+      get "/", headers: { "User-Agent" => perplexity }
       expect(response).to have_http_status(:ok)
+    end
+  end
+
+  it "exempts members from the shared login count" do
+    sign_in_member
+    11.times do
+      post "/registration.html"
+      expect(response).to be_redirect
     end
   end
 
@@ -61,12 +81,70 @@ RSpec.describe "Bot guard throttles", type: :request do
     use_settings("BOT_GUARD" => "log")
     allow(Rails.logger).to receive(:info).and_call_original
 
-    5.times do
-      get "/", headers: { "User-Agent" => perplexity }
-      expect(response).to have_http_status(:ok)
+    [ perplexity, "curl/8", "AnotherBot" ].each do |agent|
+      expect(crawl("198.51.100.1", agent)).to eq(200)
     end
     expect(Rails.logger).to have_received(:info)
-      .with(%r{\Abot_guard would_throttle rule=site/crawler discriminator=perplexitybot path=/\z}).exactly(3).times
+      .with("bot_guard would_throttle rule=site/crawler discriminator=198.51.100.1 path=/").once
+  end
+
+  it "counts only the four create actions together after method and path normalization" do
+    get "/session/new"
+    post "/session", params: { _method: "delete" }
+    patch "/password"
+    post "/session/new"
+    post "/registration.a.b"
+
+    %w[/session /session/ //session.html /registration //registration.json/ /verify /verify.html /password// /password.html /session].each do |path|
+      post "http://www.example.com#{path}", params: { email: "invalid", token: "invalid" }
+      expect(request.path_parameters[:action]).to eq("create"), path
+      expect(response).not_to have_http_status(:too_many_requests)
+    end
+
+    %w[session registration verify password].each do |action|
+      post "http://www.example.com//#{action}.html/"
+      expect(response).to have_http_status(:too_many_requests)
+      expect(response.headers["retry-after"].to_i).to be_between(1, 60)
+    end
+  end
+
+  it "does not count site requests in off mode" do
+    use_settings("BOT_GUARD" => "off")
+    3.times { expect(crawl("198.51.100.1")).to eq(200) }
+    11.times do
+      post "/registration.html"
+      expect(response).to be_redirect
+    end
+    expect(Rack::Attack.cache.store.instance_variable_get(:@data)).to be_empty
+  end
+
+  %w[guest member].each do |visitor|
+    it "keeps APIs and docs available to a #{visitor} with all guest slots taken" do
+      token = ApiToken.issue!(user: create(:user), name: "test").last
+      limits = Rails.configuration.x.api_rate_limit
+      member = visitor == "member"
+      sign_in_member if member
+      BotGuard.reset!(BotGuard::Settings.from_env({}, max_threads: 5))
+      slots = BotGuard.state.slots
+      BotGuard.state.settings.nonmember_cap.times { expect(slots.acquire(:regular, low: false)).to eq(:regular) }
+      get "/help"
+      expect(response.status).to eq(member ? 200 : 503)
+      get "/api/docs"
+      expect(response).to have_http_status(:ok)
+      get "/api/v1/mailing_lists"
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["RateLimit-Limit"]).to eq(limits.anonymous.to_s)
+      get "/api/v1/me", headers: { "Authorization" => "Bearer #{token}" }
+      expect(response).to have_http_status(:ok)
+      expect(response.headers["RateLimit-Limit"]).to eq(limits.token.to_s)
+
+      with_env("LINEAGE_API_TOKEN" => "test") do
+        %w[lineage classify triage].each do |api|
+          post "/api/#{api}/claims"
+          expect(response).to have_http_status(:unauthorized)
+        end
+      end
+    end
   end
 
   it "throttles login POSTs per IP" do
@@ -94,10 +172,13 @@ RSpec.describe "Bot guard throttles", type: :request do
 
   it "only tracks login POSTs in log mode" do
     use_settings("BOT_GUARD" => "log")
+    allow(Rails.logger).to receive(:info).and_call_original
     11.times do
-      post session_path, params: { email: "x@example.com", password: "nope" }, env: { "REMOTE_ADDR" => "198.51.100.1" }
-      expect(response).not_to have_http_status(:too_many_requests)
+      post "/registration.html", env: { "REMOTE_ADDR" => "198.51.100.1" }
+      expect(response).to be_redirect
     end
+    expect(Rails.logger).to have_received(:info)
+      .with("bot_guard would_throttle rule=site/login discriminator=198.51.100.1 path=/registration.html").once
   end
 
   it "throttles check requests per IP" do
@@ -152,16 +233,15 @@ RSpec.describe "Bot guard throttles", type: :request do
     expect(Rails.logger).not_to have_received(:info).with(/would_throttle/)
   end
 
-  it "bounds site/crawler keys to at most 512 bytes for normal UAs" do
+  it "uses the address even for a 512 byte crawler UA" do
     max_bot = "#{'a' * 509}bot"
     expect(max_bot.bytesize).to eq(512)
 
-    3.times { get "/", headers: { "User-Agent" => max_bot } }
+    3.times { crawl("198.51.100.1", max_bot) }
     expect(response).to have_http_status(:too_many_requests)
 
     store_keys = Rack::Attack.cache.store.instance_variable_get(:@data).keys
-    expect(store_keys).to all(include(max_bot))
-    expect(store_keys.first.bytesize).to be <= 600
+    expect(store_keys).to contain_exactly(/site\/crawler:198\.51\.100\.1\z/)
   end
 
   it "still throttles login POSTs from an oversized UA" do

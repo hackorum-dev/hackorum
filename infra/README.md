@@ -700,20 +700,27 @@ Deploy the Caddy change with `scope=site`. Both the app snippet and the platform
 
 `BotGuard` (Rack middleware, `app/middleware/bot_guard.rb`) keeps puma threads free for logged-in users when
 scrapers flood the site.
-Every request gets a tier:
+Requests admitted through the web guard get a tier:
 member (logged in), regular (visitor cookie `hk_v` verified by the browser check), untrusted (everything else).
 The check is a small proof of work (`/hk/challenge`, `/hk/verify`), run by an inline script on guest pages and on the busy page.
 Crawlers skip it. A verified cookie is valid for 7 days, there is no cookie aging.
 `/hk/verify` also flags a UA that verifies from too many IPs, see `verify_ua`.
 Crawlers, outdated browsers and UAs seen from too many IPs (clustering) are low priority within untrusted.
-Per worker, with 5 threads: members always have 1 thread no one else can take, non-members get at most 4,
+With 5 threads per worker the web guard reserves 1 for members. Non-members get at most 4,
 untrusted at most 2, low priority at most 1.
 A visitor gets at most 2 requests in flight per worker, enforced only while the worker has fewer than 2 free non-member slots (`visitor_cap`).
 Over the cap the request gets a fast 503 (`public/503-busy.html`).
-Rack::Attack adds per-minute limits: 120 per regular visitor, 30 per crawler family per worker,
-10 login/registration/password POSTs per IP, 30 `/hk/challenge` and `/hk/verify` requests together per IP
-(about 15 checks per minute per IP per worker). Members are never capped or throttled.
-All counters are per worker, nothing is shared.
+The reserve only covers work admitted through the web guard. API v1, the three worker APIs and
+`/api/docs` do not take slots. API v1 has its own anonymous and token limits.
+
+Rack::Attack counts these site limits per minute per worker. Members skip the crawler, regular
+and login limits. An address means one IPv4 address (including IPv4-mapped IPv6) or one IPv6 /64.
+
+- 120 per regular visitor.
+- 30 per address for recognized crawlers and command line clients together (`BOT_GUARD_CRAWLER_RPM`).
+- 10 per address across POSTs to create a session, register, verify an address or request a password
+  reset. Format suffixes and repeated or trailing slashes count too.
+- 30 per address for `/hk/challenge` and `/hk/verify` together (about 15 checks).
 
 ### Knobs
 
