@@ -48,6 +48,16 @@ RSpec.describe Bugs::TopicMerge do
     expect(kept.reload.endorsement_count).to eq(0)
   end
 
+  it "writes the note again only for values of a person" do
+    create(:bug_state, topic: source, human: true, verdict: "already_fixed", impact: nil, effect: nil)
+    create(:bug_state, topic: target)
+    expect(Bugs::BotTags).to receive(:sync!).with(have_attributes(topic_id: target.id, verdict: "already_fixed"))
+    merge
+
+    untouched = create(:bug_state)
+    described_class.call(source: untouched.topic, target: create(:topic))
+  end
+
   it "bumps edited_at so moved agreements stop counting" do
     state = create(:bug_state, topic: source, human: true, endorsement_count: 1)
     create(:wiki_edit, topic: source, user: alice, kind: "agree", created_at: 1.hour.ago)

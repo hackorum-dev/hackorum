@@ -6,6 +6,11 @@ module TopicsHelper
     @triage_bot_id.present? && note.author_id == @triage_bot_id
   end
 
+  def triage_note_author_name(note)
+    author = Bugs::NoteAuthor.for(note.topic_id, viewer: current_user)
+    author && wiki_user_name(author.user)
+  end
+
   MEMBERSHIP_ICONS = [
     [ "core_team", "fa-solid fa-people-group", "Core Team" ],
     [ "committer", "fa-solid fa-code-branch", "Committer" ],

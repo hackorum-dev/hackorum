@@ -27,6 +27,7 @@ module Bugs
       else
         state.save!
       end
+      BotTags.sync!(state) if state.human
     end
   end
 end

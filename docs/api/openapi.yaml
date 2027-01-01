@@ -3351,7 +3351,12 @@ components:
             - type: "null"
           description: |
             Who changed the note last when that was not its author (an
-            admin can edit a public note), else null.
+            admin can edit a public note), else null. The note of the bug
+            triage is always written by its bot. There this is the user who
+            last changed one of the values it shows (verdict, impact or
+            summary), by username, or `someone` if the account is gone or has
+            no username. It is null if all of them are those of the triage
+            run, or if you can not see the bug triage of the topic.
     MessageDetail:
       type: object
       additionalProperties: false

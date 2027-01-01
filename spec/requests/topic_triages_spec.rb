@@ -36,6 +36,29 @@ RSpec.describe "Topic triage page", type: :request do
     run_on(t, **{ verdict: "confirmed_bug", repro_status: "reproduced", impact: "high", regression: true, has_test: true, result: }.merge(attrs))
   end
 
+  describe "the note of the bot in the thread" do
+    it "names who wrote a value, next to the note" do
+      Triage::Setup.call!
+      create(:message, topic:)
+      run = published_run
+      state = create(:bug_state, topic:, triage_run: run, impact: "high", summary: result["summary"])
+      Triage::Publisher.call(run)
+      get topic_path(topic)
+      expect(response.body).to include("Hash join drops rows")
+      expect(response.body).not_to include("edited by")
+
+      user = create(:user, username: "ann")
+      Bugs::Review.new(topic:, user:).edit!(lock_version: nil, attrs: {
+        "verdict" => "confirmed_bug", "impact" => "high", "effect" => state.effect, "affected_versions" => [ "17" ], "summary" => "Text of a user"
+      })
+      get topic_path(topic)
+      expect(response.body).to include("Text of a user", "edited by ann")
+      user.update_columns(username: nil)
+      get topic_path(topic)
+      expect(response.body).to include("edited by someone")
+    end
+  end
+
   describe "the page" do
     it "shows a published run to anonymous readers" do
       run = published_run

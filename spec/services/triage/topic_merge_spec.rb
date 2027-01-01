@@ -134,6 +134,21 @@ RSpec.describe Triage::TopicMerge do
       expect([ TriageCheck, TriageCommit, TriageFile ].map(&:count)).to eq([ 0, 0, 0 ])
     end
 
+    it "writes the kept note again with the values a person gave the source" do
+      Triage::Setup.call!
+      Classify::Setup.call!
+      source, target = create(:topic), create(:topic)
+      run = create(:triage_run, topic: target, verdict: "confirmed_bug", impact: "high", result: triage_result)
+      state = create(:bug_state, topic: target, triage_run: run, impact: "high", summary: "The server crashes.")
+      Triage::Publisher.call(run)
+      create(:bug_state, topic: source, verdict: "needs_info", impact: nil, effect: nil, human: true)
+      TopicMergeService.new(source_topic: source, target_topic: target, merged_by: create(:user, admin: true)).call
+      expect(state.reload.verdict).to eq("needs_info")
+      note = Note.active.where(topic_id: target.id, author: Triage.bot_user).sole
+      expect(note.body).to include("The server crashes.")
+      expect(note.note_tags.pluck(:tag)).to include("needs-info").and(satisfy { |tags| (tags & %w[confirmed-bug impact-high]).empty? })
+    end
+
     it "inherits into a target whose runs all failed" do
       source, target = create(:topic), create(:topic)
       good = create(:triage_run, topic: source, result: triage_result)

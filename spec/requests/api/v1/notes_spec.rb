@@ -204,6 +204,31 @@ RSpec.describe "API v1 notes", type: :request do
       expect(response.body).not_to include("before")
     end
 
+    it "names who wrote a value in the note of the bug triage" do
+      Triage::Setup.call!
+      run = create(:triage_run, topic: topic, verdict: "confirmed_bug", impact: "low", result: triage_result)
+      state = create(:bug_state, topic: topic, triage_run: run, summary: "The server crashes.")
+      Triage::Publisher.call(run)
+      expect(notes_as.size).to eq(1)
+      expect(data.first["last_editor"]).to be_nil
+
+      Bugs::Review.new(topic: topic, user: mentioned).edit!(lock_version: nil, attrs: {
+        "verdict" => "confirmed_bug", "impact" => "high", "effect" => "error", "affected_versions" => state.affected_versions, "summary" => "Mine"
+      })
+      notes_as
+      expect(data.first).to include("last_editor" => { "name" => "bob" })
+      expect(data.first["body"]).to include("Mine")
+      expect(data.first["body"]).not_to include("bob")
+
+      mentioned.update_columns(username: nil)
+      notes_as
+      expect(data.first["last_editor"]).to eq("name" => "someone")
+
+      create(:triage_hold, topic: topic)
+      notes_as
+      expect(data.first["last_editor"]).to be_nil
+    end
+
     it "takes the thread-level notes and the notes of a message, in order" do
       message = create(:message, topic: topic, sender: sender)
       other = create(:message, topic: topic, sender: sender)

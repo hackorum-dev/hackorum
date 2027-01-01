@@ -44,7 +44,7 @@ module Api
           created_at: record.created_at,
           updated_at: record.updated_at,
           edited: edited?,
-          last_editor: other_editor && user_ref(other_editor)
+          last_editor: last_editor
         }
       end
 
@@ -53,6 +53,18 @@ module Api
       def edited?
         ids = extras[:edited_ids]
         ids ? ids.include?(record.id) : record.note_edits.exists?
+      end
+
+      def last_editor
+        return triage_note_editor if record.global? && record.author&.username == Triage::BOT_USERNAME
+
+        other_editor && user_ref(other_editor)
+      end
+
+      # the bot writes this note, but with values that people can change
+      def triage_note_editor
+        author = Bugs::NoteAuthor.for(record.topic_id, viewer: context.user)
+        author && { name: helpers.wiki_user_name(author.user) }
       end
 
       # as on the site: named only when it is not the author
