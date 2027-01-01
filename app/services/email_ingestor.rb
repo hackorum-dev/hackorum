@@ -23,7 +23,7 @@ class EmailIngestor
     @parts = MailParts.new(m)
     raise ArgumentError, "invalid sender" if trust_date && extract_from_emails(m).empty?
 
-    body = normalize_body(extract_body(m))
+    body = @parts.archive_body
     reply_to_message_id = m.in_reply_to ? clean_reference(m.in_reply_to) : nil
 
     existing_message = Message.find_by_message_id(message_id)
@@ -253,53 +253,6 @@ class EmailIngestor
     end
 
     [ reply_to_msg, import_log ]
-  end
-
-  def extract_body(m)
-    body = nil
-    if m.parts.size.positive?
-      body = body_text(m.parts) || body_text(m.parts, include_files: true)
-    else
-      body = @parts.decode(m)
-    end
-    normalized = body.to_s.dup
-    return MailParts.text(normalized) if normalized.encoding == Encoding::BINARY
-    normalized.encode!("UTF-8", invalid: :replace, undef: :replace, replace: "?")
-    normalized
-  end
-
-  def normalize_body(body)
-    text = body.to_s.dup
-    text.delete!("\000")
-    text.gsub!("\r\n", "\n")
-    text.gsub!("\r", "\n")
-    text
-  end
-
-  def body_text(parts, include_files: false)
-    %i[plain html broken].each do |kind|
-      text = part_text(parts, kind, include_files)
-      return text if text
-    end
-    nil
-  end
-
-  def part_text(parts, kind, include_files)
-    parts.each do |part|
-      next if !include_files && @parts.file?(part)
-
-      text = if part.parts.any?
-        part_text(part.parts, kind, include_files)
-      elsif kind == :plain && part.mime_type == "text/plain"
-        @parts.decode(part)
-      elsif kind == :html && part.mime_type == "text/html"
-        Nokogiri::HTML(@parts.decode(part)).text.strip
-      elsif kind == :broken && part.multipart?
-        @parts.decode(part)
-      end
-      return text if text.present?
-    end
-    nil
   end
 
   # keep_names: a new alias must not become the shown name of a person without a default one

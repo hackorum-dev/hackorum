@@ -1,4 +1,12 @@
 namespace :mail do
+  desc "Check recent sent replies against the receiver INBOX without changing mail"
+  task check_echoes: :environment do
+    exit 1 unless ListMail::EchoCheck.new.run
+  rescue StandardError, SystemStackError
+    puts "incomplete"
+    exit 1
+  end
+
   desc "List users and teams whose names collide with system or role names"
   task name_conflicts: :environment do
     special = NameReservation::RESERVED_NAMES + NameReservation::ROLE_NAMES

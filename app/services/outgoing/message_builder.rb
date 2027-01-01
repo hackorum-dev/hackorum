@@ -28,26 +28,29 @@ module Outgoing
       mail.cc = recipients.cc if recipients.cc.any?
 
       draft.draft_attachments.reset
-      attachments = draft.ordered_files
-      if attachments.empty?
-        mail.body draft.body
-        mail.content_type "text/plain; charset=UTF-8"
-      else
-        text = Mail::Part.new
-        text.content_type "text/plain; charset=UTF-8"
-        text.body draft.body
-        mail.add_part text
-        attachments.each do |a|
-          mail.add_file(filename: a.file_name, content: a.decoded_body,
-                        mime_type: Drafts::AttachmentAdder.content_type(a.content_type))
-        end
-      end
+      add_parts(mail, draft.body, draft.ordered_files)
 
       mail.in_reply_to = draft.reply_to_message.message_id.to_s.gsub(/[<>]/, "")
       mail.references  = build_references(draft.reply_to_message)
 
       Result.new(encoded: mail.encoded, message_id: msg_id,
                  subject: draft.subject, recipients: recipients, recipient: recipients.all.join(", "))
+    end
+
+    def self.add_parts(mail, body, attachments)
+      if attachments.empty?
+        mail.body body
+        mail.content_type "text/plain; charset=UTF-8"
+      else
+        text = Mail::Part.new
+        text.content_type "text/plain; charset=UTF-8"
+        text.body body
+        mail.add_part text
+        attachments.each do |a|
+          mail.add_file(filename: a.file_name, content: a.decoded_body,
+                        mime_type: Drafts::AttachmentAdder.content_type(a.content_type))
+        end
+      end
     end
 
     def self.build_references(parent)

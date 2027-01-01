@@ -325,6 +325,23 @@ Remove the previous one in a later run, when the worker has read all mail from b
 `mail:refused` shows the address from the Received header of our Postfix. Mail from a login has none there
 (`login-received.pcre`), then the envelope sender is the login or `app@`.
 
+### Check replies before switching workers
+
+Look at the production log counters above, including deliveries already in the archive
+without a mark. Investigate missing marks and key errors first. Run the candidate image
+against the current database with the production worker settings, before the migration.
+Set TAG to the image tag from Docker Build.
+
+    sudo env IMAGE_TAG="$TAG" docker compose -f /srv/hackorum/compose/compose.yml run --rm --no-deps --pull always -l autoheal=false imap_worker_local bin/rails mail:check_echoes
+
+The command reads INBOX with EXAMINE and BODY.PEEK. It checks confirmed sends from
+the last 30 days. Counts are per message, so several copies can give several reasons
+for the same id. One copy must pass all checks, including the list mark, author,
+recipients, subject, text and files. In log mode To or Cc must include the marked list.
+
+Keep the old workers on a failed or incomplete scan or if matched is zero. Check
+the numeric ids privately. A send to the staging override cannot verify production.
+
 ### Failed imports
 
 Give AllowLargeMail its own deploy. Push and deploy the preceding list mail check, CI changes,

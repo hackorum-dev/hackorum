@@ -32,12 +32,34 @@ module Imap
       end
     end
 
-    def connect!
+    def connect!(read_only: false)
       disconnect!
       @imap = Net::IMAP.new(@host, port: @port, ssl: @ssl)
       @imap.login(@username, @password) if @username && @password
-      select_mailbox(@mailbox)
+      if read_only
+        @imap.examine(@mailbox)
+        @selected = @mailbox
+      else
+        select_mailbox(@mailbox)
+      end
       self
+    end
+
+    def each_message_id
+      ensure_imap!
+      count = @imap.responses("EXISTS").last
+      uids = @imap.uid_search([ "ALL" ]).to_a.uniq
+      raise IOError unless count == uids.size
+
+      section = "HEADER.FIELDS (MESSAGE-ID)"
+      uids.each_slice(200) do |batch|
+        headers = {}
+        @imap.uid_fetch(batch, "BODY.PEEK[#{section}]").each do |data|
+          header = data.attr.find { |name, _| name.casecmp?("BODY[#{section}]") }&.last
+          headers[data.attr["UID"]] = header if header
+        end
+        batch.each { |uid| yield uid, headers.fetch(uid) }
+      end
     end
 
     def disconnect!
