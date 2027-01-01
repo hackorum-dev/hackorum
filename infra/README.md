@@ -208,7 +208,8 @@ when the repository variable `STAGING_WIPE_DRILL` is `true`. Enable it after the
 docker-mailserver 17 (Dovecot 2.4, Rspamd, Valkey, fail2ban) in the app compose stack. Config is rendered by the
 `hackorum` role into `/srv/hackorum/compose/mail.env`, `/srv/hackorum/dms/config/`
 (`dovecot.cf`, `postfix-main.cf`, `postfix-master.cf`, `sender-login-app.pcre`, `fail2ban-jail.cf`, `postgresql-domains.map`,
-`rspamd/override.d/{multimap,dkim_signing,ratelimit,settings}.conf`) and `/srv/hackorum/dms/rspamd-lua/{from_owner,list_mark}.lua`.
+`rspamd/override.d/options.inc`, `rspamd/override.d/{multimap,dkim_signing,ratelimit,settings}.conf`)
+and `/srv/hackorum/dms/rspamd-lua/{from_owner,list_mark}.lua`.
 System accounts: `receiver@<domain>` (imap_worker_local ingests it) and `app@<domain>` (Rails SMTP, port 587).
 `postmaster@` and `dmarc@` forward to the ACME email.
 
@@ -219,9 +220,9 @@ Accounts and aliases have two writers. Ansible writes only the system part, as f
 On a host where the final files do not exist yet the role copies the fragments, so the mailserver starts without Rails.
 Do not edit the final files by hand, the next render overwrites them.
 
-`postfix-main.cf`, `postfix-master.cf`, `fail2ban-jail.cf`, `dovecot.cf`, `multimap.conf`, the list mark key and the Lua files
-are only read when the container is created.
-The role recreates the mailserver when one of them (or `sender-login-app.pcre`) changes (handler), a restart is not enough.
+The role recreates the mailserver when `postfix-main.cf`, `postfix-master.cf`, `fail2ban-jail.cf`, `dovecot.cf`,
+`multimap.conf`, `options.inc`, `sender-login-app.pcre`, the list mark key or the Lua files change.
+`options.inc` makes Rspamd return a temporary error on a scan timeout even if the image default changes.
 The first run after this change fails at the secrets assert until the vault has `vault_roundcube_des_key`.
 
 The mail cert is Caddy's: the `mail_host` site in the platform Caddyfile pins the issuer to Let's Encrypt,
