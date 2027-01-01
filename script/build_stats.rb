@@ -894,30 +894,33 @@ granularity = granularity_arg&.to_sym || :all
 from_date = parse_date(ENV["FROM"])
 to_date = parse_date(ENV["TO"])
 
-first_message = Message.minimum(:created_at)&.to_date
-raise "No messages found" unless first_message
+AdvisoryLock.with_lock("stats_rebuild", wait: true) do
+  first_message = Message.minimum(:created_at)&.to_date
+  raise "No messages found" unless first_message
 
-range_start = from_date || first_message
-range_end = to_date || Date.current
+  range_start = from_date || [ first_message, StatsDaily.minimum(:interval_start)&.to_date ].compact.min
+  range_end = to_date || Date.current
 
-granularities = case granularity
-when :all then [ :daily, :weekly, :monthly ]
-when :daily, :weekly, :monthly then [ granularity ]
-else
-                  raise "Usage: ruby script/build_stats.rb [daily|weekly|monthly|all]"
+  granularities = case granularity
+  when :all then [ :daily, :weekly, :monthly ]
+  when :daily, :weekly, :monthly then [ granularity ]
+  else
+    raise "Usage: ruby script/build_stats.rb [daily|weekly|monthly|all]"
+  end
+
+  # hidden-list threads (commit notices) are not activity
+  ActiveRecord::Base.connection.execute(<<~SQL.squish)
+    CREATE OR REPLACE TEMP VIEW visible_messages AS
+    SELECT messages.* FROM messages
+    INNER JOIN topics ON topics.id = messages.topic_id
+    WHERE NOT topics.hidden_by_default
+  SQL
+
+  granularities.each do |gran|
+    puts "Computing #{gran} stats from #{range_start} to #{range_end}..."
+    StatsAggregator.new(granularity: gran, start_date: range_start, end_date: range_end).run!
+  end
+
+  RetentionAggregator.new(start_date: range_start, end_date: range_end).run!
+  Stats::Cache.invalidate!
 end
-
-# hidden-list threads (commit notices) are not activity
-ActiveRecord::Base.connection.execute(<<~SQL.squish)
-  CREATE OR REPLACE TEMP VIEW visible_messages AS
-  SELECT messages.* FROM messages
-  INNER JOIN topics ON topics.id = messages.topic_id
-  WHERE NOT topics.hidden_by_default
-SQL
-
-granularities.each do |gran|
-  puts "Computing #{gran} stats from #{range_start} to #{range_end}..."
-  StatsAggregator.new(granularity: gran, start_date: range_start, end_date: range_end).run!
-end
-
-RetentionAggregator.new(start_date: range_start, end_date: range_end).run!

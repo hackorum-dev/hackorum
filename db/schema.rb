@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2027_01_01_121500) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_122500) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
   enable_extension "pg_stat_statements"
@@ -634,6 +634,12 @@ ActiveRecord::Schema[8.1].define(version: 2027_01_01_121500) do
     t.string "reason", null: false
     t.datetime "created_at", null: false
     t.index ["message_id", "candidate_id"], name: "index_mail_echo_reports_on_message_id_and_candidate_id", unique: true
+  end
+
+  create_table "mail_stats_refreshes", force: :cascade do |t|
+    t.string "name", null: false
+    t.string "token", null: false
+    t.index ["name"], name: "index_mail_stats_refreshes_on_name", unique: true, where: "((name)::text = 'cache'::text)"
   end
 
   create_table "mailbox_addresses", force: :cascade do |t|

@@ -26,6 +26,7 @@ class TopicMergeService
       drop_claimed_lineage_runs!
       topic_merge = create_audit_record!
       record_message_moves!(topic_merge)
+      MailStatsRefresh.schedule_topics(source_topic.id, target_topic.id)
       move_messages!
       source_bot_note_ids = Classify::TopicMerge.bot_note_ids(source_topic)
       source_triage_note_ids = Triage::TopicMerge.bot_note_ids(source_topic)

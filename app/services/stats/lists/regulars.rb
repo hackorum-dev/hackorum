@@ -21,7 +21,7 @@ module Stats
       end
 
       def cache_key
-        [ @params.mask, @params.from.iso8601, @params.to.iso8601, @score, @at.strftime("%Y-%m") ]
+        [ @params.mask, @params.from.iso8601, @params.to.iso8601, @months.first, @months.last, precomputed?, @score, @at.strftime("%Y-%m") ]
       end
 
       def to_h

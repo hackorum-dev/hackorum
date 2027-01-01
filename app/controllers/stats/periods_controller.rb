@@ -48,8 +48,10 @@ module Stats
 
     def person
       person = find_stats_person
-      overview = Stats::Cache.fetch(@period, :overview) { Stats::Period::Overview.new(@period).to_h }
-      @data = Stats::Cache.fetch(@period, :person, id: person.id) { Stats::Period::Person.new(@period, person, overview: overview).to_h }
+      @data = Stats::Cache.fetch(@period, :person, id: person.id) do
+        overview = Stats::Cache.fetch(@period, :overview) { Stats::Period::Overview.new(@period).to_h }
+        Stats::Period::Person.new(@period, person, overview: overview).to_h
+      end
       @neighbours = @period.neighbours(@periods)
     end
 

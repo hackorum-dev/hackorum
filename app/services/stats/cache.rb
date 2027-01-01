@@ -4,6 +4,16 @@ module Stats
     VERSION = 8
     OPEN_TTL = 1.hour
 
+    def self.invalidate!
+      MailStatsRefresh.upsert({ name: MailStatsRefresh::CACHE, token: SecureRandom.hex(16) }, unique_by: :name)
+    end
+
+    def self.generation
+      token = MailStatsRefresh.where(name: MailStatsRefresh::CACHE).pick(:token)
+      token ? "#{VERSION}-#{token}" : VERSION
+    end
+    private_class_method :generation
+
     def self.enabled? = !Rails.env.development?
 
     def self.fetch(period, tab, **extra, &block)
@@ -62,14 +72,14 @@ module Stats
       Rails.cache.delete(lists_key(tab, key))
     end
 
-    def self.lists_key(tab, key) = [ "stats", VERSION, "lists", tab.to_s, *key ]
+    def self.lists_key(tab, key) = [ "stats", generation, "lists", tab.to_s, *key ]
     private_class_method :lists_key
 
-    def self.trend_key(kind) = [ "stats", VERSION, "trend", kind.to_s ]
+    def self.trend_key(kind) = [ "stats", generation, "trend", kind.to_s ]
     private_class_method :trend_key
 
     def self.key(period, tab, extra)
-      [ "stats", VERSION, period.kind.to_s, period.key, tab.to_s, extra.sort ]
+      [ "stats", generation, period.kind.to_s, period.key, tab.to_s, extra.sort ]
     end
     private_class_method :key
   end

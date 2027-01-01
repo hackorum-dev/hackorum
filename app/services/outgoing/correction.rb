@@ -17,6 +17,7 @@ module Outgoing
       end
 
       MessageBatchVersion.change!(topics.keys)
+      MailStatsRefresh.schedule(old_date, message.created_at)
       topic.resync_last_message!
       participant = TopicParticipant.find_by(topic_id: topic.id, person_id: message.sender_person_id)
       if participant

@@ -19,6 +19,7 @@ module Stats
           @conn.execute("SELECT pg_advisory_xact_lock(#{LOCK_KEY})")
           masks = all_masks
           TABLES.each { |t| @conn.execute("DELETE FROM #{t}") }
+          Stats::Cache.invalidate!
           next if masks.empty?
 
           prepare(masks)

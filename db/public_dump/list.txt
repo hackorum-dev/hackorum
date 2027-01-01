@@ -86,6 +86,7 @@ private imap_sync_states
 private lineage_rechecks
 private mail_echo_acknowledgements
 private mail_echo_reports
+private mail_stats_refreshes
 private mailbox_addresses
 private mailboxes
 private mentions
