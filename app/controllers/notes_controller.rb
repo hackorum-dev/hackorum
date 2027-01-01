@@ -57,7 +57,8 @@ class NotesController < ApplicationController
   private
 
   def set_note
-    @note = Note.find(params[:id])
+    @note = Note.visible_to(current_user).find_by(id: params[:id]) ||
+      Note.where(author: current_user).where.not(deleted_at: nil).find(params[:id])
     if @note.deleted_at?
       redirect_back fallback_location: topic_path(@note.topic), alert: "Note has been deleted"
       return

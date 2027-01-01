@@ -47,22 +47,92 @@ RSpec.describe "Notes", type: :request do
     end
   end
 
-  describe "PATCH /notes/:id" do
-    it "prevents non-authors from updating notes" do
-      patch note_path(note), params: { note: { body: "Changed note" } }
+  %i[patch delete].each do |method|
+    describe "#{method.upcase} /notes/:id" do
+      subject(:change_note) do
+        process method, note_path(note), params: { note: { body: "Changed note" } }
+      end
 
-      expect(response).to redirect_to(topic_path(note.topic))
-      expect(note.reload.body).to eq("Original note")
+      it "responds like a missing note for private and deleted notes", :aggregate_failures do
+        deleted_note = create(:note, topic:, author:, deleted_at: Time.current)
+        deleted_global_note = create(:note, topic:, author:, global: true, deleted_at: Time.current)
+        process method, note_path(Note.maximum(:id) + 1)
+        expect(response).to have_http_status(:not_found)
+        not_found_body = response.body
+
+        [ note, deleted_note, deleted_global_note ].each do |hidden_note|
+          expect {
+            process method, note_path(hidden_note), params: { note: { body: "Changed note" } }
+          }.not_to change { hidden_note.reload.attributes }
+
+          expect(response).to have_http_status(:not_found)
+          expect(response.body).to eq(not_found_body)
+          expect(response.location).to be_nil
+          expect(flash[:alert]).to be_nil
+        end
+      end
+
+      it "returns not found to admins for private notes" do
+        sign_in_as(create(:user, admin: true))
+
+        expect { change_note }.not_to change { note.reload.attributes }
+        expect(response).to have_http_status(:not_found)
+      end
+
+      shared_examples "a visible note owned by someone else" do
+        it "keeps the edit permission alert" do
+          expect { change_note }.not_to change { note.reload.attributes }
+          expect(response).to redirect_to(topic_path(topic))
+          expect(flash[:alert]).to eq("You can edit or delete your own notes")
+        end
+      end
+
+      context "with a user mention" do
+        before { create(:note_mention, note:, mentionable: other_user) }
+
+        it_behaves_like "a visible note owned by someone else"
+      end
+
+      context "with a team mention" do
+        before do
+          membership = create(:team_member, user: other_user)
+          create(:note_mention, note:, mentionable: membership.team)
+        end
+
+        it_behaves_like "a visible note owned by someone else"
+      end
+
+      context "with a global note" do
+        before { note.update!(global: true) }
+
+        it_behaves_like "a visible note owned by someone else"
+      end
+
+      it "tells the author the note has been deleted" do
+        sign_in_as(author)
+        note.update!(deleted_at: Time.current)
+
+        expect { change_note }.not_to change { note.reload.attributes }
+        expect(response).to redirect_to(topic_path(topic))
+        expect(flash[:alert]).to eq("Note has been deleted")
+      end
     end
   end
 
-  describe "DELETE /notes/:id" do
-    it "prevents non-authors from deleting notes" do
-      delete note_path(note)
+  it "lets authors update their notes" do
+    sign_in_as(author)
+    patch note_path(note), params: { note: { body: "Changed note" } }
 
-      expect(response).to redirect_to(topic_path(note.topic))
-      expect(note.reload.deleted_at).to be_nil
-    end
+    expect(note.reload.body).to eq("Changed note")
+    expect(flash[:notice]).to eq("Note updated")
+  end
+
+  it "lets authors delete their notes" do
+    sign_in_as(author)
+    delete note_path(note)
+
+    expect(note.reload.deleted_at).to be_present
+    expect(flash[:notice]).to eq("Note deleted")
   end
 
   describe "admin moderation" do
@@ -76,9 +146,13 @@ RSpec.describe "Notes", type: :request do
       expect(global_note.reload.deleted_at).to be_present
     end
 
-    it "does not let admins edit private notes" do
-      patch note_path(note), params: { note: { body: "Changed" } }
-      expect(note.reload.body).to eq("Original note")
+    it "lets admins update global notes" do
+      tag = create(:global_tag)
+      body = "@global ##{tag.name} Changed"
+      patch note_path(global_note), params: { note: { body: } }
+
+      expect(global_note.reload).to have_attributes(body:, global: true)
+      expect(flash[:notice]).to eq("Note updated")
     end
   end
 end
