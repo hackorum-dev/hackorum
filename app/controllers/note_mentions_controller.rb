@@ -16,7 +16,7 @@ class NoteMentionsController < ApplicationController
   private
 
   def set_mention
-    @mention = NoteMention.find(params[:id])
+    @mention = NoteMention.joins(:note).merge(Note.visible_to(current_user)).find(params[:id])
   end
 
   def authorize_removal!

@@ -40,22 +40,58 @@ RSpec.describe "NoteMentions", type: :request do
       end
 
       it "allows the mentioned user to remove their own mention" do
+        get topic_path(topic)
+        expect(response.body).to include(note.body)
+
         expect {
           delete note_mention_path(user_mention)
         }.to change(NoteMention, :count).by(-1)
 
         expect(response).to redirect_to(topic_path(topic))
         expect(flash[:notice]).to eq("Mention removed")
+
+        follow_redirect!
+        expect(response).to have_http_status(:ok)
+        expect(response.body).not_to include(note.body)
+      end
+
+      it "cannot remove a mention on a deleted note" do
+        note.update!(deleted_at: Time.current)
+
+        expect {
+          delete note_mention_path(user_mention)
+        }.not_to change(NoteMention, :count)
+
+        expect(response).to have_http_status(:not_found)
       end
     end
 
-    context "when user tries to remove another user's mention" do
+    context "when an unrelated user tries to remove a mention" do
       before do
         attach_verified_alias(other_user, email: "other@example.com")
         sign_in(email: "other@example.com")
       end
 
-      it "prevents removing another user's mention" do
+      it "responds like a missing mention for either mention on a private note" do
+        delete note_mention_path(NoteMention.maximum(:id) + 1)
+        expect(response).to have_http_status(:not_found)
+        not_found_body = response.body
+
+        [ user_mention, team_mention ].each do |mention|
+          expect {
+            delete note_mention_path(mention)
+          }.not_to change(NoteMention, :count)
+
+          expect(response).to have_http_status(:not_found)
+          expect(response.body).to eq(not_found_body)
+          expect(response.location).to be_nil
+          expect(flash[:alert]).to be_nil
+        end
+      end
+
+      it "prevents removing another user's mention on a visible note" do
+        note.update!(global: true)
+
         expect {
           delete note_mention_path(user_mention)
         }.not_to change(NoteMention, :count)
@@ -103,7 +139,9 @@ RSpec.describe "NoteMentions", type: :request do
         sign_in(email: "other@example.com")
       end
 
-      it "prevents non-members from removing team mention" do
+      it "prevents non-members from removing a team mention on a visible note" do
+        note.update!(global: true)
+
         expect {
           delete note_mention_path(team_mention)
         }.not_to change(NoteMention, :count)
