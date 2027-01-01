@@ -29,7 +29,7 @@ class BugsController < ApplicationController
 
   def changes
     @visibility = Bugs::Visibility.new(current_user)
-    @edits = @visibility.edits.includes(:user, :topic).order(id: :desc).page(params[:page]).per(100)
+    @edits = @visibility.edits.includes(:user, :topic).order(id: :desc).page(page_param).per(100)
   end
 
   def threads
@@ -89,7 +89,7 @@ class BugsController < ApplicationController
         .select("bug_states.*", "(#{Bugs::Closure.state_sql}) AS closure_state",
                 "(#{Bugs::Closure.step_sql}) AS furthest_step", "bt.reported_at AS reported_at")
         .order(Arel.sql("bug_states.edited_at DESC NULLS LAST, bug_states.topic_id DESC"))
-        .page(params[:page]).per(50)
+        .page(page_param).per(50)
       @state_groups = state_groups(@states)
       @agentic_summaries = AgenticReviews::TopicSummaries.load(@states.map(&:topic_id))
     when "changes"

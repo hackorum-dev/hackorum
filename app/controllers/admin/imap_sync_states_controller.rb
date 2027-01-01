@@ -18,11 +18,11 @@ class Admin::ImapSyncStatesController < Admin::BaseController
     respond_to do |format|
       format.html do
         @pending = MailEchoReport.outstanding.select(:id, :topic_id, :sent_at, :created_at)
-                                 .order(id: :desc).page(params[:pending_page].to_i.clamp(1, 1_000_000)).per(50)
+                                 .order(id: :desc).page(page_param(:pending_page)).per(50)
         @candidates = MailEchoReport.where(message_id: MailEchoReport.outstanding.select(:id))
                                     .includes(:message, :candidate).order(id: :desc)
-                                    .page(params[:candidate_page].to_i.clamp(1, 1_000_000)).per(50)
-        @page = params[:page].to_i.clamp(1, 1_000_000)
+                                    .page(page_param(:candidate_page)).per(50)
+        @page = page_param
         @misses = ImapAttempt.unresolved.where(reason: "missed").count
         @failures = ImapAttempt.failures.count
         @records = ImapAttempt.unresolved.order(failed_at: :desc, id: :desc).limit(50).offset((@page - 1) * 50)

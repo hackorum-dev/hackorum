@@ -15,7 +15,7 @@ class Admin::UsersController < Admin::BaseController
     scope = scope.matching(@query) if @query.present?
 
     @users_total_count = scope.count
-    @users = scope.order(created_at: :desc).page(params[:page]).per(PER_PAGE)
+    @users = scope.order(created_at: :desc).page(page_param).per(PER_PAGE)
     Person.preload_public_visibility(@users.filter_map(&:person))
   end
 

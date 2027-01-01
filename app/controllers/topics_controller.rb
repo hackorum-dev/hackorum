@@ -6,6 +6,9 @@ class TopicsController < ApplicationController
 
   TOPIC_LIST_PRELOADS = [ :creator, { creator_person: :default_alias }, { last_sender_person: :default_alias } ].freeze
   ROW_STATES_LIMIT = 50
+  MAX_ID = 2**63 - 1
+  # a number in a query that the database can not take
+  OUT_OF_RANGE = [ ActiveRecord::RangeError, ActiveRecord::ConnectionAdapters::PostgreSQL::Quoting::IntegerOutOf64BitRange ].freeze
   MERGED_REDIRECT_ACTIONS = %w[message_batch commits_details related_details commitfest_details patchsets_details agentic_reviews story timeline participants participant].freeze
 
   def index
@@ -68,7 +71,7 @@ class TopicsController < ApplicationController
     refresh_path = search_query.present? ? search_topics_path(**refresh_params) : topics_path
 
     render partial: "new_topics_banner", locals: { count: @new_topics_count, viewing_since: @viewing_since, refresh_path: refresh_path }
-  rescue Parslet::ParseFailed => e
+  rescue Parslet::ParseFailed, *OUT_OF_RANGE => e
     render html: helpers.tag.p(format_parse_error(e), role: "alert"), status: :unprocessable_content
   end
 
@@ -249,7 +252,7 @@ class TopicsController < ApplicationController
       first_unread = user_signed_in? && @messages.find { |m| !@read_message_ids&.dig(m.id) }
       @selected_chapter = first_unread ? @chapters.index_of(first_unread.id) : @chapters.chapters.size - 1
     end
-    @selected_person = params[:person].presence&.to_i
+    @selected_person = scalar_param(:person).presence&.to_i
     @agentic = AgenticReviews::ThreadReviews.new(@topic)
     render layout: false
   end
@@ -312,7 +315,9 @@ class TopicsController < ApplicationController
   end
 
   def aware
-    last_id = params[:up_to_message_id].presence&.to_i || @topic.messages.maximum(:id)
+    last_id = @topic.messages.maximum(:id)
+    up_to = scalar_param(:up_to_message_id).presence
+    last_id = [ up_to.to_i, last_id ].min if up_to && last_id
     WebDatabaseBudget.authorized { ThreadAwareness.mark_until(user: current_user, topic: @topic, until_message_id: last_id) } if last_id
     respond_to do |format|
       format.json { render json: { status: "ok" } }
@@ -344,13 +349,13 @@ class TopicsController < ApplicationController
   end
 
   def star
-    TopicStar.create!(user: current_user, topic: @topic)
+    TopicStar.find_or_create_by!(user: current_user, topic: @topic)
     respond_to do |format|
       format.turbo_stream { render :update_star_state }
       format.json { render json: { starred: true } }
       format.html { redirect_to topic_path(@topic) }
     end
-  rescue ActiveRecord::RecordNotUnique
+  rescue ActiveRecord::RecordNotUnique, ActiveRecord::RecordInvalid
     respond_to do |format|
       format.turbo_stream { render :update_star_state }
       format.json { render json: { starred: true } }
@@ -517,7 +522,7 @@ class TopicsController < ApplicationController
 
     begin
       load_search_results(build_search_query(@search_query))
-    rescue Parslet::ParseFailed => e
+    rescue Parslet::ParseFailed, *OUT_OF_RANGE => e
       @search_error = format_parse_error(e)
       @topics = []
     end
@@ -592,14 +597,21 @@ class TopicsController < ApplicationController
       :creator_person,
       creator_person: :default_alias
     )
-    @topic = params[:slug] ? scope.find_by!(slug: params[:slug].downcase) : scope.find(params[:id])
+    slug = request.path_parameters[:slug]
+    @topic = slug ? scope.find_by!(slug: slug.downcase) : scope.find(params[:id])
 
     if @topic.merged?
       target = @topic.final_topic
-      location = MERGED_REDIRECT_ACTIONS.include?(action_name) ? url_for(request.query_parameters.merge(id: target.id, action: action_name, person_id: params[:person_id]).compact) : topic_path(target)
-      redirect_to location, status: :moved_permanently
+      redirect_to merged_location(target), status: :moved_permanently
       nil
     end
+  end
+
+  def merged_location(target)
+    return topic_path(target) unless MERGED_REDIRECT_ACTIONS.include?(action_name)
+
+    path = url_for(id: target.id, action: action_name, person_id: request.path_parameters[:person_id], only_path: true)
+    [ path, request.query_string.presence ].compact.join("?")
   end
 
   def build_participants_sidebar_data(_messages_scope)
@@ -751,7 +763,7 @@ class TopicsController < ApplicationController
   def apply_cursor_pagination(base_query)
     @viewing_since = viewing_since_param
 
-    @topics = activity_window(base_query, limit: 25, cursor: params[:cursor],
+    @topics = activity_window(base_query, limit: 25, cursor: scalar_param(:cursor),
                               preload: TOPIC_LIST_PRELOADS).load
   end
 
@@ -836,11 +848,13 @@ class TopicsController < ApplicationController
 
     cursor_time, cursor_id = cursor.split("_")
     time = parse_time_param(cursor_time)
-    time ? [ time, cursor_id.to_i ] : [ nil, nil ]
+    time ? [ time, cursor_id.to_i.clamp(0, MAX_ID) ] : [ nil, nil ]
   end
 
   def parse_time_param(value)
-    Time.zone.parse(value.to_s)
+    time = Time.zone.parse(value.to_s)
+    # postgres rejects far out timestamps
+    time if time&.year&.between?(1000, 9999)
   rescue ArgumentError
     nil
   end
@@ -926,7 +940,7 @@ class TopicsController < ApplicationController
   end
 
   def viewing_since_param
-    parse_time_param(params[:viewing_since]) || Time.current
+    parse_time_param(scalar_param(:viewing_since)) || Time.current
   end
 
   # A topic has a message newer than viewing_since exactly when its latest
@@ -968,16 +982,16 @@ class TopicsController < ApplicationController
 
   def load_search_results(base_relation)
     @viewing_since = viewing_since_param
-    longpage = params[:longpage].to_i.clamp(0, MAX_LONGPAGE)
+    longpage = scalar_param(:longpage).to_i.clamp(0, MAX_LONGPAGE)
 
     entries = execute_search_query(base_relation, longpage)
-    sliced = slice_cached_entries(entries, params[:cursor])
+    sliced = slice_cached_entries(entries, scalar_param(:cursor))
 
     # Handle pagination to next longpage if needed
     if sliced[:entries].empty? && entries.size >= SEARCH_PAGE_SIZE
       longpage += 1
       entries = execute_search_query(base_relation, longpage)
-      sliced = slice_cached_entries(entries, params[:cursor])
+      sliced = slice_cached_entries(entries, scalar_param(:cursor))
     end
 
     @current_longpage = longpage
@@ -1004,6 +1018,7 @@ class TopicsController < ApplicationController
 
   def format_parse_error(error)
     return error.message if error.is_a?(Search::QueryParser::TooComplex)
+    return "A value in the query is out of range" if OUT_OF_RANGE.any? { |type| error.is_a?(type) }
 
     # Extract user-friendly error message from Parslet error
     cause = error.parse_failure_cause

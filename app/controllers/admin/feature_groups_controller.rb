@@ -10,8 +10,8 @@ class Admin::FeatureGroupsController < Admin::BaseController
 
   def index
     @groups = FeatureGroup.live.includes(:parent).order(:name)
-    if params[:q].present?
-      @groups = @groups.where("name ILIKE ?", "%#{FeatureGroup.sanitize_sql_like(params[:q].strip)}%")
+    if (name = scalar_param(:q).presence)
+      @groups = @groups.where("name ILIKE ?", "%#{FeatureGroup.sanitize_sql_like(name.strip)}%")
     end
     @member_counts = FeatureGroupTopic.where(feature_group_id: @groups.select(:id)).group(:feature_group_id).count
   end

@@ -18,7 +18,7 @@ class Admin::PeopleController < Admin::BaseController
     @people = scope.left_joins(:default_alias)
                    .includes(:aliases, :default_alias, :user, :contributor_memberships)
                    .order(Arel.sql("aliases.name ASC NULLS LAST"))
-                   .page(params[:page]).per(PER_PAGE)
+                   .page(page_param).per(PER_PAGE)
     Person.preload_public_visibility(@people)
   end
 

@@ -11,14 +11,14 @@ class ReportsController < ApplicationController
 
   def index
     if params[:year].present?
-      year = params[:year].to_i
+      year = scalar_param(:year).to_i
       period_type = params[:period_type] || "weekly"
-      filter = params[:filter].presence
+      filter = scalar_param(:filter).presence
 
       if period_type == "monthly" && params[:month].present?
-        redirect_to monthly_report_path(year: year, month: params[:month].to_i, filter: filter)
+        redirect_to monthly_report_path(year: year, month: scalar_param(:month).to_i, filter: filter)
       elsif params[:week].present?
-        redirect_to weekly_report_path(year: year, week: params[:week].to_i, filter: filter)
+        redirect_to weekly_report_path(year: year, week: scalar_param(:week).to_i, filter: filter)
       else
         redirect_to weekly_report_path(year: year, week: 1, filter: filter)
       end
@@ -93,10 +93,13 @@ class ReportsController < ApplicationController
     raise Date::Error unless @year.between?(1990, Date.current.year + 1)
     if @period_type == "weekly"
       @week = params[:week].to_i
+      # Date counts negative ones from the end of the year
+      raise Date::Error unless @week.between?(1, 53)
       @period_start = Date.commercial(@year, @week, 1)
       @period_end = @period_start + 6.days
     else
       @month = params[:month].to_i
+      raise Date::Error unless @month.between?(1, 12)
       @period_start = Date.new(@year, @month, 1)
       @period_end = @period_start.end_of_month
     end

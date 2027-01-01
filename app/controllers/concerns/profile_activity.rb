@@ -46,7 +46,7 @@ module ProfileActivity
   def calendar_year_for(period, years)
     return period.year unless period.recent?
 
-    requested = params[:year].presence&.to_i
+    requested = scalar_param(:year).presence&.to_i
     return requested if requested && years.include?(requested)
 
     years.first || Date.current.year

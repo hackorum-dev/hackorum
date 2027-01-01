@@ -386,7 +386,7 @@ Rails.application.routes.draw do
   get "person/*email/activity/month/:year/:month", to: "people#monthly_activity", as: :person_monthly_activity, format: false
   get "person/*email/activity/week/:year/:week", to: "people#weekly_activity", as: :person_weekly_activity, format: false
   get "person/*email", to: "people#show", as: :person, format: false
-  get "people/*email", to: redirect { |params, _req| "/person/#{params[:email]}" }, format: false
+  get "people/*email", to: redirect { |params, _req| Rails.application.routes.url_helpers.person_path(params[:email]) }, format: false
 
   get "team/:name/commits/contributions/:year", to: "team_commits#contributions", as: :team_commit_contributions
   get "team/:name/commits/activity/:date", to: "team_commits#daily_activity", as: :team_commit_activity

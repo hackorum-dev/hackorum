@@ -19,7 +19,7 @@ class Admin::ClassificationRunsController < Admin::BaseController
     runs = runs.where(status: @status) if @status
     runs = runs.where(phase: @phase) if @phase
     runs = runs.where(kind: @kind) if @kind
-    @runs = runs.order(@sort ? Arel.sql(SORTS[@sort]) : { created_at: :desc }).page(params[:page]).per(PER_PAGE)
+    @runs = runs.order(@sort ? Arel.sql(SORTS[@sort]) : { created_at: :desc }).page(page_param).per(PER_PAGE)
 
     @status_counts = ClassificationRun.group(:status).count
     @kind_counts = ClassificationRun.done.group(:kind).count

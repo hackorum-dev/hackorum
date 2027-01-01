@@ -15,7 +15,7 @@ class FeatureGroupsController < ApplicationController
     @wip_sort = params[:wip].presence_in(FeatureStats::Page::WIP_SORTS) || "people"
     @all_bugs = params[:bugs] == "all"
     @kpis = @page.kpis
-    @threads = @page.threads(tab: @tab, sort: @sort, dir: @dir, page: params[:page])
+    @threads = @page.threads(tab: @tab, sort: @sort, dir: @dir, page: page_param)
     @details = @page.thread_details(@threads.to_a)
     @tab_counts = @page.tab_counts
     @endorsers = helpers.feature_group_endorsers(group)

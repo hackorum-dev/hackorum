@@ -38,7 +38,8 @@ module Settings
         end
         change_access do |authorized|
           authorized.call
-          Alias.create!(person: current_user.person, user: current_user, name: name, email: email, verified_at: Time.current)
+          new_alias = Alias.new(person: current_user.person, user: current_user, name: name, email: email, verified_at: Time.current)
+          raise AccountAccess::Refused, new_alias.errors.full_messages.to_sentence unless new_alias.save
         end
         return redirect_to settings_account_path, notice: "Alias added."
       end

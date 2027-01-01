@@ -5,8 +5,9 @@ class ApplicationController < ActionController::Base
 
   around_action :track_page_load_time
   rescue_from ActiveRecord::RecordNotFound, with: :render_404
+  rescue_from ArgumentError, with: :refuse_null_byte
   helper_method :current_user, :user_signed_in?, :current_admin?, :pending_add_alias_verification?
-  helper_method :activity_unread_count, :team_invitation_count
+  helper_method :activity_unread_count, :team_invitation_count, :scalar_param
   before_action :authorize_mini_profiler
 
   PENDING_VERIFICATION_TOKEN_KEY = :pending_verification_token
@@ -14,6 +15,23 @@ class ApplicationController < ActionController::Base
   RETURN_TO_VERIFY_KEY = :return_to_verify
 
   private
+
+  # from a parameter that reached the database
+  def refuse_null_byte(error)
+    raise unless error.message == "string contains null byte"
+
+    render file: Rails.root.join("public", "400.html"), status: :bad_request, layout: false
+  end
+
+  # a list or a hash counts as missing
+  def scalar_param(key)
+    value = params[key]
+    value if value.is_a?(String) || value.is_a?(Numeric)
+  end
+
+  def page_param(key = :page)
+    scalar_param(key).to_i.clamp(1, 1_000_000)
+  end
 
   def render_404
     render file: Rails.root.join("public", "404.html"), status: :not_found, layout: false

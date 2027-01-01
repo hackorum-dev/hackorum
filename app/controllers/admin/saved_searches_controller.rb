@@ -8,7 +8,7 @@ class Admin::SavedSearchesController < Admin::BaseController
   end
 
   def index
-    @tab = params[:tab] || "global"
+    @tab = scalar_param(:tab) || "global"
     @saved_searches = case @tab
     when "user_templates"
       SavedSearch.user_templates.order(:position, :name)

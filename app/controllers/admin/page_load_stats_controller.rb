@@ -17,7 +17,8 @@ class Admin::PageLoadStatsController < Admin::BaseController
   private
 
   def parse_date(value)
-    Date.iso8601(value.to_s)
+    date = Date.iso8601(value.to_s)
+    date if date.year.between?(1, 9999)
   rescue ArgumentError
     nil
   end

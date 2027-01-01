@@ -24,20 +24,20 @@ module ReportsHelper
   def previous_report_path(period_type, year, week: nil, month: nil)
     if period_type == "weekly"
       prev_date = Date.commercial(year, week, 1) - 7.days
-      weekly_report_path(year: prev_date.cwyear, week: prev_date.cweek, filter: params[:filter])
+      weekly_report_path(year: prev_date.cwyear, week: prev_date.cweek, filter: scalar_param(:filter))
     else
       prev_date = Date.new(year, month, 1) - 1.month
-      monthly_report_path(year: prev_date.year, month: prev_date.month, filter: params[:filter])
+      monthly_report_path(year: prev_date.year, month: prev_date.month, filter: scalar_param(:filter))
     end
   end
 
   def next_report_path(period_type, year, week: nil, month: nil)
     if period_type == "weekly"
       next_date = Date.commercial(year, week, 1) + 7.days
-      weekly_report_path(year: next_date.cwyear, week: next_date.cweek, filter: params[:filter])
+      weekly_report_path(year: next_date.cwyear, week: next_date.cweek, filter: scalar_param(:filter))
     else
       next_date = Date.new(year, month, 1) + 1.month
-      monthly_report_path(year: next_date.year, month: next_date.month, filter: params[:filter])
+      monthly_report_path(year: next_date.year, month: next_date.month, filter: scalar_param(:filter))
     end
   end
 
@@ -62,9 +62,9 @@ module ReportsHelper
 
   def toggle_period_type_path
     if @period_type == "weekly"
-      monthly_report_path(year: @period_start.year, month: @period_start.month, filter: params[:filter])
+      monthly_report_path(year: @period_start.year, month: @period_start.month, filter: scalar_param(:filter))
     else
-      weekly_report_path(year: @period_start.cwyear, week: @period_start.cweek, filter: params[:filter])
+      weekly_report_path(year: @period_start.cwyear, week: @period_start.cweek, filter: scalar_param(:filter))
     end
   end
 
@@ -116,9 +116,9 @@ module ReportsHelper
 
   def jump_to_path(year, period)
     if @period_type == "weekly"
-      weekly_report_path(year: year, week: period, filter: params[:filter])
+      weekly_report_path(year: year, week: period, filter: scalar_param(:filter))
     else
-      monthly_report_path(year: year, month: period, filter: params[:filter])
+      monthly_report_path(year: year, month: period, filter: scalar_param(:filter))
     end
   end
 

@@ -28,12 +28,13 @@ class FeatureDashboardController < ApplicationController
   def load_scope
     @cycles = FeatureStats::Cycles.all
     @cycle = FeatureStats::Cycles.find(params[:cycle]) || @cycles.first
-    @node = FeatureGroup.live.find_by(slug: params[:node]) if params[:node].present?
-    params[:node].blank? || @node.present?
+    slug = scalar_param(:node).presence
+    @node = FeatureGroup.live.find_by(slug:) if slug
+    slug.nil? || @node.present?
   end
 
   def load_threads
-    @threads = @dashboard.threads(tab: @tab, page: params[:page], size: @size)
+    @threads = @dashboard.threads(tab: @tab, page: page_param, size: @size)
     topic_ids = @threads.map(&:topic_id)
     @agentic_summaries = AgenticReviews::TopicSummaries.load(topic_ids)
     @states = ClassificationState.where(topic_id: topic_ids).index_by(&:topic_id)

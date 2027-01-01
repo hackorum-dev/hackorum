@@ -26,13 +26,20 @@ class ProfilePeriod
   end
 
   def self.month(year, month)
-    start_date = Date.new(year.to_i, month.to_i, 1)
-    new(type: :month, year: year.to_i, month: month.to_i, start_date: start_date, end_date: start_date.end_of_month)
+    year = year.to_i
+    month = month.to_i
+    raise Date::Error unless month.between?(1, 12)
+
+    start_date = Date.new(year, month, 1)
+    new(type: :month, year: year, month: month, start_date: start_date, end_date: start_date.end_of_month)
   end
 
   private_class_method :new
 
   def initialize(type:, start_date:, end_date:, year: nil, month: nil, week: nil, date: nil)
+    # postgres rejects far out timestamps
+    raise Date::Error unless start_date.year.between?(1, 9999) && end_date.year.between?(1, 9999)
+
     @type = type
     @start_date = start_date
     @end_date = end_date

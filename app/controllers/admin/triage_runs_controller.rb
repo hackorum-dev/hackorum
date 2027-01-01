@@ -25,12 +25,12 @@ class Admin::TriageRunsController < Admin::BaseController
     runs = runs.where(phase: @phase) if @phase
     runs = runs.where(held: @held == "none" ? nil : @held) if @held
     runs = runs.where(failure_kind: @kind) if @kind
-    @runs = runs.order(@sort ? Arel.sql(SORTS[@sort]) : { created_at: :desc, id: :desc }).page(params[:page]).per(PER_PAGE)
+    @runs = runs.order(@sort ? Arel.sql(SORTS[@sort]) : { created_at: :desc, id: :desc }).page(page_param).per(PER_PAGE)
 
     @status_counts = TriageRun.group(:status).count
     @held_counts = TriageRun.where.not(held: nil).group(:held).count
     @queue_counts = Triage::Queue.counts
-    @waiting = waiting_page(params[:waiting_page])
+    @waiting = waiting_page(page_param(:waiting_page))
     @bug_makers = WikiEdit.bug_makers(@waiting.map(&:id))
     @totals = TriageRun.pick(Arel.sql("sum(input_tokens), sum(cached_input_tokens), sum(output_tokens), avg(duration_s)"))
   end

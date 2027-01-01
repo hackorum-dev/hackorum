@@ -12,7 +12,7 @@ class Admin::PatchsetRunsController < Admin::BaseController
   def index
     @sort = SORTS.key?(params[:sort]) ? params[:sort] : nil
     order = @sort ? Arel.sql(SORTS[@sort]) : { created_at: :desc }
-    @runs = PatchsetRun.includes(:topic).order(order).page(params[:page]).per(PER_PAGE)
+    @runs = PatchsetRun.includes(:topic).order(order).page(page_param).per(PER_PAGE)
     @verdict_counts = CommitVerdict.where(patchset_run_id: @runs.map(&:id)).group(:patchset_run_id, :verdict).count.group_by { |(id, _), _| id }
     @status_counts = PatchsetRun.group(:status).count
     @queue_counts = Lineage::Queue.counts

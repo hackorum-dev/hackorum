@@ -6,7 +6,8 @@ class MessagesController < ApplicationController
   def by_message_id
     raw = params[:message_id].to_s
     decoded = CGI.unescape(raw.gsub("+", "%2B"))
-    message = Message.includes(topic: :mailing_lists).find_by(message_id: decoded)
+    storable = decoded.valid_encoding? && !decoded.include?("\0")
+    message = Message.includes(topic: :mailing_lists).find_by(message_id: decoded) if storable
 
     respond_to do |format|
       format.html do

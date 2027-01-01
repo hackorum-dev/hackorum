@@ -35,7 +35,7 @@ module ProfileCommitActivity
 
   def selected_commit_year
     years = commit_activity_years
-    requested = params[:year].presence&.to_i
+    requested = scalar_param(:year).presence&.to_i
     return requested if requested && years.include?(requested)
 
     years.first || Date.current.year

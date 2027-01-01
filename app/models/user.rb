@@ -23,7 +23,7 @@ class User < ApplicationRecord
   has_many :agentic_reviewers, dependent: :destroy
   has_one :mailbox, dependent: :destroy
 
-  enum :mention_restriction, { anyone: "anyone", teammates_only: "teammates_only" }, default: :anyone
+  enum :mention_restriction, { anyone: "anyone", teammates_only: "teammates_only" }, default: :anyone, validate: true
 
   UNVERIFIED_TTL = 3.days
   BOT_USERNAMES = [ Triage::BOT_USERNAME, Classify::BOT_USERNAME ].freeze
@@ -120,6 +120,8 @@ class User < ApplicationRecord
     team_ids.intersect?(other_user.team_ids)
   end
 
+  # the unique index allows many NULLs but one empty string
+  normalizes :username, with: ->(username) { username.presence }
   validates :username, format: { with: /\A[a-zA-Z0-9_\-\.]+\z/, allow_blank: true }
   validates :username, uniqueness: { allow_blank: true, case_sensitive: false }
   validates :username, presence: true, on: :registration

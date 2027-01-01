@@ -6,7 +6,7 @@
     span.settings-page-count = "(#{@groups.size})"
 
   = form_with url: admin_feature_groups_path, method: :get, local: true do |f|
-    = f.text_field :q, value: params[:q], placeholder: "Search by name", class: "form-input"
+    = f.text_field :q, value: scalar_param(:q), placeholder: "Search by name", class: "form-input"
     = f.submit "Search", class: "button-secondary"
     = link_to "Possible duplicates", duplicates_admin_feature_groups_path, class: "button-secondary"
 
