@@ -4,12 +4,14 @@ RSpec.describe Lineage::ResultIngestor do
   let(:topic) { create(:topic) }
   let(:m1) { create(:message, topic: topic, is_patch_submission: true, created_at: 2.days.ago) }
   let(:m2) { create(:message, topic: topic, is_patch_submission: true, created_at: 1.day.ago) }
-  let(:commit) { create(:commit) }
+  let(:commit) { landed }
   let(:run) { create(:patchset_run, topic: topic, status: "running", started_at: 1.minute.ago, finished_at: nil) }
   let(:index) do
     { "patchsets" => [ { "message_id" => m1.id }, { "message_id" => m2.id } ],
       "candidates" => [ { "sha" => commit.sha } ] }
   end
+
+  def landed(**attrs) = create(:commit, committed_at: 1.hour.ago, **attrs)
 
   def answer(verdict: "as_is", confidence: 0.9, sha: commit.sha, lineage: nil)
     { "lineage" => lineage || [
@@ -66,14 +68,14 @@ RSpec.describe Lineage::ResultIngestor do
   end
 
   it "removes a stale llm link for a commit outside the index" do
-    other = create(:commit)
+    other = landed
     create(:commit_topic, commit: other, topic: topic, source: "llm", confidence: 0.9)
     ingest(answer)
     expect(CommitTopic.where(commit_id: other.id)).to be_empty
   end
 
   it "keeps backport llm links with a committed canonical and drops them with a rejected one" do
-    backport = create(:commit, cherry_picked_from_sha: commit.sha)
+    backport = landed(cherry_picked_from_sha: commit.sha)
     index["candidates"][0]["backports"] = [ backport.sha ]
     create(:commit_topic, commit: commit, topic: topic, source: "llm", confidence: 0.9)
     create(:commit_topic, commit: backport, topic: topic, source: "llm", confidence: 0.9)
@@ -84,7 +86,7 @@ RSpec.describe Lineage::ResultIngestor do
   end
 
   it "links the canonical only, never its backports" do
-    backport = create(:commit, cherry_picked_from_sha: commit.sha)
+    backport = landed(cherry_picked_from_sha: commit.sha)
     index["candidates"][0]["backports"] = [ backport.sha ]
     ingest(answer)
     expect(CommitTopic.llm.where(topic_id: topic.id).pluck(:commit_id)).to eq([ commit.id ])
@@ -101,8 +103,8 @@ RSpec.describe Lineage::ResultIngestor do
     end
 
     it "credits extras too and skips backports" do
-      found = create(:commit)
-      backport = create(:commit, cherry_picked_from_sha: commit.sha)
+      found = landed
+      backport = landed(cherry_picked_from_sha: commit.sha)
       index["candidates"][0]["backports"] = [ backport.sha ]
       ingest(answer.merge("extra_commits" => [ extra(found.sha) ]))
       expect(llm_authors(found).count).to eq(1)
@@ -125,7 +127,7 @@ RSpec.describe Lineage::ResultIngestor do
     end
 
     it "drops the row of a commit an earlier run linked and this one left out" do
-      other = create(:commit)
+      other = landed
       create(:commit_topic, commit: other, topic: topic, source: "llm", confidence: 0.9)
       create(:commit_person, commit: other, role: "author", source: "llm", confidence: 0.9)
       ingest(answer)
@@ -296,7 +298,7 @@ RSpec.describe Lineage::ResultIngestor do
   end
 
   it "writes extra commits as extra rows and links them" do
-    found = create(:commit)
+    found = landed
     ingest(answer.merge("extra_commits" => [ extra(found.sha) ]))
     expect(run.reload.status).to eq("done")
     expect(run.error).to be_nil
@@ -310,7 +312,7 @@ RSpec.describe Lineage::ResultIngestor do
   end
 
   it "keeps an llm link for an extra commit across re-ingest" do
-    found = create(:commit)
+    found = landed
     create(:commit_topic, commit: found, topic: topic, source: "llm", confidence: 0.9)
     ingest(answer.merge("extra_commits" => [ extra(found.sha) ]))
     expect(CommitTopic.where(commit_id: found.id, topic_id: topic.id).count).to eq(1)
@@ -326,7 +328,7 @@ RSpec.describe Lineage::ResultIngestor do
   end
 
   it "ignores an extra that duplicates a candidate and dedupes extras" do
-    found = create(:commit)
+    found = landed
     extras = [ extra(commit.sha, verdict: "partial"), extra(found.sha), extra(found.sha, verdict: "partial") ]
     ingest(answer.merge("extra_commits" => extras))
     expect(run.reload.verdicts.count).to eq(2)
@@ -343,7 +345,7 @@ RSpec.describe Lineage::ResultIngestor do
   end
 
   it "writes origin from the index, trailer when absent, extra for extras" do
-    found = create(:commit)
+    found = landed
     index["candidates"][0]["origin"] = "overlap"
     ingest(answer.merge("extra_commits" => [ extra(found.sha) ]))
     expect(run.verdicts.find_by(commit_id: commit.id).origin).to eq("overlap")
@@ -368,7 +370,7 @@ RSpec.describe Lineage::ResultIngestor do
       expect { ingest(data) }.to raise_error(described_class::Error, /change_level/), name
       expect(run.reload.status).to eq("failed"), name
     end
-    found = create(:commit)
+    found = landed
     expect { ingest(answer.merge("extra_commits" => [ extra(found.sha, change_level: nil) ])) }.to raise_error(described_class::Error, /change_level/)
   end
 
@@ -412,7 +414,7 @@ RSpec.describe Lineage::ResultIngestor do
   end
 
   it "drops reviews on extras with a note" do
-    found = create(:commit)
+    found = landed
     ex = extra(found.sha).merge("reviews" => [ review("Someone Else") ])
     ingest(answer.merge("extra_commits" => [ ex ]))
     row = run.verdicts.find_by(commit_id: found.id)
@@ -443,7 +445,7 @@ RSpec.describe Lineage::ResultIngestor do
 
   it "normalizes message and commit references in stored text" do
     index["candidates"][0]["reviewers"] = [ "Alice Smith" ]
-    other = create(:commit)
+    other = landed
     data = answer
     data["lineage"][1]["reason"] = "rebased per messages/1.txt"
     data["verdicts"][0]["evidence"] = "see message #{m1.id} and #{other.sha}, also #{commit.sha}"
@@ -481,7 +483,7 @@ RSpec.describe Lineage::ResultIngestor do
   end
 
   it "takes extra commits in lineage mode" do
-    found = create(:commit)
+    found = landed
     ingest(answer.merge("verdicts" => [], "extra_commits" => [ extra(found.sha) ]), mode: "lineage")
     expect(run.reload.status).to eq("done")
     expect(run.verdicts.sole).to have_attributes(commit_id: found.id, extra: true)
@@ -498,7 +500,7 @@ RSpec.describe Lineage::ResultIngestor do
   end
 
   it "rejects malformed extras" do
-    found = create(:commit)
+    found = landed
     bad = {
       "not an array" => "nope",
       "non-hash entry" => [ 1 ],
@@ -558,7 +560,7 @@ RSpec.describe Lineage::ResultIngestor do
     end
 
     it "takes suggestions on an extra that also sent reviews" do
-      found = create(:commit)
+      found = landed
       ex = extra(found.sha).merge("reviews" => [ review("Someone Else") ], "suggested_reviews" => [ suggestion("Someone Else") ])
       ingest(answer.merge("extra_commits" => [ ex ]))
       row = run.verdicts.find_by(commit_id: found.id)
@@ -594,7 +596,7 @@ RSpec.describe Lineage::ResultIngestor do
         expect(run.verdicts.count).to eq(0), name
       end
       run.update!(status: "running", error: nil)
-      found = create(:commit)
+      found = landed
       ex = extra(found.sha).merge("suggested_reviews" => [ suggestion("Carol King", coverage: "none") ])
       expect { ingest(answer.merge("extra_commits" => [ ex ])) }.to raise_error(described_class::Error, /coverage/)
     end
@@ -657,7 +659,7 @@ RSpec.describe Lineage::ResultIngestor do
       end
 
       it "replaces its rows on re-ingest and drops rows of commits an earlier run linked" do
-        other = create(:commit)
+        other = landed
         create(:commit_topic, commit: other, topic: topic, source: "llm", confidence: 0.9)
         create(:commit_person, commit: other, role: "reviewer", source: "llm", confidence: 0.9)
         ingest(suggested(suggestion("Carol King", confidence: 0.85)))
@@ -667,7 +669,7 @@ RSpec.describe Lineage::ResultIngestor do
       end
 
       it "credits reviewers of extra commits" do
-        found = create(:commit)
+        found = landed
         ex = extra(found.sha).merge("suggested_reviews" => [ suggestion("Someone Else") ])
         ingest(answer.merge("extra_commits" => [ ex ]))
         expect(llm_reviewers(found).sole).to have_attributes(raw_name: "Someone Else", confidence: 0.9)
@@ -723,7 +725,7 @@ RSpec.describe Lineage::ResultIngestor do
       ingest(modified)
       expect(implied.count).to eq(1)
       expect(CommitTopic.llm.where(commit_id: commit.id, topic_id: topic.id)).to exist
-      other = create(:commit)
+      other = landed
       index["candidates"] << { "sha" => other.sha }
       ingest(answer(sha: other.sha))
       expect(CommitPerson.llm.where(commit_id: commit.id)).to be_empty
@@ -763,6 +765,179 @@ RSpec.describe Lineage::ResultIngestor do
       expect(run.error).to include("other_thread")
       expect(CommitTopic.llm.where(commit: commit)).to be_empty
       expect(CommitPerson.llm.where(commit: commit)).to be_empty
+    end
+  end
+
+  describe "limits" do
+    def name_entry(name) = { "name" => name, "message_id" => nil }
+
+    def suggestions(count, **fields)
+      Array.new(count) { |i| suggestion("Reviewer #{i}").merge(fields.transform_keys(&:to_s)) }
+    end
+
+    def with_verdict(**fields) = answer.tap { |d| d["verdicts"][0].merge!(fields.transform_keys(&:to_s)) }
+
+    def with_extra(**fields) = answer.merge("extra_commits" => [ extra("e" * 40).merge(fields.transform_keys(&:to_s)) ])
+
+    def refused(data, message, **opts)
+      run.update!(status: "running", error: nil, story: nil)
+      expect { ingest(data, **opts) }.to raise_error(described_class::Error, message)
+      expect(run.reload).to have_attributes(status: "failed", raw_result: nil, story: nil)
+      expect([ run.lineages.count, run.verdicts.count, CommitTopic.llm.count, CommitPerson.llm.count ]).to eq([ 0, 0, 0, 0 ])
+    end
+
+    it "takes a result with everything at its limit" do
+      found = Array.new(50) { landed.sha }
+      data = with_verdict(evidence: "e" * 2000, author_name: "a" * 100, suggested_reviews: suggestions(30, note: "n" * 2000),
+                          co_authors: Array.new(20) { |i| name_entry("c#{i}".ljust(100, "x")) })
+      data["lineage"][0]["reason"] = "r" * 2000
+      data["extra_commits"] = found.map { |sha| extra(sha) }
+      data["story"] = [ "s" * 15_000, "t" * 14_999 ]
+      ingest(data)
+      expect(run.reload).to have_attributes(status: "done", error: nil)
+      expect(run.verdicts.count).to eq(51)
+    end
+
+    it "does not parse a file over the limit" do
+      allow(JSON).to receive(:parse).and_call_original
+      refused(answer.merge("x" => "y" * 500_000), /larger than 500000 bytes/)
+      expect(JSON).not_to have_received(:parse)
+    end
+
+    it "fails as a whole over a count, also for entries that would be dropped" do
+      refused(answer.merge("extra_commits" => Array.new(51) { extra(commit.sha) }), /more than 50 extra_commits/)
+      refused(with_verdict(co_authors: Array.new(21) { name_entry("Same") }), /more than 20 co_authors/)
+      refused(with_extra(co_authors: Array.new(21) { name_entry("Same") }), /more than 20 co_authors/)
+      refused(with_verdict(suggested_reviews: suggestions(31)), /more than 30 suggested_reviews/, mode: "trailer")
+    end
+
+    it "fails on text that is too long or no text" do
+      { evidence: "evidence", author_name: "author_name" }.each do |key, what|
+        max = key == :evidence ? 2000 : 100
+        refused(with_verdict(key => "x" * (max + 1)), /#{what} for verdict .* is longer than #{max} characters/)
+        refused(with_extra(key => "x" * (max + 1)), /#{what} for extra commit .* is longer than #{max} characters/)
+        refused(with_verdict(key => [ "x" ]), /#{what} for verdict .* is not text/)
+      end
+      refused(with_verdict(evidence: nil), /evidence .* is not text/)
+      refused(with_verdict(co_authors: [ name_entry("x" * 101) ]), /co_author .* longer than 100/)
+      refused(with_verdict(reviews: [ review("R", note: "x" * 2001) ]), /review note .* longer than 2000/)
+      refused(with_verdict(suggested_reviews: [ suggestion("x" * 101) ]), /suggested reviewer .* longer than 100/)
+      refused(with_verdict(suggested_reviews: suggestions(1, note: 7)), /review note .* is not text/)
+      refused(answer.tap { |d| d["lineage"][0]["reason"] = "x" * 2001 }, /reason of lineage is longer than 2000/)
+      refused(answer.tap { |d| d["lineage"][0]["reason"] = nil }, /reason of lineage is not text/)
+      refused(answer.merge("story" => [ "s" * 15_000, "t" * 15_000 ]), /story is longer than 30000/)
+      refused(answer.merge("story" => "s" * 30_001), /story is longer than 30000/)
+    end
+
+    it "keeps names on one line without control or format characters, longer text may have them" do
+      [ "Al\nice", "Al\u202eice", "Al\u200bice", "Alice\n" ].each do |name|
+        refused(with_verdict(author_name: name), /author_name .* control or format/)
+        refused(with_verdict(co_authors: [ name_entry(name) ]), /co_author .* control or format/)
+        refused(with_extra(suggested_reviews: [ suggestion(name) ]), /suggested reviewer .* control or format/)
+      end
+      run.update!(status: "running", error: nil)
+      ingest(with_verdict(evidence: "a\nb"))
+      expect(run.reload.status).to eq("done")
+    end
+
+    it "takes only whole shas" do
+      [ "e" * 39, "e" * 41, "#{"e" * 40}\n", "HEAD", nil, 7 ].each do |sha|
+        refused(answer.merge("extra_commits" => [ extra(sha) ]), /bad sha for extra commit/)
+      end
+    end
+
+    it "takes extra commits only in the modes that ask for them" do
+      found = landed
+      %w[trailer update discussion].each do |mode|
+        index["base_run_id"] = create(:patchset_run, topic:, status: "done").id
+        refused(answer.merge("extra_commits" => [ extra(found.sha) ]), "#{mode} mode allows no extra_commits", mode:)
+      end
+      run.update!(status: "running", error: nil)
+      ingest(answer.merge("extra_commits" => [ extra(found.sha) ]), mode: "full")
+      expect(run.verdicts.where(commit_id: found.id).count).to eq(1)
+    end
+  end
+
+  describe "dates" do
+    let(:start) { Time.utc(2026, 5, 1, 12) }
+    let(:commit) { create(:commit, committed_at: start + 10.days) }
+    let(:m1) { create(:message, topic:, is_patch_submission: true, created_at: start) }
+    let(:m2) { create(:message, topic:, is_patch_submission: true, created_at: start + 1.day) }
+    let(:limit) { commit.committed_at + 24.hours }
+
+    def mail(at, name = nil, **attrs)
+      attrs[:sender_alias] = create(:alias, name:) if name
+      create(:message, topic:, created_at: at, **attrs)
+    end
+
+    def credits(c = commit) = CommitPerson.llm.where(commit_id: c.id).order(:id).pluck(:role, :person_id, :raw_name)
+
+    def named(**fields) = answer.tap { |d| d["verdicts"][0].merge!(fields.transform_keys(&:to_s)) }
+
+    it "drops an extra commit from more than a day before the thread and uses the rest" do
+      old = create(:commit, committed_at: start - 24.hours - 1.second)
+      edge = create(:commit, committed_at: start - 24.hours)
+      ingest(answer.merge("extra_commits" => [ extra(old.sha), extra(edge.sha) ]))
+      expect(run.reload).to have_attributes(status: "done", error: "extra commit #{old.sha} dropped: older than the thread")
+      expect(run.verdicts.pluck(:commit_id)).to match_array([ commit.id, edge.id ])
+      expect(CommitTopic.llm.pluck(:commit_id)).to match_array([ commit.id, edge.id ])
+      expect(credits(old)).to be_empty
+    end
+
+    it "credits nobody for a named mail that is too late, without a fallback" do
+      on_time = mail(limit, "On Time")
+      mail(start + 2.days, "Too Late")
+      late = mail(limit + 1.second, "Too Late")
+
+      ingest(named(author_name: "On Time", author_message_id: late.id, co_authors: [ { "name" => "Too Late", "message_id" => late.id } ],
+                   suggested_reviews: [ suggestion("Too Late", message: late.id) ]))
+      expect(credits).to be_empty
+
+      ingest(named(author_message_id: on_time.id, co_authors: [ { "name" => "x", "message_id" => m1.id } ],
+                   suggested_reviews: [ suggestion("x", message: late.id) ]))
+      expect(credits).to eq([ [ "author", on_time.sender_person_id, "On Time" ], [ "co_author", m1.sender_person_id, m1.sender.name ] ])
+    end
+
+    it "does not credit the sender of a source patch that is too late" do
+      m2.update!(created_at: limit)
+      ingest(answer)
+      expect(credits).to eq([ [ "author", m2.sender_person_id, m2.sender.name ] ])
+      m2.update!(created_at: limit + 1.second)
+      ingest(answer)
+      expect(credits).to be_empty
+    end
+
+    it "matches a bare name only with senders who wrote in time, else it stays a name" do
+      early = mail(limit, "Early Bird")
+      late = mail(limit + 1.second, "Late Comer")
+      ingest(named(author_name: "early bird", co_authors: [ { "name" => "Late Comer", "message_id" => nil } ]))
+      expect(credits).to eq([ [ "author", early.sender_person_id, "Early Bird" ], [ "co_author", nil, "Late Comer" ] ])
+
+      mail(start, sender_alias: late.sender)
+      ingest(named(author_name: "Late Comer"))
+      expect(credits).to eq([ [ "author", late.sender_person_id, "Late Comer" ] ])
+    end
+
+    it "asks each commit separately for the same sender" do
+      sender = mail(limit + 1.hour, "Late Comer")
+      newer = create(:commit, committed_at: limit + 1.day)
+      ingest(named(author_name: "Late Comer").merge("extra_commits" => [ extra(newer.sha).merge("author_name" => "Late Comer") ]))
+      expect(credits).to eq([ [ "author", nil, "Late Comer" ] ])
+      expect(credits(newer)).to eq([ [ "author", sender.sender_person_id, "Late Comer" ] ])
+    end
+
+    it "holds for older verdicts of other threads too" do
+      other = create(:topic)
+      late = create(:message, topic: other, created_at: limit + 1.second)
+      older = create(:commit_verdict, patchset_run: create(:patchset_run, topic: other), commit:, verdict: "as_is", source_message: late,
+                                      change_level: nil, author_name: late.sender.name, author_message_id: late.id)
+      ingest(answer)
+      expect(credits).to eq([ [ "author", m2.sender_person_id, m2.sender.name ] ])
+
+      late.update!(created_at: limit)
+      ingest(answer)
+      expect(credits.map(&:second)).to match_array([ m2.sender_person_id, late.sender_person_id ])
+      expect(older.reload.author_message_id).to eq(late.id)
     end
   end
 
@@ -862,7 +1037,7 @@ RSpec.describe Lineage::ResultIngestor do
     end
 
     it "matches the partner verdict on a backport through the candidate's backports" do
-      backport = create(:commit, cherry_picked_from_sha: commit.sha)
+      backport = landed(cherry_picked_from_sha: commit.sha)
       create(:commit_topic, commit: backport, topic: other)
       CommitVerdict.where(patchset_run: other_run).update_all(commit_id: backport.id)
       other_run.update!(bundle_index: { "candidates" => [ { "sha" => commit.sha, "backports" => [ backport.sha ], "other_threads" =>
@@ -902,8 +1077,8 @@ RSpec.describe Lineage::ResultIngestor do
   end
 
   describe "update mode" do
-    let(:old_commit) { create(:commit) }
-    let(:old_extra) { create(:commit) }
+    let(:old_commit) { landed }
+    let(:old_extra) { landed }
     let(:base) do
       create(:patchset_run, topic: topic, status: "done", mode: "trailer", through_message: m1,
                             raw_result: { "lineage" => [ { "message_id" => m1.id } ], "verdicts" => [ { "sha" => old_commit.sha } ],
@@ -968,7 +1143,7 @@ RSpec.describe Lineage::ResultIngestor do
       expect(run.raw_result["verdicts"].map { |v| v["sha"] }).to eq([ old_commit.sha, commit.sha ])
 
       data = update_answer
-      data["verdicts"] << data["verdicts"][0].merge("sha" => create(:commit).sha)
+      data["verdicts"] << data["verdicts"][0].merge("sha" => landed.sha)
       expect { ingest(data, mode: "update") }.to raise_error(described_class::Error, /unknown sha/)
     end
 
@@ -985,7 +1160,7 @@ RSpec.describe Lineage::ResultIngestor do
     it "builds an update on top of an update" do
       ingest(update_answer, mode: "update")
       m3 = create(:message, topic: topic, is_patch_submission: true, created_at: 1.hour.ago)
-      commit2 = create(:commit)
+      commit2 = landed
       run2 = create(:patchset_run, topic: topic, status: "running", mode: "update", started_at: 1.minute.ago, finished_at: nil)
       index2 = { "patchsets" => [ { "message_id" => m1.id, "new" => false }, { "message_id" => m2.id, "new" => false },
                                   { "message_id" => m3.id, "new" => true } ],
@@ -1029,7 +1204,7 @@ RSpec.describe Lineage::ResultIngestor do
     end
 
     it "rejects extra commits" do
-      data = update_answer.merge("extra_commits" => [ { "sha" => create(:commit).sha, "verdict" => "as_is", "confidence" => 1 } ])
+      data = update_answer.merge("extra_commits" => [ { "sha" => landed.sha, "verdict" => "as_is", "confidence" => 1 } ])
       expect { ingest(data, mode: "update") }.to raise_error(described_class::Error, /no extra_commits/)
     end
 

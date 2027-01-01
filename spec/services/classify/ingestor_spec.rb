@@ -300,6 +300,21 @@ RSpec.describe Classify::Ingestor do
     expect { ingest(group: { id: g.id, new_name: "n", new_summary: nil, new_parent_id: area.id }) }.to raise_error(described_class::Error)
   end
 
+  it "limits the file and the text of a new group" do
+    refuse = lambda do |message, name, summary = nil|
+      expect { ingest(group: new_group(name, summary)) }.to raise_error(described_class::Error, message)
+      expect([ run.reload.kind, FeatureGroup.where(source: "llm").count ]).to eq([ nil, 0 ])
+    end
+    refuse.call(/new_name is longer than 80/, "n" * 81)
+    refuse.call(/new_summary is longer than 500/, "n", "s" * 501)
+    refuse.call(/new_name has .*control or format/, "two\nlines")
+    refuse.call(/new_summary has .*control or format/, "n", "a\u202eb")
+    refuse.call(/larger than 20000 bytes/, "n", "s" * 20_000)
+
+    ingest(group: new_group("n" * 80, "s" * 500))
+    expect(FeatureGroup.where(source: "llm").sole).to have_attributes(name: "n" * 80, summary: "s" * 500)
+  end
+
   it "rejects schema violations" do
     file = Tempfile.new([ "r", ".json" ])
     file.write({ kind: "nope" }.to_json)

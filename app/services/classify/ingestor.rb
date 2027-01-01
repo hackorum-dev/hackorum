@@ -4,6 +4,10 @@ module Classify
   class Ingestor
     Error = Class.new(StandardError)
 
+    MAX_BYTES = 20_000
+    MAX_GROUP_NAME = 80
+    MAX_GROUP_SUMMARY = 500
+
     SCHEMA = JSONSchemer.schema(Rails.root.join("config/classify/result.schema.json"))
 
     def initialize(run)
@@ -31,6 +35,8 @@ module Classify
     private
 
     def parse(path)
+      raise Error, "result file is larger than #{MAX_BYTES} bytes" if File.size(path) > MAX_BYTES
+
       JSON.parse(File.read(path))
     rescue JSON::ParserError => e
       raise Error, "invalid JSON: #{e.message}"
@@ -48,6 +54,10 @@ module Classify
       raise Error, "enhancement not allowed for #{data['kind']}" if !sized && data["enhancement"]
 
       group = data["group"]
+      { "new_name" => MAX_GROUP_NAME, "new_summary" => MAX_GROUP_SUMMARY }.each do |key, max|
+        problem = AgentText.problem(group[key], max, line: true) unless group[key].nil?
+        raise Error, "group #{key} #{problem}" if problem
+      end
       raise Error, "group id and new_name together" if group["id"] && group["new_name"].present?
       raise Error, "new_parent_id without new_name" if group["new_parent_id"] && group["new_name"].blank?
       raise Error, "new group needs an area parent" if group["new_name"].present? && new_parent(group).nil?

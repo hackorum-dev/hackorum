@@ -9,6 +9,17 @@ module Lineage
     LEVELLED = %w[modified partial].freeze
     NO_SOURCE = %w[other_thread].freeze
     SUGGESTED_COVERAGES = %w[final earlier].freeze
+    MAX_BYTES = 500_000
+    MAX_EXTRAS = 50
+    MAX_CO_AUTHORS = 20
+    MAX_SUGGESTED = 30
+    MAX_NAME = 100
+    MAX_TEXT = 2000
+    MAX_STORY = 30_000
+    SHA = /\A\h{40}\z/
+    EXTRA_MODES = %w[full lineage].freeze
+    # dates of mail and commits are only roughly right
+    DATE_SLACK = 24.hours
     NOT_ASSESSED = { "reviewed_message_ids" => [], "coverage" => "none", "note" => "not assessed", "source" => "trailer" }.freeze
 
     def initialize(run:, index:, link_threshold: 0.8, link: true, mode: nil)
@@ -29,6 +40,7 @@ module Lineage
       extras, missing = extras.partition { |v| found.key?(v["sha"]) }
       known = candidate_commits.merge(found)
       missing.each { |v| @notes << "extra commit not in commits table: #{v['sha']}" }
+      extras = drop_older(extras, found)
       old_lineages, old_verdicts = carried_rows(data, known)
       @ref_shas = reference_shas(data, known)
       PatchsetRun.transaction do
@@ -64,6 +76,7 @@ module Lineage
 
     def parse(path)
       raise Error, "result file missing" unless File.exist?(path)
+      raise Error, "result file is larger than #{MAX_BYTES} bytes" if File.size(path) > MAX_BYTES
       JSON.parse(File.read(path))
     rescue JSON::ParserError => e
       raise Error, "result is not JSON: #{e.message}"
@@ -132,7 +145,8 @@ module Lineage
         data["lineage"].is_a?(Array) && data["verdicts"].is_a?(Array) && story_shape?(data["story"])
       raise Error, "extra_commits must be an array" unless extras(data).is_a?(Array)
       raise Error, "lineage mode allows no verdicts" if lineage? && data["verdicts"].any?
-      raise Error, "update mode allows no extra_commits" if update? && extras(data).any?
+      raise Error, "#{@mode} mode allows no extra_commits" if @mode && !EXTRA_MODES.include?(@mode) && extras(data).any?
+      check_limits!(data)
 
       judged_ids = update? ? new_patchset_ids : patchset_ids
       seen = Set.new
@@ -173,10 +187,64 @@ module Lineage
       end
 
       extras(data).each do |v|
-        raise Error, "extra commit entry must be an object" unless v.is_a?(Hash)
-        raise Error, "bad sha #{v['sha'].inspect} for extra commit" unless v["sha"].is_a?(String)
         raise Error, "bad verdict #{v['verdict']} for extra commit #{v['sha']}" unless CommitVerdict::COMMITTED.include?(v["verdict"])
         check_verdict!(v, "extra commit #{v['sha']}")
+      end
+    end
+
+    # of the result as it came in, also for entries that are dropped later
+    def check_limits!(data)
+      raise Error, "more than #{MAX_EXTRAS} extra_commits" if extras(data).size > MAX_EXTRAS
+      raise Error, "story is longer than #{MAX_STORY} characters" if Array(data["story"]).join("\n").length > MAX_STORY
+
+      data["lineage"].each do |l|
+        raise Error, "lineage entry must be an object" unless l.is_a?(Hash)
+        check_text!(l["reason"], MAX_TEXT, "reason of lineage")
+      end
+      { "verdict" => data["verdicts"], "extra commit" => extras(data) }.each do |what, list|
+        list.each do |v|
+          raise Error, "#{what} entry must be an object" unless v.is_a?(Hash)
+          raise Error, "bad sha for #{what}" unless v["sha"].is_a?(String) && v["sha"].match?(SHA)
+          check_verdict_limits!(v, "#{what} #{v['sha']}")
+        end
+      end
+    end
+
+    def check_verdict_limits!(v, what)
+      check_text!(v["evidence"], MAX_TEXT, "evidence for #{what}")
+      check_name!(v["author_name"], "author_name for #{what}") unless v["author_name"].nil?
+      entries(v, "co_authors", MAX_CO_AUTHORS, what).each { |c| check_name!(c["name"], "co_author for #{what}") }
+      entries(v, "reviews", nil, what).each { |r| check_text!(r["note"], MAX_TEXT, "review note for #{what}") }
+      entries(v, "suggested_reviews", MAX_SUGGESTED, what).each do |r|
+        check_name!(r["reviewer"], "suggested reviewer for #{what}")
+        check_text!(r["note"], MAX_TEXT, "review note for #{what}")
+      end
+    end
+
+    # older results lack some of the lists
+    def entries(v, key, max, what)
+      list = v[key] || []
+      raise Error, "#{key} must be an array of objects for #{what}" unless list.is_a?(Array) && list.all?(Hash)
+      raise Error, "more than #{max} #{key} for #{what}" if max && list.size > max
+
+      list
+    end
+
+    def check_name!(value, what) = check_text!(value, MAX_NAME, what, line: true)
+
+    def check_text!(value, max, what, line: false)
+      problem = AgentText.problem(value, max, line:)
+      raise Error, "#{what} #{problem}" if problem
+    end
+
+    # a commit from before the thread can not come out of it
+    def drop_older(extras, found)
+      started = @run.topic.messages.minimum(:created_at) or return extras
+
+      extras.reject do |v|
+        (found[v["sha"]].committed_at < started - DATE_SLACK).tap do |older|
+          @notes << "extra commit #{v['sha']} dropped: older than the thread" if older
+        end
       end
     end
 
@@ -400,8 +468,9 @@ module Lineage
       end
       messages = Message.where(id: wanted.compact.uniq).includes(:sender, sender_person: :default_alias).index_by(&:id)
       Person.preload_public_visibility(messages.values.filter_map(&:sender_person))
+      committed = Commit.where(id: commit_ids).pluck(:id, :committed_at).to_h
       rows = verdicts.group_by(&:commit_id).flat_map do |commit_id, list|
-        credits_for(commit_id, list, parsed.fetch(commit_id, []), messages)
+        credits_for(commit_id, list, parsed.fetch(commit_id, []), messages, committed[commit_id] + DATE_SLACK)
       end
       CommitPerson.insert_all(rows) if rows.any?
     end
@@ -425,18 +494,20 @@ module Lineage
     # rows beat all of them, and a parsed co-author counts as one. Reviewers: sender of
     # reviewer_message_id, then a name match among the thread's senders, then
     # the bare name; nobody already credited on the commit gets a second row.
-    def credits_for(commit_id, verdicts, parsed, messages)
+    # A mail after the deadline credits nobody: an entry that names one is
+    # skipped, without the fallbacks.
+    def credits_for(commit_id, verdicts, parsed, messages, deadline)
       authors = []
       unless parsed.any? { |p| %w[author co_author].include?(p.role) }
         verdicts.each do |v|
-          person = author_of(v, messages) or next
+          person = author_of(v, messages, deadline) or next
           next if authors.any? { |a| same_person?(a, person) }
 
           authors << person.merge(commit_id: commit_id, topic_id: v.topic_id, role: "author", source: "llm", confidence: v.confidence)
         end
         verdicts.each do |v|
           v.co_authors.each do |c|
-            person = (message = messages[c["message_id"]]) ? sender_of(message) : named_person(c["name"], v.topic_id)
+            person = credited(messages[c["message_id"]], c["name"], v.topic_id, deadline) or next
             next if authors.any? { |a| same_person?(a, person) }
 
             authors << person.merge(commit_id: commit_id, topic_id: v.topic_id, role: "co_author", source: "llm", confidence: v.confidence)
@@ -446,7 +517,7 @@ module Lineage
       taken = parsed.map { |p| { person_id: p.person_id, raw_name: p.raw_name } } + authors
       reviewers = verdicts.flat_map do |v|
         llm_suggestions(v).filter_map do |r|
-          person = (message = messages[r["reviewer_message_id"]]) ? sender_of(message) : named_person(r["reviewer"], v.topic_id)
+          person = credited(messages[r["reviewer_message_id"]], r["reviewer"], v.topic_id, deadline) or next
           next if taken.any? { |p| same_person?(p, person) }
 
           person.merge(commit_id: commit_id, topic_id: v.topic_id, role: "reviewer", source: "llm", confidence: r["confidence"].to_f)
@@ -461,14 +532,16 @@ module Lineage
       (b[:person_id] && a[:person_id] == b[:person_id]) || a[:raw_name].to_s.strip.casecmp?(b[:raw_name].to_s.strip)
     end
 
-    def author_of(v, messages)
-      if (message = messages[v.author_message_id])
-        sender_of(message)
-      elsif v.author_name.present?
-        named_person(v.author_name, v.topic_id)
-      elsif (message = messages[v.source_message_id])
-        sender_of(message)
-      end
+    def author_of(v, messages, deadline)
+      message = messages[v.author_message_id]
+      message ||= messages[v.source_message_id] if v.author_name.blank?
+      credited(message, v.author_name, v.topic_id, deadline) if message || v.author_name.present?
+    end
+
+    def credited(message, name, topic_id, deadline)
+      return named_person(name, topic_id, deadline) unless message
+
+      sender_of(message) if message.created_at <= deadline
     end
 
     # the person's name when the message came as Noname or a bare address
@@ -486,9 +559,9 @@ module Lineage
       name.include?("@") ? 1 : 2
     end
 
-    def named_person(name, topic_id)
-      matches = senders_by_name(topic_id).fetch(name.strip.downcase, [])
-      if matches.map(&:last).uniq.one?
+    def named_person(name, topic_id, deadline)
+      matches = senders_by_name(topic_id).fetch(name.strip.downcase, []).select { |*, first_mail| first_mail <= deadline }
+      if matches.map(&:third).uniq.one?
         found, email, person_id = matches.first
         { person_id: person_id, raw_name: found, raw_email: email }
       else
@@ -499,19 +572,20 @@ module Lineage
     def senders_by_name(topic_id)
       (@senders_by_name ||= {})[topic_id] ||= begin
         rows = Message.where(topic_id: topic_id).joins(:sender)
-                      .distinct.pluck("aliases.name", "aliases.email", "messages.sender_person_id")
-        people = Person.where(id: rows.map(&:last).compact.uniq).includes(:default_alias, :user).index_by(&:id)
+                      .group("aliases.name", "aliases.email", "messages.sender_person_id")
+                      .minimum(:created_at).map(&:flatten)
+        people = Person.where(id: rows.map(&:third).compact.uniq).includes(:default_alias, :user).index_by(&:id)
         Person.preload_public_visibility(people.values)
 
-        entries = rows.flat_map do |name, email, pid|
+        entries = rows.flat_map do |name, email, pid, first_mail|
           person = people[pid]
-          list = [ [ name, email, pid ] ]
+          list = [ [ name, email, pid, first_mail ] ]
           if person && (safe_name = person.safe_public_name).present?
-            list << [ safe_name, person.public_email || email, pid ]
+            list << [ safe_name, person.public_email || email, pid, first_mail ]
           end
           list
         end
-        entries.select(&:first).uniq.group_by { |n, _, _| n.strip.downcase }
+        entries.select(&:first).group_by { |n, *| n.strip.downcase }
       end
     end
 

@@ -141,7 +141,7 @@ RSpec.describe "Public alias visibility across analysis writers and untrusted ma
         result_path = File.join(dir, "result.json")
         File.write(
           result_path,
-          { story: [ "Done" ], lineage: [], verdicts: [ { sha: trailer_commit.sha, confidence: 1, verdict: "from_discussion", reviews: [] } ] }.to_json
+          { story: [ "Done" ], lineage: [], verdicts: [ { sha: trailer_commit.sha, confidence: 1, verdict: "from_discussion", evidence: "e", reviews: [] } ] }.to_json
         )
         Lineage::ResultIngestor.new(run: run, index: index, mode: "full").call(result_path)
       end
@@ -171,7 +171,7 @@ RSpec.describe "Public alias visibility across analysis writers and untrusted ma
       person.update!(default_alias_id: real_private.id)
       ingestor2 = Lineage::ResultIngestor.new(run: run, index: {})
 
-      named = ingestor2.send(:named_person, "Pat Real Name", topic.id)
+      named = ingestor2.send(:named_person, "Pat Real Name", topic.id, Time.current)
       expect(named[:person_id]).to eq(person.id)
       expect(named[:raw_name]).to eq("Pat Real Name")
       expect(named[:raw_email]).to eq(public_alias.email)
