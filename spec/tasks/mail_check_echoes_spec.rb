@@ -56,6 +56,14 @@ RSpec.describe "mail:check_echoes" do
       .to output(/#{reason}/).to_stdout
   end
 
+  it "checks wrapped plain text against the submission without writing" do
+    prefix = "x" * 81
+    sent.update!(body: "#{prefix} end")
+    mails[3] = delivery(headers: "In-Reply-To: <parent@example.org>\r\nContent-Type: text/plain", body: "#{prefix}\r\nend")
+    queries = captured_queries { expect { run_check }.to output(/matched=1/).to_stdout }
+    expect(queries.grep(/\b(UPDATE|DELETE|INSERT)\b/i)).to be_empty
+  end
+
   it "checks both modes with no writes, flags, SELECT, moves or cursor changes" do
     expect(imap).to receive(:examine).with("INBOX").twice
     expect(imap).to receive(:disconnect).twice

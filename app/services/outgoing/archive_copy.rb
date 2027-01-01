@@ -25,7 +25,7 @@ module Outgoing
       errors = if delivered?(message)
         archive_differences(message)
       else
-        EchoContent.differences(EchoContent.legacy(message), actual)
+        EchoContent.differences(EchoContent.legacy(message), actual, wrapping: false)
       end
       errors -= [ :text, :subject ] if selected
       errors.first
@@ -69,7 +69,7 @@ module Outgoing
       return if attempts.where.not(message_id: nil).exists?
 
       attempts.where(returned_at: nil).lock.each do |attempt|
-        next unless echoes.any? { |echo| echo.matches_attempt?(attempt) }
+        next unless echoes.any? { |echo| echo.matches_attempt?(attempt, wrapping: false) }
 
         return OutgoingAttempt.settle!(id)
       end

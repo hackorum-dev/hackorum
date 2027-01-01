@@ -22,6 +22,38 @@ RSpec.describe Outgoing::EchoContent do
     described_class.differences(described_class.legacy(message), described_class.from_mail(mail, MailParts.new(mail)))
   end
 
+  it "counts Unicode characters after trimming and preserves original separators" do
+    prefix = "\u00e9" * 78
+    message.update!(body: "#{prefix} x ")
+    expect(differences(delivery(text: "#{prefix}\nx"))).to eq([ :text ])
+    message.update!(body: "#{prefix} xx \n\n  end ")
+    wrapped = "#{prefix}\nxx\n\n  end"
+    expect(differences(delivery(text: wrapped))).to be_empty
+    [ wrapped.sub("\n\n", " \n"), wrapped.sub("  end", " end"), wrapped + " ", wrapped + "\nfooter" ].each do |body|
+      expect(differences(delivery(text: body))).to eq([ :text ])
+    end
+    expect(differences(Mail.new(delivery(text: wrapped).raw_source.sub("text/plain", "text/html")))).to eq([ :text ])
+  end
+
+  it "rejects breaks beside whitespace and joins of original lines" do
+    prefix = "x" * 81
+    [ "  y", " \ty", "\t y", " \u00a0y", " \ny" ].each do |suffix|
+      message.update!(body: prefix + suffix)
+      expect(differences(delivery(text: prefix + suffix.sub(" ", "\n")))).to eq([ :text ])
+    end
+    message.update!(body: "#{prefix}\ny")
+    expect(differences(delivery(text: "#{prefix} y"))).to eq([ :text ])
+  end
+
+  it "still checks every file when plain text wraps" do
+    prefix = "x" * 81
+    message.update!(body: "#{prefix} y")
+    file("x.patch", "text/plain", "patch")
+    compare = ->(bytes) { differences(delivery(text: "#{prefix}\ny", files: [ [ "x.patch", "text/plain", bytes ] ])) }
+    expect(compare.call("patch")).to be_empty
+    expect(compare.call("patch ")).to eq([ :files ])
+  end
+
   it "compares short text, keeps spaces and tags and ignores only final newlines" do
     expect(differences(delivery(text: "x\n\r\n"))).to be_empty
     expect(differences(delivery(text: "x ", subject: "[list]  Test"))).to eq([ :subject, :text ])

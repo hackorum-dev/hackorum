@@ -16,6 +16,14 @@ RSpec.describe MailRepair do
       "In-Reply-To: <parent@x>", "To: reader@example.org", "Content-Type: text/plain; charset=utf-8", "", "old", "" ].join("\r\n")
   end
 
+  it "requires explicit selection even for plain text wrapping" do
+    prefix = "x" * 81
+    message.update!(body: "#{prefix} old")
+    copy = Outgoing::ArchiveCopy.new(raw.sub("old", "#{prefix}\r\nold"), [ 1, 1 ])
+    expect(copy.mismatch(message, selected: nil)).to eq(:text)
+    expect(copy.mismatch(message, selected: true)).to be_nil
+  end
+
   it "keeps captured work when the login is deleted" do
     user = create(:user)
     login = create(:identity, user: user, email: "a@example.com")

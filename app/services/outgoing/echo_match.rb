@@ -39,15 +39,16 @@ module Outgoing
 
       others = OutgoingAttempt.where(returned_at: nil, submitted_at: window, sender: @sender, in_reply_to: @parent)
                               .where.not(rfc_message_id: original)
-      message unless others.any? { |attempt| matches_attempt?(attempt) }
+      message unless others.any? { |attempt| matches_attempt?(attempt, competitor: true) }
     end
 
-    def matches_attempt?(attempt)
+    def matches_attempt?(attempt, wrapping: true, competitor: false)
       attempt.submitted_at && attempt.sender == @sender && @list.post_address.present? &&
         attempt.recipients&.include?(@list.post_address.downcase) && @parent.present? &&
         @parent == attempt.in_reply_to && Message.exists?(attempt.parent_id) &&
         @incoming.within_send_window?(attempt.submitted_at) &&
-        EchoContent.differences(attempt.content, actual).empty?
+        EchoContent.differences(wrapping ? EchoContent.for_attempt(attempt) : attempt.content, actual,
+                                wrapping: wrapping, competitor: competitor).empty?
     end
 
     def resolve!(message)

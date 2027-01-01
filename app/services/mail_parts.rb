@@ -69,6 +69,13 @@ class MailParts
     normalize_body(value)
   end
 
+  def single_plain_body?
+    return false if file?(@mail)
+
+    leaves = @mail.parts.empty? ? [ @mail ] : body_leaves(@mail.parts)
+    leaves.one? && leaves.first.mime_type == "text/plain"
+  end
+
   def non_file_text
     return "" if file?(@mail)
     return normalize_body(decode(@mail)) if @mail.parts.empty?

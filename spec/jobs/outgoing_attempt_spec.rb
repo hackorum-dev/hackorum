@@ -317,6 +317,114 @@ RSpec.describe SendOutgoingMessageJob, "submission records" do
     expect(Gmail::SendClient).to have_received(:send_raw).once
   end
 
+  let(:long_line) { "a" * 75 + " b c dd" }
+
+  def wrapped
+    submitted.first.sub(" b c dd", "\r\nb c\r\ndd")
+  end
+
+  def old_record
+    attempt = OutgoingAttempt.sole
+    attempt.update!(content: attempt.content.slice("subject", "files", "text", "blank"))
+    attempt
+  end
+
+  it "proves an old exact delivery even after the draft grew over the file limit" do
+    run_job
+    attempt = old_record
+    files = Array.new(129) { |i| { name: "f#{i}.txt", bytes: "x", content_type: "text/plain" } }
+    expect(Drafts::AttachmentAdder.call(draft: draft, files: files)).to be_added
+    incoming(submitted.sole)
+    expect(attempt.reload.returned_at).to be_present
+    expect(draft.reload).to be_idle
+  end
+
+  it "ignores an unusable draft of an old open competitor" do
+    allow(Gmail::SendClient).to receive(:send_raw) { |_, raw| submitted << raw }
+    run_job
+    other_draft = create(:outgoing_draft, subject: "x", body: "y", status: "idle")
+    files = Array.new(129) { |i| { name: "f#{i}.txt", bytes: "x", content_type: "text/plain" } }
+    expect(Drafts::AttachmentAdder.call(draft: other_draft, files: files)).to be_added
+    other = OutgoingAttempt.sole.dup
+    other.update!(draft_id: other_draft.id, message_id: nil, rfc_message_id: "other@x", content: other.content.except("wrapping"))
+    incoming(submitted.first.sub(Mail.new(submitted.first).message_id, "rewritten@x"))
+    expect(draft.sent_message.reload.state).to eq("pending")
+    expect(Message.exists?(message_id: "rewritten@x")).to be(true)
+  end
+
+  [ { body: "" }, { body: "eA==!" }, { file_name: "" } ].each do |damage|
+    it "keeps old exact evidence with an unusable draft file #{damage}" do
+      run_job
+      attempt = old_record
+      create(:draft_attachment, outgoing_draft: draft).update_columns(damage)
+      expect(Outgoing::EchoContent.for_attempt(attempt)).to eq(attempt.content)
+      incoming(submitted.sole)
+      expect(attempt.reload.returned_at).to be_present
+      expect(draft.reload).to be_idle
+    end
+  end
+
+  [ "too many files", "blank body", "invalid base64", "blank name" ].each do |damage|
+    it "recovers from a later linked draft after #{damage}" do
+      draft.update!(body: long_line)
+      run_job
+      attempt = old_record
+      message = create(:message, state: "sent", body: "delivered text")
+      create(:outgoing_draft, subject: draft.subject, body: draft.body, sent_message_id: message.id)
+      attempt.update!(message_id: message.id)
+      if damage == "too many files"
+        files = Array.new(129) { |i| { name: "f#{i}.txt", bytes: "x", content_type: "text/plain" } }
+        expect(Drafts::AttachmentAdder.call(draft: draft, files: files)).to be_added
+      else
+        values = { "blank body" => { body: "" }, "invalid base64" => { body: "eA==!" }, "blank name" => { file_name: "" } }
+        create(:draft_attachment, outgoing_draft: draft).update_columns(values.fetch(damage))
+      end
+      recovered = Outgoing::EchoContent.for_attempt(attempt)
+      expect(recovered).to eq(attempt.content.merge("wrapping" => Outgoing::LineWrapping.evidence(long_line)))
+    end
+  end
+
+  it "proves an old uncertain send from its idle draft" do
+    draft.update!(body: long_line)
+    run_job
+    old_record
+    incoming(wrapped)
+    expect(draft.reload).to be_sent
+  end
+
+  it "recovers a wrapped return while the original draft is still sending" do
+    draft.update!(body: long_line)
+    allow(Gmail::SendClient).to receive(:send_raw) do |_, raw|
+      submitted << raw
+      attempt = old_record
+      incoming(wrapped)
+      expect(attempt.reload.returned_at).to be_present
+      raise Gmail::UncertainError
+    end
+    run_job
+    expect(draft.reload).to be_sent
+  end
+
+  it "does not derive proof from an edited body or from the delivery" do
+    draft.update!(body: "different")
+    run_job
+    attempt = old_record
+    draft.update!(body: long_line)
+    incoming(submitted.first.sub("different", long_line.sub(" b", "\r\nb")))
+    expect(attempt.reload.returned_at).to be_nil
+    expect(draft.reload).to be_idle
+  end
+
+  it "proves the original attempt without completing a subject edit" do
+    draft.update!(body: long_line)
+    run_job
+    attempt = old_record
+    draft.update!(subject: "changed")
+    incoming(wrapped)
+    expect(attempt.reload.returned_at).to be_present
+    expect(draft.reload).to be_idle
+  end
+
   context "after pending insertion" do
     before { allow(Gmail::SendClient).to receive(:send_raw) { |_, raw| submitted << raw } }
 
@@ -324,7 +432,46 @@ RSpec.describe SendOutgoingMessageJob, "submission records" do
       raw.sub(Mail.new(raw).message_id, "rewritten@x")
     end
 
+    [ "wrapped", "unrecoverable", "different" ].each do |kind|
+      it "checks a #{kind} open competitor even for an exact text match" do
+        draft.update!(body: long_line.sub(" b", "\nb"))
+        run_job
+        other = OutgoingAttempt.sole.dup
+        content = Outgoing::EchoContent.submitted(submitted.first.sub("\r\nb c dd", " b c dd"), 0)
+        content.delete("wrapping") if kind == "unrecoverable"
+        content["subject"] = "different" if kind == "different"
+        other.update!(draft_id: nil, message_id: nil, rfc_message_id: "other@x", content: content)
+        incoming(rewritten(submitted.first))
+        expect(draft.sent_message.reload.state).to eq(kind == "different" ? "sent" : "pending")
+      end
+    end
+
+    it "recovers preflight evidence through a repaired message without trusting its body" do
+      draft.update!(body: long_line)
+      run_job
+      attempt = old_record
+      attempt.update!(draft_id: nil, returned_at: Time.current)
+      msg = draft.sent_message
+      msg.update_columns(state: "sent", body: long_line.sub(" b", "\nb"))
+      mail = Mail.new(wrapped)
+      actual = Outgoing::EchoContent.from_mail(mail, MailParts.new(mail))
+      check = -> { Outgoing::EchoContent.differences(Outgoing::EchoContent.expected(msg), actual) }
+      expect(check.call).to be_empty
+      draft.delete
+      expect(check.call).to eq([ :text ])
+    end
+
     %w[log enforce].each do |mode|
+      it "confirms a wrapped rewrite in #{mode} after draft deletion" do
+        draft.update!(body: long_line)
+        run_job
+        msg = draft.sent_message
+        old_record if mode == "log"
+        draft.delete
+        expect { incoming(rewritten(wrapped), mode) }.not_to change(Message, :count)
+        expect(msg.reload).to have_attributes(state: "sent", message_id: "rewritten@x")
+      end
+
       it "takes a changed subject and footer on an exact return in #{mode} once" do
         run_job
         msg = draft.sent_message

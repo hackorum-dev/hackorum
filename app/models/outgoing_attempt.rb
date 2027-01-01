@@ -80,6 +80,10 @@ class OutgoingAttempt < ApplicationRecord
   end
 
   def unchanged?(draft)
+    files = draft.draft_attachments.order(:id).limit(PatchPathExtractor::MAX_FILES + 1).to_a
+    return false if files.size > PatchPathExtractor::MAX_FILES
+    return false if files.any? { |file| file.file_name.blank? || file.body.blank? || !MailParts.valid_base64?(file.body) }
+
     send_digest.present? && send_digest == self.class.digest(draft, Outgoing::MessageBuilder.build(draft))
   rescue Outgoing::RecipientResolver::MissingPostAddressError, Outgoing::RecipientResolver::MissingDevOverrideError,
          Outgoing::RecipientResolver::RealListAddressInDevError
