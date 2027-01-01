@@ -4,6 +4,9 @@ web_search = "disabled"
 [analytics]
 enabled = false
 
+[agents]
+enabled = false
+
 [features]
 plugins = false
 remote_plugin = false
@@ -11,7 +14,8 @@ plugin_sharing = false
 skill_search = false
 skill_mcp_dependency_install = false
 tool_suggest = false
-multi_agent = false
+# kept in the login home, for later jobs to read
+goals = false
 # the image tool reads files in codex's own process, outside the sandbox
 view_image = false
 # the account's connectors, reachable through the model host

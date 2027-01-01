@@ -116,8 +116,9 @@ RSpec.describe Triage::Processor::CodexHome do
       body = File.read(described_class::CONFIG_PATH)
       expect(body).to include('approval_policy = "never"', 'web_search = "disabled"')
       expect(body).to match(/\[analytics\]\nenabled = false/)
+      expect(body).to match(/\[agents\]\nenabled = false/)
       features = body[/^\[features\]\n(.*?)(?=^\[|\z)/m, 1]
-      off = %w[plugins remote_plugin skill_search multi_agent view_image apps hooks browser_use browser_use_external
+      off = %w[plugins remote_plugin skill_search goals view_image apps hooks browser_use browser_use_external
                browser_use_full_cdp_access computer_use image_generation shell_snapshot skill_mcp_dependency_install
                tool_suggest plugin_sharing daemon_auto_start]
       off.each { |k| expect(features).to match(/^#{k} = false$/) }
