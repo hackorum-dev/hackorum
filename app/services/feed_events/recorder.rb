@@ -50,7 +50,8 @@ module FeedEvents
         return unless occurred_at
 
         after_commit("redate", ids) do
-          FeedEvent.where(ids).where(event_type: FeedEvent::MESSAGE_TYPES).update_all(occurred_at: occurred_at)
+          current = Message.lock("FOR SHARE").where(id: ids[:message_id]).pick(:created_at)
+          FeedEvent.where(ids).where(event_type: FeedEvent::MESSAGE_TYPES).update_all(occurred_at: current || occurred_at)
         end
       end
 
@@ -72,6 +73,10 @@ module FeedEvents
         row = row.merge(event_type: event_type)
         after_commit(event_type, ids) do
           FeedEvent.where(ids).where(event_type: event_type).delete_all if replace
+          if FeedEvent::MESSAGE_TYPES.include?(event_type)
+            current = Message.lock("FOR SHARE").where(id: row[:message_id]).pick(:created_at)
+            row[:occurred_at] = current if current
+          end
           FeedEvent.insert_all([ row ], record_timestamps: false)
         end
       end

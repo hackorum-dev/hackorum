@@ -87,6 +87,22 @@ RSpec.describe TopicMergeService, "racing other writers of the same topics" do
     end
   end
 
+  it "allows note and draft foreign keys to reference messages during confirmation and adoption" do
+    setup_rows
+    parent, child = created[:source].messages.order(:id).first(2)
+    child.update_columns(reply_to_message_id: parent.message_id)
+    pair = Message.where(id: [ parent.id, child.id ])
+    Message.transaction do
+      Outgoing::EchoMatch.lock_messages(Message.where(id: parent.id))
+      expect(OrphanReplyLinker.link(child, parent)).to be(true)
+      keys = Thread.new do
+        Message.connection_pool.with_connection { pair.lock("FOR KEY SHARE NOWAIT").ids }
+      end.value
+      expect(keys).to contain_exactly(parent.id, child.id)
+      raise ActiveRecord::Rollback
+    end
+  end
+
   it "lets a second merge of the source fail with a message instead of a unique violation" do
     setup_rows
     entered = Queue.new

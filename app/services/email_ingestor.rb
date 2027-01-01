@@ -36,7 +36,7 @@ class EmailIngestor
 
     echo = Outgoing::EchoMatch.new(incoming, @parts, verified_list) if verified_list
     OutgoingAttempt.lock_owners(message_id) if echo
-    existing_message = OutgoingAttempt.messages(message_id).lock.limit(2).to_a.presence&.sole
+    existing_message = Outgoing::EchoMatch.lock_messages(OutgoingAttempt.messages(message_id)).to_a.presence&.sole
     if existing_message&.pending?
       raise PendingConflict unless echo&.exact?(existing_message)
       return confirm(existing_message, incoming, echo, message_id, body, sent_at, mailing_list)
@@ -138,6 +138,7 @@ class EmailIngestor
   end
 
   def confirm(message, incoming, echo, id, body, date, list)
+    old_date = message.created_at
     echo.resolve!(message)
     mail = incoming.mail
     message.update_columns(message_id: id, state: Message::STATE_SENT, created_at: date,
@@ -156,8 +157,7 @@ class EmailIngestor
     associate_mailing_list(message, list)
     recipients = create_users(mail[:to], date, keep_names: true) + create_users(mail[:cc], date, keep_names: true)
     add_mentions(message, recipients.uniq(&:id) - message.mentioned_aliases.to_a)
-    resync_activity_after_date_change(message)
-    FeedEvent.where(message_id: message.id, event_type: FeedEvent::MESSAGE_TYPES).update_all(occurred_at: date)
+    Outgoing::Correction.refresh!(message, old_date)
     OrphanReplyLinker.adopt_for(message)
     TopicLinks.sync_mentions!([ message.id ], preserve: true)
     ActiveSupport::Notifications.instrument("outgoing.echo.matched",

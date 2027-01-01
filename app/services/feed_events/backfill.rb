@@ -109,7 +109,7 @@ module FeedEvents
     def insert
       total = Hash.new(0)
       slices do |start, finish|
-        counts = rows(INSERT, start, finish).to_h
+        counts = OutgoingAttempt.synchronize { rows(INSERT, start, finish).to_h }
         total.merge!(counts) { |_, sum, count| sum + count }
         yield start, counts if block_given?
       end

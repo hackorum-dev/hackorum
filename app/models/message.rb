@@ -98,12 +98,14 @@ class Message < ApplicationRecord
       topic.increment!(:contributor_participant_count) if is_contributor
     else
       participant.increment!(:message_count)
+      participant.update_columns(first_message_at: created_at) if created_at < participant.first_message_at
       participant.update_columns(last_message_at: created_at) if created_at > participant.last_message_at
     end
 
     # Update topic message stats
     topic.increment!(:message_count)
-    if topic.last_message_at.nil? || created_at > topic.last_message_at
+    if topic.last_message_at.nil? || created_at > topic.last_message_at ||
+        (created_at == topic.last_message_at && id > topic.last_message_id.to_i)
       updates = { last_message_at: created_at, last_message_id: id, last_sender_person_id: sender_person_id }
 
       # Update highest_contributor_type if needed

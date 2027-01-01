@@ -6,6 +6,20 @@ module Outgoing
       @sender = incoming.from_addresses.sole.downcase
     end
 
+    # Topic merges take the topic locks before moving the messages.
+    def self.lock_messages(scope)
+      loop do
+        messages = Topic.transaction(requires_new: true) do
+          ids = Topic.where(id: scope.select(:topic_id)).order(:id).lock("FOR KEY SHARE").ids
+          # A merge may have moved the messages while we waited. Release the old locks first.
+          raise ActiveRecord::Rollback if Message.uncached { (scope.distinct.pluck(:topic_id) - ids).any? }
+          # Note and draft inserts can check the message and topic keys in either order.
+          scope.order(:id).lock("FOR NO KEY UPDATE").to_a
+        end
+        return messages if messages
+      end
+    end
+
     def exact?(message)
       matches?(message, exact: true)
     end
@@ -16,7 +30,7 @@ module Outgoing
       date = @incoming.mail.date.utc
       window = (date - 24.hours)..(date + 24.hours)
       candidates = Message.pending.where(sent_at: window, reply_to_message_id: [ @parent, "<#{@parent}>" ])
-      matches = candidates.order(:id).lock.select { |message| matches?(message, exact: false) }
+      matches = self.class.lock_messages(candidates).select { |message| matches?(message, exact: false) }
       return unless matches.one?
 
       message = matches.first
