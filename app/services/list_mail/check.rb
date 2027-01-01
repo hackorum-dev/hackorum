@@ -45,8 +45,8 @@ module ListMail
     def junk(incoming)
       mark = find_mark(incoming)
       list = Delivery.list_for(mark ? mark.envelope_sender : incoming.envelope_sender)
-      return Verdict.new(action: :move, lists: [ list ].compact) if mark
-      return Verdict.new(action: :skip, reason: "no_list") unless list
+      return Verdict.new(action: :skip, reason: mark ? "other_list" : "no_list") unless list
+      return Verdict.new(action: :move, lists: [ list ]) if mark
 
       Verdict.new(action: :refuse, reason: refuse_reason(incoming), lists: [ list ])
     end

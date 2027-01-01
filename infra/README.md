@@ -587,7 +587,7 @@ snapshot as `latest`, which has no dumps).
 
 - Staging INBOX autoexpunges after 30 days (`dovecot.cf`). Prod keeps everything.
 - `receiver@` can be opened in a mail client (IMAPS 993) or the webmail with `receiver_password`.
-  Never with client-side filters: the worker only ingests what stays in INBOX (or is in Junk with a list mark).
+  Never with client-side filters: the worker only ingests what stays in INBOX (or is in Junk with a valid mark for a list we import).
   Folders also via doveadm in the mailserver container
   (`docker compose -f /srv/hackorum/compose/compose.yml exec mailserver ...`):
   `doveadm mailbox status -u receiver@<domain> messages '*'`,

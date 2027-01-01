@@ -96,7 +96,12 @@ RSpec.describe ListMail::Check do
   end
 
   describe "junk" do
-    it "moves marked mail, refuses other deliveries of our lists and leaves the rest" do
+    it "leaves mail marked for another list even if Return-Path and To name ours" do
+      raw = list_mail(mark: list_mark(list: "pgsql-novice"))
+      expect(junk(raw)).to have_attributes(action: :skip, reason: "other_list", lists: [])
+    end
+
+    it "moves marked mail of our lists, refuses other deliveries of our lists and leaves the rest" do
       expect(junk(list_mail(mark: true)).action).to eq(:move)
       expect(junk(list_mail).action).to eq(:refuse)
       expect(junk(list_mail(return_path: "x@example.com")).action).to eq(:skip)

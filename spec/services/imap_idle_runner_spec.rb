@@ -308,12 +308,15 @@ RSpec.describe ImapIdleRunner, type: :service do
         imap.deliver("Junk", list_mail(mark: true, to: "me@example.com"))
         imap.deliver("Junk", list_mail(id: "b@example.com", mark: true))
         imap.deliver("Junk", list_mail(id: "c@example.com"))
+        imap.deliver("Junk", list_mail(id: "d@example.com", list: "pgsql-novice", mark: true))
         run("log")
+        expect(state.list_mail_counts).to eq("junk_marked" => 2, "junk_unmarked" => 1)
         expect(Message.count).to eq(0)
         run
         expect(Message.pluck(:message_id)).to contain_exactly("a@example.com", "b@example.com")
         expect(imap.mails("Refused").size).to eq(1)
-        expect(state).to have_attributes(list_mail_mode: "enforce", list_mail_log_since: nil)
+        expect(imap.mails("Junk").keys).to eq([ 4 ])
+        expect(state.reload).to have_attributes(list_mail_mode: "enforce", list_mail_log_since: nil)
       end
     end
   end
