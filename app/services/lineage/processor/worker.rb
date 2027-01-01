@@ -16,17 +16,18 @@ module Lineage
       # kind: :done (server took the result), :refused (server no longer wanted it, not a stop), :empty, :stopped
       Outcome = Struct.new(:kind, :claim, :status, :duration_s, :error, keyword_init: true)
 
-      def initialize(client:, runner:, jobs_root:, worker_name:, stop:, phases: nil, repo_path: nil, completer: nil,
+      # paths: topic and run id -> the job's dirs; completer: adds to an unpacked bundle what the server does not have
+      def initialize(client:, runner:, paths:, completer:, worker_name:, stop:, phases: nil,
                      say: ->(_) { }, capacity_sleeps: CAPACITY_RETRY_SLEEPS, server_sleeps: SERVER_RETRY_SLEEPS,
                      release_sleeps: RELEASE_RETRY_SLEEPS, max_failures: MAX_CONSECUTIVE_FAILURES,
                      bundle_poll: BUNDLE_POLL_SECONDS, bundle_wait: BUNDLE_WAIT_SECONDS)
         @client = client
         @runner = runner
-        @jobs_root = jobs_root.to_s
+        @paths = paths
         @worker_name = worker_name
         @stop = stop
         @phases = phases
-        @completer = completer || BundleCompleter.new(repo_path: repo_path)
+        @completer = completer
         @say = say
         @capacity_sleeps = capacity_sleeps
         @server_sleeps = server_sleeps
@@ -36,6 +37,18 @@ module Lineage
         @bundle_wait = bundle_wait
         @failures = 0
         @bundle_failures = 0
+      end
+
+      # not in the job dir, where the agent could write it
+      def self.uploaded(paths) = File.join(paths.ctl_dir, "uploaded")
+
+      # -> the number of runs removed: those the server has the result of
+      def self.clean!(jobs_root)
+        Dir.glob(File.join(jobs_root, "ctl", "*", "*", "uploaded")).count do |marker|
+          run = File.dirname(marker)
+          Triage::Processor::Paths.new(root: jobs_root, topic_id: File.basename(File.dirname(run)), run_id: File.basename(run)).remove!
+          true
+        end
       end
 
       def run_one
@@ -53,10 +66,11 @@ module Lineage
       private
 
       def process(claim)
-        job_dir = File.join(@jobs_root, claim.topic_id.to_s, claim.run_id.to_s)
-        FileUtils.mkdir_p(job_dir)
+        paths = @paths.call(claim.topic_id, claim.run_id)
+        paths.remove!
+        paths.create!
         tar = begin
-          fetch_bundle(claim, File.join(job_dir, "bundle.tar.gz"))
+          fetch_bundle(claim, paths.bundle)
         rescue Client::Conflict => e
           return bundle_refused(claim, e)
         end
@@ -64,12 +78,13 @@ module Lineage
           release(claim)
           return Outcome.new(kind: :stopped, claim: claim, status: "aborted")
         end
-        result, duration = prepare_and_run(job_dir, tar)
+        attempt = 1
+        result, duration = prepare_and_run(paths, attempt)
         @capacity_sleeps.each do |s|
           break unless result.failure_kind == "capacity" && !@stop.set?
           @say.call("capacity error on topic #{claim.topic_id}, retrying in #{s}s: #{result.error_message}")
           pause(s)
-          result, duration = run_codex(job_dir)
+          result, duration = prepare_and_run(paths, attempt += 1)
         end
         if STOP_KINDS.include?(result.failure_kind)
           @say.call("#{result.failure_kind} on topic #{claim.topic_id}, releasing claim #{claim.run_id}: #{result.error_message}")
@@ -77,7 +92,7 @@ module Lineage
           release(claim)
           return Outcome.new(kind: :stopped, claim: claim, status: result.failure_kind, error: result.error_message)
         end
-        finish(claim, result, duration, job_dir)
+        finish(claim, result, duration, paths, attempt)
       end
 
       # -> tarball path, or nil when stopped while the server builds it
@@ -108,11 +123,11 @@ module Lineage
         Outcome.new(kind: :refused, claim: claim, error: e.message)
       end
 
-      def finish(claim, result, duration, job_dir)
-        fields = upload_fields(result, duration, job_dir)
-        reply = upload(claim, fields, File.join(job_dir, "result.json"))
+      def finish(claim, result, duration, paths, attempt)
+        fields = upload_fields(result, duration, paths, attempt)
+        reply = upload(claim, fields, paths.result)
         return Outcome.new(kind: :stopped, claim: claim, error: "upload failed") unless reply
-        FileUtils.touch(File.join(job_dir, "uploaded"))
+        FileUtils.touch(self.class.uploaded(paths))
         kind = count_failure(reply, fields)
         if @failures >= @max_failures
           @say.call("#{@failures} #{kind} failures in a row, stopping")
@@ -134,10 +149,14 @@ module Lineage
         kind
       end
 
-      def prepare_and_run(job_dir, tar)
-        system("tar", "-xzf", tar, "-C", job_dir, exception: true)
-        @completer.call(job_dir)
-        run_codex(job_dir)
+      # a new job dir each time: the agent can have changed anything in the last one
+      def prepare_and_run(paths, attempt)
+        return [ CodexRunner::Result.aborted([]), nil ] if @stop.set?
+        paths.remove!(ctl: false)
+        paths.create!
+        Triage::Processor::Unpacker.new(schema: false).call(paths, paths.bundle)
+        @completer.call(paths.job_dir)
+        run_codex(paths, attempt)
       rescue Client::Error
         raise
       rescue BundleCompleter::MissingCommits => e
@@ -147,9 +166,9 @@ module Lineage
       end
 
       # the stop flag may have been set while we were downloading, completing or sleeping
-      def run_codex(job_dir)
+      def run_codex(paths, attempt)
         return [ CodexRunner::Result.aborted([]), nil ] if @stop.set?
-        timed { @runner.call(job_dir) }
+        timed { @runner.call(paths, attempt:) }
       rescue => e
         [ processor_failure(e), nil ]
       end
@@ -165,10 +184,10 @@ module Lineage
         [ result, (Process.clock_gettime(Process::CLOCK_MONOTONIC) - t0).round(1) ]
       end
 
-      def upload_fields(result, duration, job_dir)
+      def upload_fields(result, duration, paths, attempt)
         { exit_code: result.exit_code, timed_out: result.timed_out, failure_kind: result.failure_kind,
           error_message: result.error_message, duration_s: duration, model: @runner.model, effort: @runner.effort,
-          job_dir: job_dir, stderr_tail: CodexRunner.stderr_tail(job_dir).presence, **result.usage }
+          job_dir: paths.job_dir, stderr_tail: CodexRunner.stderr_tail(paths.stderr(attempt)).presence, **result.usage }
       end
 
       # -> reply hash, or nil after the retries ran out (claim released, stop set); Conflict passes through

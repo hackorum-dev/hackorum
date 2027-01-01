@@ -8,8 +8,6 @@ module Lineage
     # broken checkout, not a commit the LLM should judge blind
     MissingCommits = Class.new(StandardError)
 
-    FETCH_LOCK = Mutex.new
-
     def initialize(repo_path:)
       @repo_path = repo_path.to_s
     end
@@ -52,11 +50,17 @@ module Lineage
       missing = shas.reject { |sha| repo.rev_parse(sha) }
       return if missing.empty?
 
-      fetch = FETCH_LOCK.synchronize { repo.run("fetch", "--quiet") }
-      missing = missing.reject { |sha| repo.rev_parse(sha) }
-      return if missing.empty?
+      Triage::Box::Lock.fetch(@repo_path) do
+        # another worker may have fetched while this one waited
+        missing = missing.reject { |sha| repo.rev_parse(sha) }
+        next if missing.empty?
 
-      raise MissingCommits, "#{missing.join(', ')} not in #{@repo_path} after fetch#{": #{fetch.output}" unless fetch.success?}"
+        fetch = repo.run("fetch", "--quiet")
+        missing = missing.reject { |sha| repo.rev_parse(sha) }
+        next if missing.empty?
+
+        raise MissingCommits, "#{missing.join(', ')} not in #{@repo_path} after fetch#{": #{fetch.output}" unless fetch.success?}"
+      end
     end
 
     def parse(dir, p)

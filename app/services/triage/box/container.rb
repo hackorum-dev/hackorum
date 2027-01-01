@@ -14,7 +14,7 @@ module Triage
       # extra_args go to the engine after the fixed arguments, before the image; home_env names the variable that
       # points at the home (HOME stays the image's when it is another one)
       def initialize(mode:, root:, image:, engine:, job_dir: nil, env: {}, name: nil, home: nil, proxy_dir: nil, env_file: nil,
-                     extra_args: [], home_env: "HOME")
+                     mirror: nil, stdin: false, extra_args: [], home_env: "HOME")
         @mode = mode
         @root = root.to_s
         @job_dir = job_dir&.to_s
@@ -25,6 +25,8 @@ module Triage
         @home = home&.to_s
         @proxy_dir = proxy_dir&.to_s
         @env_file = env_file&.to_s
+        @mirror = mirror&.to_s
+        @stdin = stdin
         @extra_args = extra_args
         @home_env = home_env
       end
@@ -35,6 +37,7 @@ module Triage
         [
           @engine, "run", "--rm", *(@name ? [ "--name", @name ] : []),
           *(@mode == :login ? [ "-it" ] : %w[--network none]),
+          *(@stdin ? [ "-i" ] : []),
           "--security-opt", "label=disable",
           "--security-opt", "no-new-privileges", "--cap-drop", "ALL",
           "--pids-limit", ENV.fetch("TRIAGE_PIDS", "8192"),
@@ -70,6 +73,11 @@ module Triage
           )
           env = { "PGT_ROOT" => @root, "PGT_JOB" => @job_dir, "PGT_ROLE" => "agent", "PGT_CCACHE" => "off", @home_env => @home }
           [ mounts, env.merge(proxy_env), @job_dir ]
+        when :analysis
+          require_args(:job_dir, :home, :proxy_dir)
+          mounts = { @job_dir => [ @job_dir, "rw" ], @home => [ @home, "rw" ], @proxy_dir => [ @proxy_dir, "ro" ] }
+          mounts[@mirror] = [ @mirror, "ro" ] if @mirror
+          [ mounts, { @home_env => @home }.merge(proxy_env), @job_dir ]
         when :login
           require_args(:home)
           [ { @home => [ @home, "rw" ] }, { @home_env => @home }, @home ]
@@ -104,11 +112,11 @@ module Triage
           raise ArgumentError, "bad container name #{@name.inspect}"
         end
         raise ArgumentError, "bad home variable #{@home_env.inspect}" unless HOME_ENV_PATTERN.match?(@home_env.to_s)
-        given = { root: @root, job_dir: @job_dir, home: @home, proxy_dir: @proxy_dir, env_file: @env_file }.compact
+        given = { root: @root, job_dir: @job_dir, home: @home, proxy_dir: @proxy_dir, env_file: @env_file, mirror: @mirror }.compact
         given.each do |arg, value|
           raise ArgumentError, "#{arg} must not contain ':' or newlines: #{value.inspect}" if value.match?(/[:\n]/)
         end
-        mounted = given.except(:root).values
+        mounted = given.except(:root, :mirror).values
         taken = mounted + MECHANICAL_DIRS.map { |dir| path(dir) }
         dup = mounted.find { |value| taken.count(value) > 1 }
         raise ArgumentError, "paths must be distinct mount sources: #{dup}" if dup
@@ -119,7 +127,7 @@ module Triage
       end
 
       # Keep the file outside the writable mounts. Publish it atomically for concurrent launches.
-      def docker_passwd
+      def passwd_file
         target = path("passwd-#{Process.uid}-#{Process.gid}")
         Tempfile.create("passwd", @root) do |file|
           file.puts "root:x:0:0:root:/root:/bin/sh"
@@ -134,13 +142,15 @@ module Triage
       def user_args
         raise ArgumentError, "refusing to run triage as root" if Process.uid.zero?
 
-        if File.basename(@engine) == "podman"
-          [ "--userns=keep-id" ]
-        else
-          args = [ "--user", "#{Process.uid}:#{Process.gid}" ]
-          args += [ "-v", "#{docker_passwd}:/etc/passwd:ro" ] unless @mode == :login
-          args
+        podman = File.basename(@engine) == "podman"
+        args = podman ? [ "--userns=keep-id" ] : [ "--user", "#{Process.uid}:#{Process.gid}" ]
+        if @mode == :analysis
+          args << "--pull=never"
+          # what podman adds of the host on its own
+          args += %w[--http-proxy=false --passwd=false --no-hosts] if podman
         end
+        args += [ "-v", "#{passwd_file}:/etc/passwd:ro" ] if @mode == :analysis || (!podman && @mode != :login)
+        args
       end
     end
   end

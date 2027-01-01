@@ -16,6 +16,9 @@ Everything lives under one directory, `$TRIAGE_ROOT`. It has no default: the
 - `inst/`: installs, and `inst/builds.json` with the state of each.
 - `ccache/`: compiler cache, used only by `pgt refresh` (`PGT_CCACHE=rw`). Custom builds, bisect and jobs build without it (`PGT_CCACHE=off`, the default).
 - `jobs/<id>/<n>`: job directories, each with a `test/` module.
+- `lineage/`, `classify/`: job and control directories of these agents, see "Lineage and classification".
+
+Keep the path short: the proxy socket of a job is under it, and a socket path has at most 107 characters.
 
 ## Tasks
 
@@ -173,7 +176,7 @@ A job keeps the directories of its first run for its whole life: when a later cl
 
 ### Setup, once
 
-- `task triage-image`: builds the image. codex is installed from npm inside the image (`@openai/codex` at the Containerfile's `CODEX_VERSION`, 0.172.0, the version the sandbox was measured with; `TRIAGE_CODEX_VERSION` in `.env.triage` overrides it, and after a change of version run `task triage-sandboxtest` again). claude is installed from npm too (`@anthropic-ai/claude-code` at the Containerfile's `CLAUDE_VERSION`, 2.1.334, the version the sandbox was measured with; `TRIAGE_CLAUDE_VERSION` in `.env.triage` overrides it), and the image has `socat`, which claude's sandbox needs; after a change of version run `task triage-sandboxtest` again. The build prints the versions it asked for.
+- `task triage-image`: builds the image. codex is installed from npm inside the image (`@openai/codex` at the Containerfile's `CODEX_VERSION`, 0.172.0, the version the sandbox was measured with; `TRIAGE_CODEX_VERSION` in `.env.triage` overrides it, and after a change of version run `task triage-sandboxtest` again, and see "Another codex version" for lineage and classification). claude is installed from npm too (`@anthropic-ai/claude-code` at the Containerfile's `CLAUDE_VERSION`, 2.1.334, the version the sandbox was measured with; `TRIAGE_CLAUDE_VERSION` in `.env.triage` overrides it), and the image has `socat`, which claude's sandbox needs; after a change of version run `task triage-sandboxtest` again. The build prints the versions it asked for.
 - `task triage-login`: log the configured runner in. With codex it runs `codex login --device-auth` in a login container and the login goes to `<root>/codex-home`: open the URL it prints, enter the code, and the command ends by itself. With claude it runs `claude auth login` in a login container and the login goes to `<root>/claude-home`: open the URL it prints and paste the code it gives back; the login lasts about a month (the refresh token), then log in again.
 - `task triage-quota`: shows the usage limits and what the processor would do. With codex it reads the newest session file in `<root>/codex-home/sessions` (the `rate_limits` of its last `token_count` line): no container, no model call. Without a session file yet it says so and the decision is go. With claude it reads `<root>/ctl/claude-limits.json`, which the runner writes after every turn from the turn's `rate_limit_event`s: no container, no model call, and nothing before the first turn (the decision is go until then).
 - `task triage-nettest`: runs one agent container, without the CLI, and checks from the container that example.com is blocked and the first allowed host answers through the proxy (`chatgpt.com` with codex).
@@ -306,7 +309,7 @@ When a claude turn runs commands and every one of them fails with a sandbox erro
 
 - When the report of a job is built: the scratch directories of the job dir (`work`, `verify`, `pgdata`, `custom`, `branches.git`, `tmp`). The report and every file it uploads stay.
 - When the server took the upload: the job dir. The control dir goes too when the run is `done` (or the server refused the result); for a `failed` or `timeout` run it stays for a look, without the bundle and the `verified/` copies. With codex, the session files of the job's conversation go too (`<root>/codex-home/sessions/YYYY/MM/DD/rollout-*-<thread id>.jsonl`, several MB each), except the newest session file of all, which `task triage-quota` and the quota gate read. A job's own file usually is that newest one when it ends: its thread id then waits in `<root>/ctl/codex-forget` (one id per line, written by the processor only) and the file goes at a later upload, once a newer session exists. With `keep_jobs: true` all of it stays as it is, and the job dir gets an `uploaded` file naming the run.
-- codex's own state in `<root>/codex-home` still grows: its sqlite databases (`*.sqlite`), its logs (`log/`) and the sessions of runs that were not uploaded (`task triage-one`, removed parked jobs). Trim it by hand with the processor and every triage task stopped (names as found with codex 0.172): check with `du -sh <root>/codex-home/*` first, then remove old day directories under `sessions/` (keep the newest, the quota is read from it), the files under `log/` and the `*.sqlite` files. Leave `auth.json` (the login) and `config.toml`. A parked job's conversation is in its session file: trim only when no job is parked.
+- codex's own state in `<root>/codex-home` still grows: its sqlite databases (`*.sqlite`), its logs (`log/`) and the sessions of runs that were not uploaded (`task triage-one`, removed parked jobs). Trim it by hand with every processor (lineage and classification too) and every triage task stopped (names as found with codex 0.172): check with `du -sh <root>/codex-home/*` first, then remove old day directories under `sessions/` (keep the newest, the quota is read from it), the files under `log/` and the `*.sqlite` files. Leave `auth.json` (the login) and `config.toml`. A parked job's conversation is in its session file: trim only when no job is parked.
 - A parked job keeps everything. A finished job is parked until the server has its report: a processor killed before the upload leaves a job that the next claim of the thread uploads without running anything again.
 - With claude, when the server took the upload: the job's transcript (`<root>/claude-home/projects/*/<session id>.jsonl` and its directory) and its `session-env/<session id>`, then the project directory when it is empty. Nothing else is tracked: the quota does not read transcripts. The transcripts of runs that were not uploaded (`task triage-one`, removed parked jobs) and of the sandbox checks and preflights stay. `backups/`, `shell-snapshots/` and `cache/` of the home grow too. Trim them by hand with the processor and every triage task stopped: check with `du -sh <root>/claude-home/*`, then remove old transcripts under `projects/` and the contents of those three. Leave `.credentials.json` (the login) and `.claude.json`. A parked job's conversation is in its transcript: trim only when no job is parked.
 - `task triage-one` removes nothing of a finished run.
@@ -410,6 +413,40 @@ What only a real run can confirm, in this order:
 - no `triage-*` container is left after Ctrl-C;
 - a test with a `debug.patch` fits `matrix_timeout_s` (time one);
 - a job continued after a usage limit keeps its conversation.
+
+## Lineage and classification
+
+```
+task lineage-processor -- --work lineage
+task lineage-processor -- --work classify --limit 5
+```
+
+These agents run in the triage box too: same engine, image, root, codex login and codex `config.toml`. The worker process runs on the host and talks to the server, each job's agent runs in a new container. They always use codex, whatever `TRIAGE_RUNNER` says, with their own model and effort (`--model`, `--effort`). `LINEAGE_SERVER` and `LINEAGE_API_TOKEN` come from `.env.lineage`, `TRIAGE_ROOT` from `.env.triage`.
+
+They need `task triage-image`, `TRIAGE_RUNNER=codex task triage-login`, and for lineage the mirror that `task triage-refresh` clones. The worker names what is missing and stops. `--stats` needs none of them.
+
+They do not take the box lock: lineage, classification and triage can run at the same time, and the first two also during `task triage-refresh`. Fetches into the mirror wait for each other (`repo.git.lock`).
+
+The container gets the job directory and the login home (writable), the directory of the proxy socket, the generated `passwd` file and for lineage the mirror (read-only), and nothing else. No variable of the worker is passed on. Commands of the agent run in the sandbox described under "codex" and have no network.
+
+- `<root>/<kind>/jobs/<topic>/<run>`: the job directory, made anew for each attempt. Commands can change everything in it, so nothing is read back from it.
+- `<root>/<kind>/ctl/<topic>/<run>`: events, stderr, the result and the proxy log. The container sees only the directory of the socket.
+- `--clean` deletes both for the runs whose result the server has.
+- codex runs with `--ephemeral`, so these jobs leave no session files in the login home. `task triage-quota` does not see what they used.
+
+### Check at the start
+
+Each worker runs one script before its first claim, and `script/classify_topic.rb` before it creates a run. It makes no model call and can not be turned off. In the sandbox the script must not reach the login, the proxy socket, another process or the allowed hosts. In the container without the sandbox it has to reach them, or it proves nothing. There it also compares the names of the environment variables and the codex version with fixed lists. The worker stops with the points that differ, such as `sandbox:token=visible`.
+
+### Another codex version
+
+`config/lineage/codex.tools.json` has the tools that codex offers the model for each kind, and the versions this was checked for. With another version in the image the worker stops (`container:codex=...`). Then run the test, once per engine:
+
+```
+ENGINE=podman TRIAGE_TEST_IMAGE=hackorum-triage bundle exec rspec spec/services/lineage/processor/image_spec.rb
+```
+
+It runs the image with a fake model and a dummy login. For a new version, add it to `versions` first. If the tools differ, look at what each new one can do before it goes into the list: a tool that codex runs itself is outside the sandbox. Turn it off in `config/triage/codex.config.toml` if a job does not need it.
 
 ## Tests
 

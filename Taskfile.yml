@@ -289,7 +289,7 @@ tasks:
           web bash -c "mkdir -p /root/.ssh && install -m 600 /run/hackorum_deploy_key /root/.ssh/deploy_key && git config --global --add safe.directory \"*\" && bin/orchestrator {{.CLI_ARGS}}"{{end}}'
 
   lineage-processor:
-    desc: 'Run the lineage processor on the host against a hackorum server (LINEAGE_SERVER and LINEAGE_API_TOKEN from .env.lineage, codex via mise shim, postgres checkout at ./postgres). Flags after --, e.g. task lineage-processor -- --phase trailer --limit 5, or -- --stats.'
+    desc: 'Run the lineage, classify or triage agents against a hackorum server (LINEAGE_SERVER and LINEAGE_API_TOKEN from .env.lineage), in containers of the triage box (.env.triage). Flags after --, e.g. task lineage-processor -- --work classify --limit 5, or -- --stats.'
     interactive: true
     dotenv: ['.env.lineage', '.env.triage']
     preconditions:
@@ -303,10 +303,6 @@ tasks:
         msg: 'RAILS_AR_ENCRYPTION_DETERMINISTIC_KEY is not set - put any 32+ char value in .env.lineage (development boot insists on it)'
       - sh: '[ -n "$RAILS_AR_ENCRYPTION_SALT" ]'
         msg: 'RAILS_AR_ENCRYPTION_SALT is not set - put any 32+ char value in .env.lineage (development boot insists on it)'
-      - sh: test -d ./postgres/.git
-        msg: 'postgres checkout not found at ./postgres'
-      - sh: command -v codex >/dev/null
-        msg: 'codex not on PATH (mise shim missing?)'
     cmds:
       - 'mise exec -- bundle exec ruby script/lineage_processor.rb {{.CLI_ARGS}}'
 

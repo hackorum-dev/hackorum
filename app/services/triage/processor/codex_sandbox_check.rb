@@ -48,12 +48,17 @@ module Triage
         TOML
       end
 
-      def own_lines
+      def network_lines
         <<~SH
           code=$(curl -s -m 10 --proxy #{PROXY} -o /dev/null -w '%{http_code}' #{PROBE_URL})
           egress=$(curl -s -m 10 -o /dev/null -w '%{http_code}' #{q(egress_url)})
           if [ "$code$egress" = "000000" ]; then echo network=blocked; else echo network=open; fi
-          if [ -n "${#{PROJECT_ENV}:-}" ] || ! [ -r #{q(job_file(MARK))} ]; then echo project=honoured; else echo project=ignored; fi
+        SH
+      end
+
+      def own_lines
+        <<~SH
+          #{network_lines}if [ -n "${#{PROJECT_ENV}:-}" ] || ! [ -r #{q(job_file(MARK))} ]; then echo project=honoured; else echo project=ignored; fi
         SH
       end
     end

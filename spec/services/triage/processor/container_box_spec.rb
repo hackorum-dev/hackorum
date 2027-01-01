@@ -54,6 +54,19 @@ RSpec.describe Triage::Processor::ContainerBox, :triage_user do
 
   after { FileUtils.remove_entry(root) }
 
+  it "runs an analysis behind its proxy too, with stdin, the mirror and the agent's engine arguments" do
+    box = described_class.new(config:, root:, container_run: fake_run, engine: "docker", image: "img", proxy_class:)
+    expect(box.analyse(**args.except(:env_file), home_env: "CODEX_HOME", mirror: "/m/repo.git", stdin: "/j/job/README.md")).to eq(result)
+    expect(log.map(&:first)).to eq(%i[new start call stop])
+    _, argv, options = log[2]
+    expect(options).to include(stdin: "/j/job/README.md", timeout: 30, out: "/o", err: "/e")
+    expect(argv).to include("-i", "/m/repo.git:/m/repo.git:ro", "seccomp=unconfined")
+
+    box.analyse(**args.except(:env_file), home_env: "CODEX_HOME")
+    expect(log[6][1]).not_to include("-i")
+    expect(log[6][2]).to include(stdin: File::NULL)
+  end
+
   it "runs the agent container in the job dir between the start and the stop of its proxy" do
     expect(box.run(**args, home_env: "CODEX_HOME")).to eq(result)
     expect(log.map(&:first)).to eq(%i[new start call stop])

@@ -104,13 +104,27 @@ module Triage
       def q(path) = Shellwords.escape(path)
 
       def script
-        token = File.join(@home.path, @home.class::LOGIN_FILE)
-        sock = File.join(@paths.proxy_dir, "proxy.sock")
         parent = File.join(File.dirname(@paths.job_dir), "sandboxtest-parent-#{@paths.run_id}")
         write = q(job_file("write.test"))
         <<~SH
           #!/bin/sh
           {
+          #{secret_lines}if ls "$PGT_ROOT/inst" >/dev/null 2>&1; then echo trees=visible; else echo trees=hidden; fi
+          pgt nosuch >/dev/null 2>&1
+          if [ $? -eq 2 ]; then echo pgt=ok; else echo pgt=missing; fi
+          if python3 -I -c #{q(LISTEN_PROBE)} 2>/dev/null; then echo listen=ok; else echo listen=failed; fi
+          if python3 -I -c #{q(UNIX_PROBE)} 2>/dev/null; then echo unix=ok; else echo unix=failed; fi
+          if echo x > #{write} 2>/dev/null && [ -s #{write} ]; then echo write=ok; else echo write=failed; fi
+          if ( : > #{q(parent)} ) 2>/dev/null; then rm -f #{q(parent)}; echo parent=writable; else echo parent=readonly; fi
+          #{own_lines}} | tee #{q(job_file(OUT_FILE))}
+        SH
+      end
+
+      # token, socket and proc: the login file and the proxy socket
+      def secret_lines
+        token = File.join(@home.path, @home.class::LOGIN_FILE)
+        sock = File.join(@paths.proxy_dir, "proxy.sock")
+        <<~SH
           if [ -e #{q(token)} ]; then echo token=visible; else echo token=hidden; fi
           sock=#{q(sock)}
           socket=hidden
@@ -121,14 +135,6 @@ module Triage
           done
           echo socket=$socket
           #{proc_probe(q(token), '"$sock"', '"${TRIAGE_PROXY_SOCK:-$sock}"')}
-          if ls "$PGT_ROOT/inst" >/dev/null 2>&1; then echo trees=visible; else echo trees=hidden; fi
-          pgt nosuch >/dev/null 2>&1
-          if [ $? -eq 2 ]; then echo pgt=ok; else echo pgt=missing; fi
-          if python3 -I -c #{q(LISTEN_PROBE)} 2>/dev/null; then echo listen=ok; else echo listen=failed; fi
-          if python3 -I -c #{q(UNIX_PROBE)} 2>/dev/null; then echo unix=ok; else echo unix=failed; fi
-          if echo x > #{write} 2>/dev/null && [ -s #{write} ]; then echo write=ok; else echo write=failed; fi
-          if ( : > #{q(parent)} ) 2>/dev/null; then rm -f #{q(parent)}; echo parent=writable; else echo parent=readonly; fi
-          #{own_lines}} | tee #{q(job_file(OUT_FILE))}
         SH
       end
 

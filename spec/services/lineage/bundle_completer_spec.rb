@@ -86,6 +86,31 @@ RSpec.describe Lineage::BundleCompleter do
     end
   end
 
+  it "waits for another fetch and does not repeat it" do
+    Dir.mktmpdir do |root|
+      upstream = GitFixtureRepo.new(File.join(root, "upstream"))
+      upstream.commit(subject: "base")
+      repo = upstream.clone_to(File.join(root, "repo"))
+      sha = upstream.commit(subject: "Add x", files: { "src/backend/x.c" => "a\nint x;\n" })
+      dir = File.join(root, "job")
+      write_bundle(dir, candidates: [ { "sha" => sha, "origin" => "trailer" } ])
+      git = PatchBranches::GitRepo.new(repo)
+      allow(PatchBranches::GitRepo).to receive(:new).and_return(git)
+      allow(git).to receive(:run).and_call_original
+
+      job = nil
+      Triage::Box::Lock.fetch(repo) do
+        job = Thread.new { described_class.new(repo_path: repo).call(dir) }
+        sleep 0.2
+        expect(job).to be_alive
+        expect(git).not_to have_received(:run).with("fetch", any_args)
+        system("git", "-C", repo, "fetch", "--quiet", exception: true)
+      end
+      expect(job.value["candidates"].first["diff_available"]).to be(true)
+      expect(git).not_to have_received(:run).with("fetch", any_args)
+    end
+  end
+
   it "raises when a candidate is still missing after the fetch" do
     Dir.mktmpdir do |root|
       upstream = GitFixtureRepo.new(File.join(root, "upstream"))

@@ -33,6 +33,8 @@ module TriageFakes
       )
     end
 
+    def analyse(**) = run(**)
+
     def abort!
       @aborted = true
     end

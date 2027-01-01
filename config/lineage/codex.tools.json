@@ -1,0 +1,12 @@
+{
+  "versions": ["0.172.0"],
+  "lineage": [
+    "apply_patch", "clock.sleep", "clock__curr_time", "exec", "exec_command", "list_mcp_resource_templates",
+    "list_mcp_resources", "read_mcp_resource", "request_user_input", "request_user_input_async", "wait", "write_stdin"
+  ],
+  "classify": [
+    "apply_patch", "clock.sleep", "clock__curr_time", "exec", "exec_command", "list_mcp_resource_templates",
+    "list_mcp_resources", "read_mcp_resource", "request_user_input", "request_user_input_async",
+    "send_message_to_user_async", "wait", "write_stdin"
+  ]
+}

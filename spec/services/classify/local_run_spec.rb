@@ -11,24 +11,16 @@ RSpec.describe Classify::LocalRun do
     t.reload
   end
 
-  around do |ex|
-    Dir.mktmpdir do |dir|
-      @dir = dir
-      File.write(File.join(dir, "auth.json"), "{}")
-      File.write(File.join(dir, "result.src"), result_json)
-      fake = File.join(dir, "fake_codex.sh")
-      File.write(fake, <<~SH)
-        #!/usr/bin/env bash
-        out=""
-        while [ $# -gt 0 ]; do
-          case "$1" in -o) out="$2"; shift 2 ;; *) shift ;; esac
-        done
-        cat > /dev/null
-        echo '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":10}}'
-        cp "#{dir}/result.src" "$out"
-      SH
-      File.chmod(0o755, fake)
-      ex.run
+  around { |ex| Dir.mktmpdir { |dir| @dir = dir; ex.run } }
+
+  let(:answer) { result_json }
+  let(:runner) do
+    instance_double(Lineage::CodexRunner, model: "m", effort: "low").tap do |r|
+      allow(r).to receive(:call) do |paths|
+        expect(File.exist?(File.join(paths.job_dir, "prompt.md"))).to be(true)
+        File.write(paths.result, answer)
+        Lineage::CodexRunner::Result.new(exit_code: 0, usage: { input_tokens: 100, cached_input_tokens: 40, output_tokens: 10 })
+      end
     end
   end
 
@@ -38,9 +30,7 @@ RSpec.describe Classify::LocalRun do
   end
 
   def run_local(**opts)
-    described_class.call(topic:, model: "m", effort: "low", jobs_root: File.join(@dir, "jobs"),
-                         codex_bin: File.join(@dir, "fake_codex.sh"), codex_home: File.join(@dir, "home"),
-                         auth_path: File.join(@dir, "auth.json"), **opts)
+    described_class.call(topic:, runner:, paths: ->(topic_id, run_id) { Triage::Processor::Paths.new(root: @dir, topic_id:, run_id:) }, **opts)
   end
 
   it "returns result and usage and writes nothing" do
@@ -63,10 +53,13 @@ RSpec.describe Classify::LocalRun do
     )
   end
 
-  it "records a schema failure" do
-    File.write(File.join(@dir, "result.src"), "{}")
-    out = run_local(ingest: true)
-    expect(out[:failure_kind]).to eq("schema")
-    expect(ClassificationRun.sole).to have_attributes(status: "failed", failure_kind: "schema")
+  context "with a result that does not fit the schema" do
+    let(:answer) { "{}" }
+
+    it "records a schema failure" do
+      out = run_local(ingest: true)
+      expect(out[:failure_kind]).to eq("schema")
+      expect(ClassificationRun.sole).to have_attributes(status: "failed", failure_kind: "schema")
+    end
   end
 end

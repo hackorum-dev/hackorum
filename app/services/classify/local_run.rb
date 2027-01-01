@@ -1,32 +1,31 @@
-require "fileutils"
 require "json"
 
 module Classify
   class LocalRun
-    def self.call(topic:, model:, effort:, timeout: 600, ingest: false, jobs_root: "tmp/classify_local", **runner_opts)
-      new(topic, model, effort, timeout, ingest, jobs_root, runner_opts).call
+    RUN_ID = "local".freeze
+
+    def self.call(topic:, runner:, paths:, ingest: false)
+      new(topic, runner, paths, ingest).call
     end
 
-    def initialize(topic, model, effort, timeout, ingest, jobs_root, runner_opts)
+    # paths: topic and run id -> the job's dirs
+    def initialize(topic, runner, paths, ingest)
       @topic = topic
-      @model = model
-      @effort = effort
-      @timeout = timeout
+      @runner = runner
+      @paths = paths.call(topic.id, RUN_ID)
       @ingest = ingest
-      @jobs_root = Pathname.new(jobs_root.to_s).expand_path(Rails.root)
-      @runner_opts = runner_opts
     end
 
     def call
-      dir = @jobs_root.join(@topic.id.to_s)
-      FileUtils.rm_rf(dir)
+      @paths.remove!
+      @paths.create!
       run = @ingest ? start_run : nil
       previous = ClassificationRun.done.where(topic_id: @topic.id).order(:created_at, :id).last&.result
-      index = BundleWriter.new(topic: @topic, previous: previous).write(dir.to_s)
+      index = BundleWriter.new(topic: @topic, previous: previous).write(@paths.job_dir)
       started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      res = Classify.runner(model: @model, effort: @effort, timeout: @timeout, **@runner_opts).call(dir.to_s)
+      res = @runner.call(@paths)
       duration = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to_f
-      path = dir.join("result.json")
+      path = @paths.result
       kind = failure_kind(res, path)
       finish(run, res, index, path, duration) if run
       kind = run.failure_kind if run && run.status != "done"
@@ -52,7 +51,7 @@ module Classify
 
     def finish(run, res, index, path, duration)
       run.update!(message_count: index["message_count"], through_message_id: index["through_message_id"],
-                  model: @model, effort: @effort, input_tokens: res.usage[:input_tokens],
+                  model: @runner.model, effort: @runner.effort, input_tokens: res.usage[:input_tokens],
                   cached_input_tokens: res.usage[:cached_input_tokens], output_tokens: res.usage[:output_tokens])
       if res.timed_out
         run.finish!(status: "timeout", error: "killed after timeout", duration_s: duration)

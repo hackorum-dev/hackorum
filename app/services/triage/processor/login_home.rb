@@ -10,10 +10,13 @@ module Triage
       MAX_LOGIN_BYTES = 65_536
       SECRET = /\A[!-~]{20,4096}\z/
 
+      LOGIN_TASK = "task triage-login".freeze
+
       attr_reader :root
 
-      def initialize(root:)
+      def initialize(root:, login_task: LOGIN_TASK)
         @root = root.to_s
+        @login_task = login_task
       end
 
       # created on first use; the real path, which is what the box mounts and the sandbox hides
@@ -34,7 +37,7 @@ module Triage
         login
         true
       rescue Invalid => e
-        raise self.class::NoLogin, "#{self.class::RUNNER} login #{e.message}, run: task triage-login"
+        raise self.class::NoLogin, "#{self.class::RUNNER} login #{e.message}, run: #{@login_task}"
       end
 
       # the token values an upload must not hold

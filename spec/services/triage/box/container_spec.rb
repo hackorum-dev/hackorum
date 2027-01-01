@@ -73,7 +73,7 @@ RSpec.describe Triage::Box::Container, :triage_user do
     end
 
     def build(mode, **opts)
-      described_class.new(mode:, root:, image: "img", engine: "podman", **opts)
+      described_class.new(mode:, root:, image: "img", **{ engine: "podman" }.merge(opts))
     end
 
     def mounts(argv)
@@ -84,7 +84,7 @@ RSpec.describe Triage::Box::Container, :triage_user do
       argv.each_cons(2).select { |a, _| a == "-e" }.map(&:last)
     end
 
-    %i[agent mechanical].each do |mode|
+    %i[agent analysis mechanical].each do |mode|
       it "drops all capabilities and prevents new privileges for #{mode}" do
         argv = build(mode, job_dir: job, home:, proxy_dir: proxy, env_file:).argv([]).take_while { |arg| arg != "img" }
         expect(argv.each_cons(2)).to include(%w[--security-opt no-new-privileges], %w[--cap-drop ALL])
@@ -107,6 +107,23 @@ RSpec.describe Triage::Box::Container, :triage_user do
         %W[PGT_ROOT=#{root} PGT_JOB=#{job} PGT_ROLE=agent PGT_CCACHE=off HOME=#{home} TRIAGE_PROXY_SOCK=#{proxy}/proxy.sock] + proxy_env
       )
       expect(argv.last(2)).to eq(%w[img codex])
+    end
+
+    it "gives an analysis its job dir, home, proxy and mirror, and nothing of the host" do
+      passwd = "#{root}/passwd-#{Process.uid}-#{Process.gid}:/etc/passwd:ro"
+      options = { job_dir: job, home:, proxy_dir: proxy, home_env: "CODEX_HOME", stdin: true }
+      argv = build(:analysis, mirror: "#{root}/repo.git", **options).argv(%w[codex])
+      expect(mounts(argv)).to match_array(
+        [ passwd, "#{job}:#{job}:rw", "#{home}:#{home}:rw", "#{proxy}:#{proxy}:ro", "#{root}/repo.git:#{root}/repo.git:ro" ]
+      )
+      expect(envs(argv)).to match_array([ "CODEX_HOME=#{home}", "TRIAGE_PROXY_SOCK=#{proxy}/proxy.sock" ] + proxy_env)
+      expect(argv.each_cons(2)).to include(%w[--network none], %w[--security-opt no-new-privileges], %w[--cap-drop ALL], [ "-w", job ])
+      expect(argv).to include("-i", "--pull=never", "--userns=keep-id", "--http-proxy=false", "--passwd=false", "--no-hosts")
+
+      argv = build(:analysis, engine: "docker", **options).argv(%w[codex])
+      expect(mounts(argv)).to match_array([ passwd, "#{job}:#{job}:rw", "#{home}:#{home}:rw", "#{proxy}:#{proxy}:ro" ])
+      expect(argv).to include("--pull=never", "#{Process.uid}:#{Process.gid}")
+      expect(argv.grep(/http-proxy|no-hosts|--passwd/)).to be_empty
     end
 
     it "points another variable at the home and leaves HOME to the image" do

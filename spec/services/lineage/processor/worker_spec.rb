@@ -33,16 +33,18 @@ RSpec.describe Lineage::Processor::Worker do
 
   def runner(*results)
     r = instance_double(Lineage::CodexRunner, model: "m", effort: "high")
-    allow(r).to receive(:call) do |job_dir|
+    allow(r).to receive(:call) do |paths, **|
       res = results.shift
-      File.write(File.join(job_dir, "result.json"), '{"story":"s"}') if res.exit_code == 0
+      File.write(paths.result, '{"story":"s"}') if res.exit_code == 0
       res
     end
     r
   end
 
+  def paths(dir, topic_id = 3, run_id = 7) = Triage::Processor::Paths.new(root: File.join(dir, "lineage"), topic_id:, run_id:)
+
   def worker(dir, client:, runner:, **opts)
-    described_class.new(client: client, runner: runner, completer: completer, jobs_root: File.join(dir, "jobs"),
+    described_class.new(client: client, runner: runner, completer: completer, paths: ->(topic, run) { paths(dir, topic, run) },
                         worker_name: "w", phases: nil, stop: stop, say: ->(l) { lines << l },
                         capacity_sleeps: [ 0, 0, 0 ], server_sleeps: [ 0, 0 ], release_sleeps: [ 0 ], bundle_poll: 0, **opts)
   end
@@ -53,12 +55,12 @@ RSpec.describe Lineage::Processor::Worker do
       out = worker(dir, client: c, runner: runner(result)).run_one
       expect(out.kind).to eq(:done)
       expect(out.status).to eq("done")
-      job_dir = File.join(dir, "jobs", "3", "7")
+      job_dir = paths(dir).job_dir
       expect(File.exist?(File.join(job_dir, "README.md"))).to be(true)
-      expect(File.exist?(File.join(job_dir, "uploaded"))).to be(true)
+      expect(File.exist?(described_class.uploaded(paths(dir)))).to be(true)
       expect(completer).to have_received(:call).with(job_dir)
       expect(c).to have_received(:submit_result).with(7, hash_including(exit_code: 0, timed_out: false, model: "m",
-        effort: "high", job_dir: job_dir, input_tokens: 3, cached_input_tokens: 1, output_tokens: 2), result_path: File.join(job_dir, "result.json"))
+        effort: "high", job_dir: job_dir, input_tokens: 3, cached_input_tokens: 1, output_tokens: 2), result_path: paths(dir).result)
       expect(c).not_to have_received(:release)
     end
   end
@@ -78,6 +80,34 @@ RSpec.describe Lineage::Processor::Worker do
       expect(r).to have_received(:call).exactly(4).times
       expect(stop.set?).to be(true)
       expect(c).to have_received(:release).with(7)
+    end
+  end
+
+  it "gives each attempt a new job dir and tells the runner its number" do
+    Dir.mktmpdir do |dir|
+      seen = []
+      r = instance_double(Lineage::CodexRunner, model: "m", effort: "high")
+      allow(r).to receive(:call) do |job, attempt:|
+        seen << [ attempt, Dir.children(job.job_dir).sort ]
+        FileUtils.rm(File.join(job.job_dir, "README.md"))
+        File.symlink("/etc/passwd", File.join(job.job_dir, "index.json.link"))
+        attempt == 1 ? result(exit_code: 1, failure_kind: "capacity") : result
+      end
+      FileUtils.mkdir_p(paths(dir).job_dir)
+      File.write(File.join(paths(dir).job_dir, "left"), "")
+      expect(worker(dir, client: client(dir), runner: r).run_one.kind).to eq(:done)
+      expect(seen).to eq([ [ 1, %w[README.md index.json] ], [ 2, %w[README.md index.json] ] ])
+      expect(completer).to have_received(:call).twice
+    end
+  end
+
+  it "cleans the runs the server has the result of" do
+    Dir.mktmpdir do |dir|
+      worker(dir, client: client(dir), runner: runner(result)).run_one
+      kept = paths(dir, 4, 8).create!
+      FileUtils.touch(File.join(kept.job_dir, "uploaded"))
+      expect(described_class.clean!(File.join(dir, "lineage"))).to eq(1)
+      expect([ paths(dir).job_dir, paths(dir).ctl_dir, kept.job_dir ].map { |d| File.exist?(d) }).to eq([ false, false, true ])
     end
   end
 
@@ -194,7 +224,7 @@ RSpec.describe Lineage::Processor::Worker do
       out = worker(dir, client: c, runner: runner(result)).run_one
       expect(out.kind).to eq(:refused)
       expect(out.error).to eq("404: swept")
-      expect(File.exist?(File.join(dir, "jobs", "3", "7", "uploaded"))).to be(false)
+      expect(File.exist?(described_class.uploaded(paths(dir)))).to be(false)
       expect(stop.set?).to be(false)
       expect(lines).to include(a_string_including("refused"))
       expect(c).not_to have_received(:release)

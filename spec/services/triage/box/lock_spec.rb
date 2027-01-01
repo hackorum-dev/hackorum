@@ -11,6 +11,21 @@ RSpec.describe Triage::Box::Lock do
     end
   end
 
+  it "lets one fetch at a time into a mirror, the next one waits" do
+    Dir.mktmpdir do |root|
+      order = Queue.new
+      entered = Queue.new
+      first = Thread.new { described_class.fetch("#{root}/repo.git") { entered << 1; sleep 0.2; order << :first } }
+      entered.pop
+      described_class.fetch("#{root}/repo.git") { order << :second }
+      first.join
+      expect([ order.pop, order.pop ]).to eq(%i[first second])
+      # a processor or a refresh can hold the box meanwhile
+      described_class.hold(root) { described_class.fetch("#{root}/repo.git") { order << :third } }
+      expect(order.pop).to eq(:third)
+    end
+  end
+
   it "lists parked jobs" do
     Dir.mktmpdir do |root|
       FileUtils.mkdir_p("#{root}/jobs/12/3")

@@ -13,8 +13,10 @@ module Triage
 
       def self.schema_copy(paths) = File.join(paths.ctl_dir, SCHEMA_FILE)
 
-      def initialize(deadline_s: DEADLINE_S)
+      # schema: whether the bundle must bring its schema, which then gets a copy out of the agent's reach
+      def initialize(deadline_s: DEADLINE_S, schema: true)
         @deadline_s = deadline_s
+        @schema = schema
       end
 
       def call(paths, tar_path)
@@ -23,7 +25,7 @@ module Triage
         odd = []
         find_odd(paths.job_dir, odd)
         odd.each { |path| File.unlink(path) }
-        copy_schema(paths)
+        copy_schema(paths) if @schema
       end
 
       private

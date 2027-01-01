@@ -83,11 +83,13 @@ module Triage
       link = File.join(root, "builds.json")
       File.symlink("inst/builds.json", link) unless File.symlink?(link)
       repo = File.join(root, "repo.git")
-      if File.exist?(repo)
-        git("-C", repo, "fetch", "--prune")
-      else
-        warn "cloning #{upstream} into #{repo} ..."
-        git("clone", "--mirror", upstream, repo)
+      Lock.fetch(repo) do
+        if File.exist?(repo)
+          git("-C", repo, "fetch", "--prune")
+        else
+          warn "cloning #{upstream} into #{repo} ..."
+          git("clone", "--mirror", upstream, repo)
+        end
       end
     end
 

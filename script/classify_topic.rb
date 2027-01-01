@@ -1,4 +1,4 @@
-# Classify single topics locally with codex. Writes nothing unless --ingest.
+# Classify single topics locally, in a container of the triage box. Writes nothing unless --ingest.
 # Usage: bin/rails runner script/classify_topic.rb --topic ID [--topic ID ...] [--model NAME] [--effort LEVEL] [--ingest]
 
 require "optparse"
@@ -11,12 +11,20 @@ OptionParser.new do |o|
   o.on("--effort LEVEL", "reasoning effort (default #{Classify::EFFORT})") { |v| options[:effort] = v }
   o.on("--timeout SEC", Integer, "codex timeout (default 600)") { |v| options[:timeout] = v }
   o.on("--ingest", "write the result as a local run and bot note (default: write nothing)") { options[:ingest] = true }
-  o.on("--jobs-root PATH", "job dirs (default tmp/classify_local)") { |v| options[:jobs_root] = v }
+  o.on("--root PATH", "triage root (default $TRIAGE_ROOT)") { |v| options[:root] = v }
 end.parse!(ARGV)
 
 abort "--topic missing" if options[:topics].empty?
 
-extra = options[:jobs_root] ? { jobs_root: options[:jobs_root] } : {}
+root = options[:root] || ENV["TRIAGE_ROOT"].presence or abort "no triage root: --root or TRIAGE_ROOT (.env.triage)"
+
+wiring = Lineage::Processor::Wiring.new("classify", root:, say: ->(line) { warn line })
+begin
+  wiring.ready!
+rescue Lineage::Processor::Wiring::NotReady => e
+  abort e.message
+end
+runner = wiring.runner(**options.slice(:model, :effort, :timeout))
 options[:topics].each do |id|
   topic = Topic.find_by(id: id)
   unless topic
@@ -27,8 +35,7 @@ options[:topics].each do |id|
     topic = topic.final_topic
     puts "#{id} merged into #{topic.id}, classifying that"
   end
-  out = Classify::LocalRun.call(topic: topic, model: options[:model], effort: options[:effort],
-                                timeout: options[:timeout], ingest: options[:ingest], **extra)
+  out = Classify::LocalRun.call(topic: topic, runner: runner, paths: wiring.method(:paths), ingest: options[:ingest])
   u = out[:usage]
   tokens = "#{u[:input_tokens]}/#{u[:cached_input_tokens]}/#{u[:output_tokens]}"
   secs = format("%.0fs", out[:duration_s])

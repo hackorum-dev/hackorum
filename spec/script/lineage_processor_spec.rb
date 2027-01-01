@@ -18,6 +18,45 @@ RSpec.describe "script/lineage_processor.rb" do
     expect(out).to be_empty
   end
 
+  %w[lineage classify].each do |kind|
+    describe "--work #{kind}" do
+      around { |ex| Dir.mktmpdir { |dir| @root = File.realpath(dir); ex.run } }
+
+      let(:env) { super().merge("TRIAGE_ROOT" => nil, "ENGINE" => "/no/podman") }
+
+      it "needs a root and stops before the first claim when something is missing" do
+        _, err, status = run("--work", kind)
+        expect([ status.exitstatus, err ]).to match([ 1, /no triage root: --root or TRIAGE_ROOT/ ])
+        _, err, status = run("--work", kind, env: env.merge("TRIAGE_ROOT" => @root))
+        expect([ status.exitstatus, err ]).to match([ 1, %r{/no/podman does not run} ])
+      end
+
+      it "needs no root for --stats" do
+        _, err, status = run("--work", kind, "--stats")
+        expect([ status.exitstatus, err ]).to match([ 1, /server error/ ])
+      end
+
+      it "--clean removes its own uploaded runs only" do
+        own, left, other = [ [ kind, 1 ], [ kind, 2 ], [ "other", 1 ] ].map do |dir, id|
+          Triage::Processor::Paths.new(root: File.join(@root, dir), topic_id: 7, run_id: id).create!
+        end
+        [ own, other ].each { |paths| FileUtils.touch(File.join(paths.ctl_dir, "uploaded")) }
+        out, err, status = run("--work", kind, "--clean", "--root", @root)
+        expect(status.success?).to be(true), err
+        expect(out).to eq("removed 1 run(s)\n")
+        expect([ own, left, other ].map { |paths| File.exist?(paths.job_dir) }).to eq([ false, true, true ])
+      end
+    end
+  end
+
+  it "has no options for another checkout or job dir" do
+    %w[--repo --jobs-root].each do |option|
+      _, err, status = run(option, "/x")
+      expect(status.success?).to be(false)
+      expect(err).to include("invalid option: #{option}")
+    end
+  end
+
   describe "--work triage" do
     describe "--runner" do
       around do |ex|

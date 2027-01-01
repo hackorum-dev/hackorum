@@ -72,8 +72,8 @@ module Triage
                      sandbox_check: nil, heartbeat_s: config.heartbeat_s, crew: nil, **retry_options)
         raise ArgumentError, "crew.drain must be the stop flag" unless crew.nil? || crew.drain.equal?(stop)
 
-        super(client:, runner:, jobs_root: File.join(root, "jobs"), worker_name:, stop:, phases:, say:,
-              completer: ->(_) { }, **retry_options)
+        super(client:, runner:, paths: ->(topic_id, run_id) { Paths.new(root:, topic_id:, run_id:) }, completer: ->(_) { },
+              worker_name:, stop:, phases:, say:, **retry_options)
         @crew = crew || Crew.new(drain: stop)
         @config = config
         @root = root.to_s

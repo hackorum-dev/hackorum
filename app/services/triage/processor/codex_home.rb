@@ -20,8 +20,8 @@ module Triage
       FORGET_LIST = "codex-forget".freeze
       MAX_FORGET_BYTES = 65_536
 
-      def initialize(root:, config: CONFIG_PATH)
-        super(root:)
+      def initialize(root:, config: CONFIG_PATH, **)
+        super(root:, **)
         @config = config.to_s
       end
 
