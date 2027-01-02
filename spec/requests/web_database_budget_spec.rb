@@ -249,7 +249,10 @@ RSpec.describe "Authorized changes", type: :request do
 
     around { |example| with_env("HACKORUM_DEV_REPLY_TO" => "dev@example.net") { example.run } }
 
-    def send_draft = post(send_now_draft_path(draft), params: { version: draft.reload.version })
+    def send_draft
+      digest = Outgoing::RecipientResolver.for(draft.reload).digest
+      post(send_now_draft_path(draft), params: { version: draft.version, recipients_digest: digest })
+    end
 
     it "limits the check of the authorization" do
       delay_check(OutgoingDraft, :send_identity!)

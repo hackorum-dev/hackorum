@@ -96,7 +96,7 @@ class OutgoingDraft < ApplicationRecord
 
   def finish_send!(message = nil)
     Rails.logger.warn("Outgoing draft #{id} completed with an occupied Message-ID") unless message
-    OutgoingAttempt.where(draft_id: id).update_all(send_digest: nil, identity_id: nil)
+    OutgoingAttempt.where(draft_id: id).update_all(send_digest: nil, draft_digest: nil, identity_id: nil)
     update_columns(status: STATUS_SENT, sent_message_id: message&.id, sent_at: Time.current,
                    last_send_error: nil, sending_started_at: nil, updated_at: Time.current)
   end

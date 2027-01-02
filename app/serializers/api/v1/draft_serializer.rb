@@ -4,6 +4,8 @@ module Api
       PRELOAD = %i[topic sender_alias created_via_token last_edited_via_token].freeze
       NOT_SET_UP = "the mailing list is not set up for sending".freeze
       NOT_CONFIGURED = "sending is not configured in this environment".freeze
+      PENDING_PARENT = "the parent message is still waiting for confirmation by the mailing list".freeze
+      NO_RECIPIENTS = "no recipients are available for this reply".freeze
 
       def self.brief_list(records, context, **extras)
         super(records, context, files: files_of(records).group_by(&:outgoing_draft_id), **extras)
@@ -79,8 +81,12 @@ module Api
       def recipients
         found = Outgoing::RecipientResolver.for(record)
         { recipients: { to: found.to, cc: found.cc }, recipients_error: nil }
+      rescue Outgoing::RecipientResolver::PendingParentError
+        { recipients: nil, recipients_error: PENDING_PARENT }
       rescue Outgoing::RecipientResolver::MissingPostAddressError
         { recipients: nil, recipients_error: NOT_SET_UP }
+      rescue Outgoing::RecipientResolver::EmptyRecipientsError
+        { recipients: nil, recipients_error: NO_RECIPIENTS }
       rescue Outgoing::RecipientResolver::MissingDevOverrideError, Outgoing::RecipientResolver::RealListAddressInDevError
         { recipients: nil, recipients_error: NOT_CONFIGURED }
       end

@@ -12,8 +12,9 @@ class OutgoingAttempt < ApplicationRecord
     resolved = where.not(returned_at: nil)
     resolved.where.not(content: nil).where.not(message_id: Message.where(sent_at: 30.days.ago..).select(:id))
             .update_all(content: nil)
-    resolved.where.not(send_digest: nil).where.not(draft_id: OutgoingDraft.where(status: %w[idle sending]).select(:id))
-            .update_all(send_digest: nil)
+    resolved.where("send_digest IS NOT NULL OR draft_digest IS NOT NULL")
+            .where.not(draft_id: OutgoingDraft.where(status: %w[idle sending]).select(:id))
+            .update_all(send_digest: nil, draft_digest: nil)
   end
 
   def self.for_id(value)
@@ -33,6 +34,14 @@ class OutgoingAttempt < ApplicationRecord
     Message.where(message_id: [ id, "<#{id}>" ])
   end
 
+  def self.draft_digest(draft)
+    files = draft.ordered_files.map do |file|
+      [ file.file_name, Drafts::AttachmentAdder.content_type(file.content_type), Digest::SHA256.hexdigest(file.decoded_body) ]
+    end
+    Digest::SHA256.hexdigest([ draft.sender_alias.email, draft.sender_alias.name,
+      draft.reply_to_message_id, draft.reply_to_message.message_id, draft.subject, draft.body, files ].to_json)
+  end
+
   def self.digest(draft, rfc)
     files = draft.ordered_files.map do |file|
       [ file.file_name, Drafts::AttachmentAdder.content_type(file.content_type), Digest::SHA256.hexdigest(file.decoded_body) ]
@@ -44,7 +53,7 @@ class OutgoingAttempt < ApplicationRecord
   def self.prepare(draft, rfc)
     mail = Mail.new(rfc.encoded)
     new(rfc_message_id: MessageIdNormalizer.normalize(rfc.message_id), draft_id: draft.id,
-        send_digest: digest(draft, rfc), parent_id: draft.reply_to_message_id,
+        send_digest: digest(draft, rfc), draft_digest: draft_digest(draft), parent_id: draft.reply_to_message_id,
         in_reply_to: MessageIdNormalizer.normalize(mail.in_reply_to), sender: mail.from&.sole&.downcase,
         recipients: (Array(mail.to) + Array(mail.cc)).map(&:downcase),
         content: Outgoing::EchoContent.submitted(rfc.encoded, draft.ordered_files.size),
@@ -63,7 +72,7 @@ class OutgoingAttempt < ApplicationRecord
     return unless match
 
     draft = OutgoingDraft.lock.find_by(id: match.draft_id)
-    if draft&.idle? && MessageIdNormalizer.normalize(draft.rfc_message_id) == id && match.unchanged?(draft)
+    if draft&.idle? && MessageIdNormalizer.normalize(draft.rfc_message_id) == id && match.unedited?(draft)
       draft.finish_send!
     end
     settle!(id, keep_digest: draft&.active?)
@@ -73,21 +82,28 @@ class OutgoingAttempt < ApplicationRecord
   def self.settle!(id, keep_digest: false)
     attempts = for_id(id)
     changes = { returned_at: Time.current, sender: nil, recipients: nil, in_reply_to: nil, parent_id: nil, identity_id: nil }
-    changes[:send_digest] = nil unless keep_digest
+    unless keep_digest
+      changes[:send_digest] = nil
+      changes[:draft_digest] = nil
+    end
     attempts.where(returned_at: nil).update_all(changes)
     recent = Message.where(id: attempts.select(:message_id), sent_at: 30.days.ago..).select(:id)
     attempts.where(message_id: nil).or(attempts.where.not(message_id: recent)).update_all(content: nil)
   end
 
   def unchanged?(draft)
-    files = draft.draft_attachments.order(:id).limit(PatchPathExtractor::MAX_FILES + 1).to_a
-    return false if files.size > PatchPathExtractor::MAX_FILES
-    return false if files.any? { |file| file.file_name.blank? || file.body.blank? || !MailParts.valid_base64?(file.body) }
+    return false unless valid_draft_files?(draft)
 
     send_digest.present? && send_digest == self.class.digest(draft, Outgoing::MessageBuilder.build(draft))
-  rescue Outgoing::RecipientResolver::MissingPostAddressError, Outgoing::RecipientResolver::MissingDevOverrideError,
-         Outgoing::RecipientResolver::RealListAddressInDevError
+  rescue Outgoing::RecipientResolver::Error
     false
+  end
+
+  def unedited?(draft)
+    return false unless valid_draft_files?(draft)
+    return draft_digest == self.class.draft_digest(draft) if draft_digest.present?
+
+    unchanged?(draft)
   end
 
   def proven? = accepted_at.present? || returned_at.present?
@@ -104,5 +120,14 @@ class OutgoingAttempt < ApplicationRecord
       end
       true
     end
+  end
+
+  private
+
+  def valid_draft_files?(draft)
+    files = draft.draft_attachments.order(:id).limit(PatchPathExtractor::MAX_FILES + 1).to_a
+    return false if files.size > PatchPathExtractor::MAX_FILES
+
+    files.none? { |file| file.file_name.blank? || file.body.blank? || !MailParts.valid_base64?(file.body) }
   end
 end

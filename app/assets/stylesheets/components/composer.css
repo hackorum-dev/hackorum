@@ -45,6 +45,40 @@
   font-style: italic;
 }
 
+.composer-recipients {
+  margin: 0 0 var(--spacing-4);
+  padding: var(--spacing-2) var(--spacing-3);
+  background: var(--color-bg-subtle, var(--color-bg-input));
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--border-radius-md);
+  font-size: var(--font-size-sm);
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+}
+
+.composer-recipient-row {
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+  gap: var(--spacing-2);
+}
+
+.composer-recipient-row strong {
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+}
+
+.composer-recipient-value {
+  color: var(--color-text-primary);
+  word-break: break-word;
+}
+
+.composer-skipped-lists {
+  margin-top: var(--spacing-1);
+  color: var(--color-warning-text);
+  font-size: var(--font-size-xs);
+}
+
 .composer-card .composer-field {
   display: flex;
   flex-direction: column;

@@ -15,6 +15,10 @@
         .confirm-row
           strong Cc
           .confirm-value = @recipients.cc.join(", ")
+      - if @recipients.skipped_lists.any?
+        .confirm-skipped-lists
+          i.fa-solid.fa-circle-info
+          = " Not sent to #{@recipients.skipped_lists.map(&:identifier).join(', ')} (no post address configured)."
       .confirm-row
         strong Subject
         .confirm-value = @draft.subject
@@ -32,10 +36,10 @@
         strong Message
         pre.confirm-body = @draft.body
 
-      - unless Rails.env.production?
+      - if !Rails.env.production? || Hackorum.staging?
         .dev-warning
           i.fa-solid.fa-flask
-          |  Dev mode — sending to override address (HACKORUM_DEV_REPLY_TO).
+          = " #{Hackorum.staging? ? 'Staging' : 'Dev'} mode — sending to override address (HACKORUM_DEV_REPLY_TO)."
 
       p.confirm-disclaimer
         | Once sent, the message will be visible to all list subscribers and cannot be unsent.
@@ -44,5 +48,6 @@
         = button_tag "Cancel", type: "button", class: "button-secondary",
                      data: { action: "click->send-confirmation#cancel" }
         = button_to "Send to #{pluralize(@recipients.all.size, 'recipient')}", send_now_draft_path(@draft),
-                    method: :post, class: "button-primary", params: { version: @draft.version },
+                    method: :post, class: "button-primary",
+                    params: { version: @draft.version, recipients_digest: @recipients.digest },
                     data: { send_confirmation_target: "submit", disabled: true }

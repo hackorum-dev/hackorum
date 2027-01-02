@@ -15,6 +15,27 @@
         span.composer-via = label
       span.composer-status data-reply-composer-target="status"
         | Saved
+    - recipients, recipients_error = resolve_draft_recipients(draft)
+    - if recipients
+      .composer-recipients
+        .composer-recipient-row
+          strong To
+          span.composer-recipient-value = recipients.to.join(", ")
+        - if recipients.cc.any?
+          .composer-recipient-row
+            strong Cc
+            span.composer-recipient-value = recipients.cc.join(", ")
+        - if recipients.skipped_lists.any?
+          .composer-skipped-lists
+            i.fa-solid.fa-circle-info
+            = " Not sent to #{recipients.skipped_lists.map(&:identifier).join(', ')} (no post address configured)."
+    - else
+      .composer-error-banner.composer-recipients-error
+        i.fa-solid.fa-triangle-exclamation
+        div
+          strong Recipients
+          '
+          = recipients_error
     = form_with model: draft, url: draft_path(draft), method: :patch, local: false, html: { data: { reply_composer_target: "form", action: "input->reply-composer#dirty blur->reply-composer#save" } } do |f|
       .composer-field
         = f.label :subject

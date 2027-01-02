@@ -153,10 +153,18 @@ class TopicsController < ApplicationController
       @drafts_by_parent = current_user.outgoing_drafts
                                        .where.not(status: OutgoingDraft::STATUS_SENT)
                                        .where(topic_id: @topic.id)
+                                       .includes(:sender_alias, :created_via_token, :last_edited_via_token)
                                        .index_by(&:reply_to_message_id)
       parents = @messages.index_by(&:id)
       @drafts_by_parent.each do |id, draft|
         draft.association(:reply_to_message).target = parents[id]
+      end
+      draft_parents = @drafts_by_parent.values.filter_map(&:reply_to_message)
+      if draft_parents.any?
+        ActiveRecord::Associations::Preloader.new(
+          records: draft_parents,
+          associations: [ :mailing_lists, { mentions: :alias } ]
+        ).call
       end
       @sidebar_drafts = @drafts_by_parent.values
                                           .sort_by { |d| @message_numbers[d.reply_to_message_id] || Float::INFINITY }

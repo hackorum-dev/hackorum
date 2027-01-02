@@ -5,6 +5,7 @@ class DraftsController < ApplicationController
   layout :resolve_layout
 
   CHANGED_ELSEWHERE = "This draft was changed elsewhere. Reload the composer to see what would be sent."
+  RECIPIENTS_CHANGED = "Recipients changed after confirmation. Reload the composer and confirm again."
 
   include DraftSidebarLoader
 
@@ -79,20 +80,14 @@ class DraftsController < ApplicationController
     render layout: false
   rescue OutgoingDraft::NotSendable => e
     render plain: e.message, status: :unprocessable_entity
-  rescue Outgoing::RecipientResolver::MissingPostAddressError
-    render plain: "This mailing list isn't configured for sending. An admin must set its post_address.",
-           status: :unprocessable_entity
-  rescue Outgoing::RecipientResolver::MissingDevOverrideError
-    render plain: "Dev mode requires HACKORUM_DEV_REPLY_TO env var to be set.",
-           status: :unprocessable_entity
-  rescue Outgoing::RecipientResolver::RealListAddressInDevError
-    render plain: "Refusing to send: HACKORUM_DEV_REPLY_TO matches a real list address. Change it to a personal mailbox.",
-           status: :unprocessable_entity
+  rescue Outgoing::RecipientResolver::Error => e
+    render plain: Outgoing::RecipientResolver.user_message(e), status: :unprocessable_entity
   end
 
   def send_now
     WebDatabaseBudget.write_scope do |authorized|
       conflict = nil
+      recipients_digest = nil
       @draft.with_lock do
         conflict = "Draft is already being sent." unless @draft.idle?
         conflict ||= CHANGED_ELSEWHERE unless current_version?
@@ -103,6 +98,15 @@ class DraftsController < ApplicationController
           conflict = OutgoingDraft::CONFLICT
           next
         end
+
+        recipients = Outgoing::RecipientResolver.for(@draft)
+        submitted_digest = params[:recipients_digest].to_s
+        if submitted_digest.blank? || !ActiveSupport::SecurityUtils.secure_compare(recipients.digest, submitted_digest)
+          conflict = RECIPIENTS_CHANGED
+          next
+        end
+        recipients_digest = recipients.digest
+
         authorized.call
         @draft.update!(
           status: OutgoingDraft::STATUS_SENDING,
@@ -116,15 +120,17 @@ class DraftsController < ApplicationController
         return render plain: conflict, status: :conflict
       end
 
-      # Sync send: by the time the redirect runs, the draft is either destroyed
+      # Sync send: by the time the redirect runs, the draft is either sent
       # (success), reset to idle with last_send_error (permanent), or still in
       # sending status (transient — retry_on rescued and re-enqueued the job).
       # The composer partial renders a "Sending…" placeholder for that last case.
-      SendOutgoingMessageJob.perform_now(@draft.id, @draft.send_generation)
+      SendOutgoingMessageJob.perform_now(@draft.id, @draft.send_generation, recipients_digest)
     end
     redirect_to topic_path(@draft.topic, anchor: "message-#{@draft.reply_to_message_id}")
   rescue OutgoingDraft::NotSendable => e
     render plain: e.message, status: :unprocessable_entity
+  rescue Outgoing::RecipientResolver::Error => e
+    render plain: Outgoing::RecipientResolver.user_message(e), status: :unprocessable_entity
   end
 
   private

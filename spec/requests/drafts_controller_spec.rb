@@ -233,6 +233,37 @@ RSpec.describe DraftsController, type: :request do
       expect(html.at_css('.confirm-attachment a')['href']).to eq(draft_attachment_path(draft, patch_file))
       form = html.at_css(%(form[action="#{send_now_draft_path(draft)}"]))
       expect(form.at_css('input[name="version"]')['value']).to eq(draft.reload.version)
+      expect(form.at_css('input[name="recipients_digest"]')['value'])
+        .to eq(Outgoing::RecipientResolver::Recipients.new(to: [ 'test@example.com' ], cc: []).digest)
+    end
+
+    it 'shows skipped parent lists and staging override banner when applicable' do
+      allow(Rails.env).to receive(:production?).and_return(true)
+      list.update!(identifier: 'pgsql-hackers')
+      skipped = create(:mailing_list, identifier: 'pgsql-docs', post_address: nil)
+      parent.mailing_lists = [ list, skipped ]
+
+      get confirm_draft_path(draft, version: draft.version)
+      expect(response).to be_successful
+      expect(response.body).to include('real@list.example', 'pgsql-docs')
+      expect(response.body).not_to include('dev-warning')
+
+      with_env('HACKORUM_ENV' => 'staging', 'HACKORUM_DEV_REPLY_TO' => 'stage@example.com') do
+        get confirm_draft_path(draft, version: draft.version)
+        expect(response).to be_successful
+        expect(response.body).to include('dev-warning', 'Staging mode', 'stage@example.com')
+      end
+    end
+
+    it 'returns 422 with a pending-specific message when parent is pending without leaking sent_to_address' do
+      allow(Rails.env).to receive(:production?).and_return(true)
+      parent.mailing_lists.clear
+      parent.update!(state: Message::STATE_PENDING, sent_to_address: 'secret-pending@example.org')
+
+      get confirm_draft_path(draft, version: draft.version)
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response.body).to include('waiting for confirmation by the mailing list')
+      expect(response.body).not_to include('post_address', 'secret-pending@example.org')
     end
   end
 
@@ -254,6 +285,24 @@ RSpec.describe DraftsController, type: :request do
       expect(block).to be_present
       expect(block.ancestors('form')).to be_empty
       expect(block.text).to include('fix.patch', 'Attach files', 'of 2 MB')
+    end
+
+    it 'shows resolved recipients, skipped lists, and refusal reasons in the composer' do
+      allow(Rails.env).to receive(:production?).and_return(true)
+      list.update!(identifier: 'pgsql-hackers')
+      skipped = create(:mailing_list, identifier: 'pgsql-docs', post_address: nil)
+      parent.mailing_lists = [ list, skipped ]
+
+      get edit_draft_path(draft)
+      expect(response).to be_successful
+      expect(response.body).to include('real@list.example', 'pgsql-docs')
+
+      parent.mailing_lists.clear
+      parent.update!(state: Message::STATE_PENDING, sent_to_address: 'secret-pending@example.org')
+      get edit_draft_path(draft)
+      expect(response).to be_successful
+      expect(response.body).to include('waiting for confirmation by the mailing list')
+      expect(response.body).not_to include('post_address', 'secret-pending@example.org')
     end
   end
 
@@ -287,11 +336,12 @@ RSpec.describe DraftsController, type: :request do
       create(:outgoing_draft, user: user, topic: topic,
              reply_to_message: parent, identity: identity, sender_alias: sender)
     }
+    let(:dev_digest) { Outgoing::RecipientResolver::Recipients.new(to: [ 'test@example.com' ], cc: []).digest }
 
     it 'allows inspection and editing but no send or retry for an unchanged conflict' do
       with_env('HACKORUM_DEV_REPLY_TO' => 'test@example.com') do
         expect(Gmail::SendClient).to receive(:send_raw).once.and_raise(Gmail::UncertainError)
-        post send_now_draft_path(draft), params: { version: draft.version }
+        post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: dev_digest }
         create(:message, message_id: MessageIdNormalizer.normalize(draft.reload.rfc_message_id))
 
         get drafts_path
@@ -302,7 +352,7 @@ RSpec.describe DraftsController, type: :request do
         expect(response.body).not_to include('openConfirm')
         get confirm_draft_path(draft, version: draft.version)
         expect(response).to have_http_status(:conflict)
-        post send_now_draft_path(draft), params: { version: draft.version }
+        post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: dev_digest }
         expect(response).to have_http_status(:conflict)
 
         patch draft_path(draft), params: { outgoing_draft: { body: 'edited' } }
@@ -312,36 +362,102 @@ RSpec.describe DraftsController, type: :request do
     end
 
     it 'transitions to sending and runs the job inline' do
-      expect(SendOutgoingMessageJob).to receive(:perform_now).with(draft.id, 1)
-      post send_now_draft_path(draft), params: { version: draft.version }
-      draft.reload
-      expect(draft.status).to eq('sending')
-      expect(draft.send_generation).to eq(1)
-      expect(draft.sending_started_at).not_to be_nil
+      with_env('HACKORUM_DEV_REPLY_TO' => 'test@example.com') do
+        expect(SendOutgoingMessageJob).to receive(:perform_now).with(draft.id, 1, dev_digest)
+        post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: dev_digest }
+        draft.reload
+        expect(draft.status).to eq('sending')
+        expect(draft.send_generation).to eq(1)
+        expect(draft.sending_started_at).not_to be_nil
+      end
     end
 
     it 'ignores a queued retry after reset even during a new send' do
       with_env('HACKORUM_DEV_REPLY_TO' => 'test@example.com') do
         expect(Gmail::SendClient).to receive(:send_raw).twice.and_raise(Gmail::TransientError)
-        post send_now_draft_path(draft), params: { version: draft.version }
+        post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: dev_digest }
         retry_job = enqueued_jobs.find { |job| job[:job] == SendOutgoingMessageJob }
         expect(retry_job).to be_present
 
         travel 21.minutes do
           ResetStaleSendingDraftsJob.perform_now
           expect(draft.reload).to be_idle
-          post send_now_draft_path(draft), params: { version: draft.version }
+          post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: dev_digest }
           expect(draft.reload).to be_sending
           expect { ActiveJob::Base.execute(retry_job) }.not_to change { draft.reload.attributes }
         end
       end
     end
 
+    it 'refuses with 409 when recipients_digest is missing or stale, and 422 when post_address is cleared' do
+      allow(Rails.env).to receive(:production?).and_return(true)
+      list.update!(identifier: 'pgsql-hackers')
+      parent.mailing_lists = [ list ]
+
+      get confirm_draft_path(draft, version: draft.version)
+      expect(response).to be_successful
+      form = Nokogiri::HTML(response.body).at_css(%(form[action="#{send_now_draft_path(draft)}"]))
+      confirmed_digest = form.at_css('input[name="recipients_digest"]')['value']
+
+      expect(SendOutgoingMessageJob).not_to receive(:perform_now)
+
+      # missing digest -> 409
+      post send_now_draft_path(draft), params: { version: draft.version }
+      expect(response).to have_http_status(:conflict)
+      expect(draft.reload).to be_idle
+
+      # parent gains a new postable list -> 409
+      bugs = create(:mailing_list, identifier: 'pgsql-bugs', post_address: 'bugs@list.example')
+      parent.mailing_lists << bugs
+      post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: confirmed_digest }
+      expect(response).to have_http_status(:conflict)
+      expect(draft.reload).to be_idle
+
+      # post_address changes -> 409
+      parent.mailing_lists = [ list ]
+      list.update!(post_address: 'renamed@list.example')
+      post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: confirmed_digest }
+      expect(response).to have_http_status(:conflict)
+      expect(draft.reload).to be_idle
+
+      # post_address cleared -> 422 without moving to sending
+      list.update!(post_address: nil)
+      post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: confirmed_digest }
+      expect(response).to have_http_status(:unprocessable_entity)
+      expect(draft.reload).to be_idle
+    end
+
+    it 'does not return 409 and keeps the same Message-ID on uncertain retry when attaching a list leaves To and Cc unchanged' do
+      allow(Rails.env).to receive(:production?).and_return(true)
+      list.update!(identifier: 'pgsql-hackers')
+      parent.mailing_lists = [ list ]
+
+      get confirm_draft_path(draft, version: draft.version)
+      expect(response).to be_successful
+      form = Nokogiri::HTML(response.body).at_css(%(form[action="#{send_now_draft_path(draft)}"]))
+      confirmed_digest = form.at_css('input[name="recipients_digest"]')['value']
+
+      allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::UncertainError)
+      post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: confirmed_digest }
+      expect(response).to have_http_status(:found)
+      first_id = draft.reload.rfc_message_id
+      expect(first_id).to be_present
+
+      # attaching an unpostable list leaves resolved To and Cc unchanged
+      parent.mailing_lists << create(:mailing_list, identifier: 'pgsql-docs', post_address: nil)
+      submitted_raw = nil
+      allow(Gmail::SendClient).to receive(:send_raw) { |_, raw| submitted_raw = raw; { 'id' => 'g' } }
+      post send_now_draft_path(draft), params: { version: draft.reload.version, recipients_digest: confirmed_digest }
+      expect(response).to have_http_status(:found)
+      expect(draft.reload).to be_sent
+      expect(Mail.new(submitted_raw).message_id).to eq(MessageIdNormalizer.normalize(first_id))
+    end
+
     it 'refuses without the feature and says so, the draft stays' do
       enrollment.destroy!
       expect(SendOutgoingMessageJob).not_to receive(:perform_now)
 
-      post send_now_draft_path(draft), params: { version: draft.version }
+      post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: dev_digest }
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.body).to include('may not send mail')
@@ -353,7 +469,7 @@ RSpec.describe DraftsController, type: :request do
       create(:identity, user: user, email: 'other@b', refresh_token: 'r', send_authorized_at: 1.minute.ago)
       expect(SendOutgoingMessageJob).not_to receive(:perform_now)
 
-      post send_now_draft_path(draft), params: { version: draft.version }
+      post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: dev_digest }
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.body).to include('Sending from a@b is not authorized')
@@ -362,7 +478,7 @@ RSpec.describe DraftsController, type: :request do
 
     it 'returns 409 when already sending' do
       draft.update!(status: 'sending', sending_started_at: 1.second.ago)
-      post send_now_draft_path(draft), params: { version: draft.version }
+      post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: dev_digest }
       expect(response).to have_http_status(:conflict)
       expect(response.body).to eq('Draft is already being sent.')
     end
@@ -372,7 +488,7 @@ RSpec.describe DraftsController, type: :request do
       draft.update_columns(body: 'changed elsewhere', updated_at: 1.second.from_now)
       expect(SendOutgoingMessageJob).not_to receive(:perform_now)
 
-      post send_now_draft_path(draft), params: { version: stale }
+      post send_now_draft_path(draft), params: { version: stale, recipients_digest: dev_digest }
 
       expect(response).to have_http_status(:conflict)
       expect(response.body).to eq(DraftsController::CHANGED_ELSEWHERE)
@@ -477,7 +593,10 @@ RSpec.describe DraftsController, type: :request do
         { "id" => "g" }
       end
 
-      post send_now_draft_path(draft), params: { version: draft.version }
+      with_env('HACKORUM_DEV_REPLY_TO' => 'test@example.com') do
+        digest = Outgoing::RecipientResolver.for(draft).digest
+        post send_now_draft_path(draft), params: { version: draft.version, recipients_digest: digest }
+      end
       draft.reload
       expect(draft).to be_sent
       expect(draft.sent_message_id).to be_present

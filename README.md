@@ -95,11 +95,13 @@ RAILS_AR_ENCRYPTION_SALT=
 
 Generate AR encryption values with `bin/rails runner 'puts SecureRandom.alphanumeric(32)'`.
 
-**Safety guard**: in non-production, the recipient resolver refuses to send
-when `HACKORUM_DEV_REPLY_TO` is unset, and refuses (raises) when its value
-matches any real list's `post_address`. Always point it at a personal
-mailbox you control during dev. Production uses `mailing_lists.post_address`
-directly.
+**Safety guard**: outside production (development, test, and staging with
+`HACKORUM_ENV=staging`), `HACKORUM_DEV_REPLY_TO` must parse to a single
+valid mailbox address, and the resolver refuses to send when it is unset,
+unparseable, contains multiple addresses, or matches any mailing list's
+`post_address`, `email`, or `alternate_emails`. Always point it at a
+personal mailbox you control. Production uses the parent message's mailing
+lists with a non-blank `post_address`.
 
 Drafts that get stuck in `status="sending"` for more than 10 minutes are
 auto-reset to `idle` by `ResetStaleSendingDraftsJob` (recurring every 5

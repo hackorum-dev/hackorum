@@ -767,6 +767,36 @@ RSpec.describe 'Topics show — drafts sidebar', type: :request do
     expect(items.first.css('.drafts-target').text.strip).to eq('#1')
   end
 
+  it 'renders composer recipients and skipped lists without N+1 queries across open drafts' do
+    allow(Rails.env).to receive(:production?).and_return(true)
+    list.update!(identifier: 'pgsql-hackers')
+    skipped = create(:mailing_list, identifier: 'pgsql-docs', post_address: nil)
+    topic.mailing_lists << skipped
+    parent.mailing_lists = [ list, skipped ]
+    create(:outgoing_draft, user: user, topic: topic,
+           reply_to_message: parent, identity: identity, sender_alias: sender)
+
+    base_queries = captured_queries { get topic_path(topic) }
+    expect(response).to be_successful
+    expect(response.body).to include('real@list.example', 'pgsql-docs')
+
+    3.times do |i|
+      msg = create(:message, topic: topic, subject: "Reply #{i}", mailing_lists: [ list, skipped ])
+      create(:mention, message: msg, alias: create(:alias, email: "cc#{i}@example.org", name: "User #{i}"))
+      create(:outgoing_draft, user: user, topic: topic,
+             reply_to_message: msg, identity: identity, sender_alias: sender)
+    end
+
+    more_queries = captured_queries { get topic_path(topic) }
+    expect(response).to be_successful
+    expect(response.body).to include('cc2@example.org')
+    # Preloaded mailing_lists and mentions stay constant regardless of open draft count
+    ml_queries = ->(qs) { qs.count { |sql| sql.include?('"message_mailing_lists"') } }
+    mention_queries = ->(qs) { qs.count { |sql| sql.include?('"mentions"') } }
+    expect(ml_queries.call(more_queries)).to eq(ml_queries.call(base_queries))
+    expect(mention_queries.call(more_queries)).to eq(mention_queries.call(base_queries))
+  end
+
   describe "triage sidebar block" do
     let(:topic) { create(:topic, title: "Crash in hash join") }
     let!(:run) { create(:triage_run, topic:, verdict: "confirmed_bug", impact: "high") }

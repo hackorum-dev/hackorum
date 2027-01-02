@@ -208,4 +208,16 @@ RSpec.describe "mail:check_echoes" do
       .and_return([ fetch(3, "BODY[HEADER.FIELDS (Message-ID)]", "Message-ID: <a@example.com>\r\n\r\n") ])
     expect { run_check }.to output(/matched=1/).to_stdout
   end
+
+  it "checks a multi-list send against deliveries from each list" do
+    second = create(:mailing_list, identifier: "pgsql-bugs", email: "pgsql-bugs@lists.postgresql.org",
+                    post_address: "bugs@example.org")
+    sent.mailing_lists << second
+    sent.update_columns(sent_to_address: "user@example.org, #{second.post_address}, #{list.post_address}")
+    mails[3] = delivery(to: "#{list.email}, #{second.email}", list: "pgsql-hackers")
+    mails[4] = delivery(to: "#{list.email}, #{second.email}", list: "pgsql-bugs")
+
+    expect { run_check("enforce") }.to output(/sends=1 checked=2 matched=1/).to_stdout
+    expect { run_check("log") }.to output(/sends=1 checked=2 matched=1/).to_stdout
+  end
 end

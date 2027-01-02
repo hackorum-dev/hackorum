@@ -11,6 +11,8 @@ class SendOutgoingMessageJob < ApplicationJob
   UNREADABLE = "The stored authorization can not be read any more. Please authorize sending again in the settings."
   UNCERTAIN = "Could not confirm whether Gmail accepted the mail."
   GAVE_UP = "Google had a problem and all attempts failed."
+  RECIPIENTS_CHANGED = "Recipients changed after confirmation. Reload the composer and confirm again."
+  RECIPIENTS_UNCONFIRMED = "Recipients could not be verified against confirmation. Reload the composer and confirm again."
 
   NOT_SENT = "The mail was not sent."
   IN_DOUBT = "The mail may have gone out, check the list before sending again."
@@ -18,13 +20,14 @@ class SendOutgoingMessageJob < ApplicationJob
   queue_as :default
 
   retry_on Gmail::TransientError, wait: :polynomially_longer, attempts: 5 do |job, error|
-    OutgoingDraft.with_send_lock(*job.arguments) do |draft|
+    draft_id, generation = job.arguments
+    OutgoingDraft.with_send_lock(draft_id, generation || 0) do |draft|
       job.fail_draft(draft, GAVE_UP, error)
     end
   end
 
   # Jobs queued before the migration have generation zero.
-  def perform(draft_id, generation = 0)
+  def perform(draft_id, generation = 0, recipients_digest = nil)
     OutgoingDraft.with_send_lock(draft_id, generation) do |draft|
       if generation.zero? && draft.rfc_message_id.present?
         next self.class.reopen(draft, UNCERTAIN)
@@ -35,9 +38,9 @@ class SendOutgoingMessageJob < ApplicationJob
         current.update_columns(send_generation: generation + 1)
         current
       end
-      send_draft(claimed) if claimed
+      send_draft(claimed, recipients_digest) if claimed
     rescue Gmail::TransientError
-      self.arguments = [ draft_id, generation + 1 ]
+      self.arguments = [ draft_id, generation + 1, recipients_digest ]
       raise
     end
   end
@@ -53,13 +56,13 @@ class SendOutgoingMessageJob < ApplicationJob
   def self.reopen(draft, message)
     OutgoingAttempt.synchronize do
       attempt = OutgoingAttempt.latest(draft) if draft.rfc_message_id.present?
-      if attempt&.accepted_at && attempt.unchanged?(draft)
-        next Outgoing::Completion.call(draft, Outgoing::MessageBuilder.build(draft), attempt)
+      if attempt&.proven? && attempt.unedited?(draft)
+        next Outgoing::Completion.call(draft, nil, attempt)
       end
 
       draft.with_current_send do |current|
         if attempt && attempt.unchanged?(current) && OutgoingAttempt.messages(current.rfc_message_id).exists?
-          attempt.proven? ? current.finish_send! : current.hold_for_inspection!
+          current.hold_for_inspection!
           next
         end
         outcome = current.rfc_message_id.present? ? IN_DOUBT : NOT_SENT
@@ -70,8 +73,17 @@ class SendOutgoingMessageJob < ApplicationJob
 
   private
 
-  def send_draft(draft)
+  def send_draft(draft, recipients_digest)
     ActiveSupport::Notifications.instrument("outgoing.send.attempt", draft_id: draft.id)
+
+    if draft.rfc_message_id.present?
+      previous = OutgoingAttempt.latest(draft)
+      if previous&.proven? && previous.unedited?(draft)
+        return Outgoing::Completion.call(draft, nil, previous)
+      end
+    end
+
+    verified_recipients!(draft, recipients_digest)
 
     correct_sender = draft.user.sender_alias_for(draft.sender_alias.email)
     if correct_sender && correct_sender.id != draft.sender_alias_id
@@ -87,23 +99,28 @@ class SendOutgoingMessageJob < ApplicationJob
     end
 
     rfc = Outgoing::MessageBuilder.build(draft)
+    verify_built_recipients!(rfc, recipients_digest)
     if draft.rfc_message_id.present?
       previous = OutgoingAttempt.latest(draft)
       if previous&.send_digest == OutgoingAttempt.digest(draft, rfc)
-        return Outgoing::Completion.call(draft, rfc, previous) if previous.proven?
+        return Outgoing::Completion.call(draft, nil, previous) if previous.proven?
       else
         rfc = Outgoing::MessageBuilder.build(draft, message_id: Outgoing::MessageBuilder.new_message_id)
+        verify_built_recipients!(rfc, recipients_digest)
       end
     end
 
     4.times do
       attempt = OutgoingAttempt.prepare(draft, rfc)
-      result = deliver(draft, rfc, attempt)
+      result = deliver(draft, rfc, attempt, recipients_digest)
       case result
-      when :collision
+      in :collision
         rfc = Outgoing::MessageBuilder.build(draft, message_id: Outgoing::MessageBuilder.new_message_id)
-      when OutgoingAttempt
-        return Outgoing::Completion.call(draft, rfc, result)
+        verify_built_recipients!(rfc, recipients_digest)
+      in [ :sent, accepted ]
+        return Outgoing::Completion.call(draft, rfc, accepted)
+      in [ :recovered, previous ]
+        return Outgoing::Completion.call(draft, nil, previous)
       else
         return
       end
@@ -111,6 +128,8 @@ class SendOutgoingMessageJob < ApplicationJob
     raise Gmail::TransientError, "could not allocate a Message-ID"
   rescue OutgoingDraft::NotSendable => e
     fail_draft(draft, e.message, e)
+  rescue Outgoing::RecipientResolver::Error => e
+    fail_draft(draft, Outgoing::RecipientResolver.user_message(e), e)
   rescue UnreadableGrant => e
     fail_draft(draft, UNREADABLE, e)
   rescue Gmail::AuthRevokedError => e
@@ -125,17 +144,41 @@ class SendOutgoingMessageJob < ApplicationJob
     fail_draft(draft, e.is_a?(Gmail::ScopeError) ? MISSING_SCOPE : NOT_ACCEPTED, e)
   end
 
-  def deliver(draft, rfc, attempt)
+  def verified_recipients!(draft, recipients_digest)
+    raise OutgoingDraft::NotSendable, RECIPIENTS_UNCONFIRMED if recipients_digest.blank?
+
+    recipients = OutgoingDraft.uncached do
+      draft.reply_to_message.reload
+      Outgoing::RecipientResolver.for(draft)
+    end
+    unless ActiveSupport::SecurityUtils.secure_compare(recipients.digest, recipients_digest.to_s)
+      raise OutgoingDraft::NotSendable, RECIPIENTS_CHANGED
+    end
+    recipients
+  rescue Outgoing::RecipientResolver::Error => e
+    raise OutgoingDraft::NotSendable, Outgoing::RecipientResolver.user_message(e)
+  end
+
+  def verify_built_recipients!(rfc, recipients_digest)
+    return unless rfc.recipients
+
+    unless ActiveSupport::SecurityUtils.secure_compare(rfc.recipients.digest, recipients_digest.to_s)
+      raise OutgoingDraft::NotSendable, RECIPIENTS_CHANGED
+    end
+  end
+
+  def deliver(draft, rfc, attempt, recipients_digest)
     rejected = nil
     identity = nil
     begin
       3.times do
+        verified_recipients!(draft, recipients_digest)
         identity = ready_identity(draft, rejected)
-        result = hand_over(draft, rfc, identity, attempt)
+        result = hand_over(draft, rfc, identity, attempt, recipients_digest)
         case result
         when :changed then next
         when :collision then return :collision
-        when OutgoingAttempt then return result
+        when Array then return result
         else return
         end
       end
@@ -150,7 +193,7 @@ class SendOutgoingMessageJob < ApplicationJob
 
   # A stored message id means that gmail may have the mail, a duplicate send then
   # carries the same id. A refusal is only about this attempt, not an earlier one.
-  def hand_over(draft, rfc, identity, attempt)
+  def hand_over(draft, rfc, identity, attempt, recipients_digest)
     previous_id = draft.rfc_message_id
     ready = OutgoingAttempt.synchronize do
       draft.with_current_send do |current|
@@ -159,16 +202,19 @@ class SendOutgoingMessageJob < ApplicationJob
         if previous_id.present? && !previous
           OutgoingAttempt.create!(draft_id: current.id, rfc_message_id: MessageIdNormalizer.normalize(previous_id))
         end
+        if previous&.proven? && previous.unedited?(current)
+          next [ :recovered, previous ]
+        end
         if previous && previous.send_digest == attempt.send_digest && previous.rfc_message_id == attempt.rfc_message_id
           if OutgoingAttempt.messages(rfc.message_id).exists?
-            previous.proven? ? current.finish_send! : current.hold_for_inspection!
+            current.hold_for_inspection!
             next
           end
-          next previous if previous.proven?
         elsif OutgoingAttempt.for_id(rfc.message_id).exists? || OutgoingAttempt.messages(rfc.message_id).exists?
           next :collision
         end
 
+        verified_recipients!(current, recipients_digest)
         next :changed unless still_authorized?(current, identity)
         current.update_columns(rfc_message_id: rfc.message_id)
         attempt.update!(submitted_at: Time.current)
@@ -180,12 +226,12 @@ class SendOutgoingMessageJob < ApplicationJob
     begin
       Gmail::SendClient.send_raw(identity, rfc.encoded)
     rescue Gmail::PermanentError, Gmail::TransientError
-      return attempt unless attempt.refuse!(draft, previous_id)
+      return [ :sent, attempt ] unless attempt.refuse!(draft, previous_id)
       draft.rfc_message_id = previous_id
       raise
     end
     OutgoingAttempt.synchronize { attempt.update_columns(accepted_at: Time.current, identity_id: identity.id) }
-    attempt
+    [ :sent, attempt ]
   end
 
   # A disconnect or merge may hold the draft lock. Recheck after waiting

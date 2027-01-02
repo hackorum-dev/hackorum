@@ -84,6 +84,16 @@
   word-break: break-word;
 }
 
+.confirm-modal .confirm-skipped-lists {
+  margin: var(--spacing-2) 0;
+  padding: var(--spacing-2) var(--spacing-3);
+  background: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  border: var(--border-width) solid var(--color-warning);
+  border-radius: var(--border-radius-md);
+  font-size: var(--font-size-sm);
+}
+
 .confirm-modal .confirm-via {
   margin: 0 0 var(--spacing-2);
   color: var(--color-warning-text);

@@ -19,16 +19,19 @@ RSpec.describe SendOutgoingMessageJob do
            status: 'sending', sending_started_at: 1.second.ago)
   }
 
+  let(:recipients) { Outgoing::RecipientResolver::Recipients.new(to: [ "to@x" ], cc: []) }
+  let(:recipients_digest) { recipients.digest }
   let(:builder_result) {
     Outgoing::MessageBuilder::Result.new(
       encoded: "In-Reply-To: <parent@x>\r\n\r\nhello", message_id: "<m@x>",
-      subject: "Re: hi", recipient: "to@x")
+      subject: "Re: hi", recipient: "to@x", recipients: recipients)
   }
 
   let!(:enrollment) { create(:user_feature, user: user, feature: 'email_sending') }
 
   before do
     draft
+    allow(Outgoing::RecipientResolver).to receive(:for).and_return(recipients)
     allow(Outgoing::MessageBuilder).to receive(:build).and_return(builder_result)
   end
 
@@ -40,7 +43,7 @@ RSpec.describe SendOutgoingMessageJob do
       raise ActiveRecord::Deadlocked if attempts == 1
       original.call(*args)
     end
-    described_class.perform_now(draft.id)
+    described_class.perform_now(draft.id, 0, recipients_digest)
     expect(attempts).to eq(2)
     expect(sender.reload.sender_count).to eq(1)
   end
@@ -54,7 +57,7 @@ RSpec.describe SendOutgoingMessageJob do
       raise ActiveRecord::Deadlocked if attempts == 1
     end
 
-    expect { described_class.perform_now(draft.id) }.to change(Message, :count).by(1)
+    expect { described_class.perform_now(draft.id, 0, recipients_digest) }.to change(Message, :count).by(1)
     expect(attempts).to eq(2)
     expect(draft.reload).to be_sent
     expect(draft.sent_message).to be_pending
@@ -65,7 +68,7 @@ RSpec.describe SendOutgoingMessageJob do
   it 'stops after three completion retries and keeps the id for stale recovery' do
     expect(Gmail::SendClient).to receive(:send_raw).once
     expect(Message).to receive(:create!).exactly(4).times.and_raise(ActiveRecord::Deadlocked)
-    expect { described_class.perform_now(draft.id) }.to raise_error(ActiveRecord::Deadlocked)
+    expect { described_class.perform_now(draft.id, 0, recipients_digest) }.to raise_error(ActiveRecord::Deadlocked)
     expect(draft.reload).to have_attributes(status: 'sending', rfc_message_id: builder_result.message_id)
   end
 
@@ -73,14 +76,14 @@ RSpec.describe SendOutgoingMessageJob do
     target = create(:topic)
     create(:message, topic: target)
     allow(Outgoing::MessageBuilder).to receive(:build).and_call_original
-    allow(Outgoing::RecipientResolver).to receive(:for).and_return(
-      Outgoing::RecipientResolver::Recipients.new(to: [ 'test@example.com' ], cc: []))
+    merge_recipients = Outgoing::RecipientResolver::Recipients.new(to: [ 'test@example.com' ], cc: [])
+    allow(Outgoing::RecipientResolver).to receive(:for).and_return(merge_recipients)
     expect(Gmail::SendClient).to receive(:send_raw).once do
       merge = TopicMergeService.new(source_topic: topic, target_topic: target, merged_by: nil, automatic: true)
       expect(merge.call.success?).to be(true)
     end
 
-    queries = captured_queries { described_class.perform_now(draft.id) }
+    queries = captured_queries { described_class.perform_now(draft.id, 0, merge_recipients.digest) }
     expect(draft.reload).to be_sent
     expect(draft.sent_message.topic_id).to eq(target.id)
     completion = queries.drop_while { |sql| !sql.match?(/FROM "users".*FOR SHARE/) }
@@ -105,7 +108,7 @@ RSpec.describe SendOutgoingMessageJob do
           raise error if error
           { 'id' => 'ok' }
         end
-        perform_enqueued_jobs { described_class.perform_later(draft.id, 1) }
+        perform_enqueued_jobs { described_class.perform_later(draft.id, 1, recipients_digest) }
         expect(draft.reload).to have_attributes(status: 'sending', send_generation: 3,
                                                rfc_message_id: '<new@x>', last_send_error: nil)
         expect(Message.where(message_id: '<m@x>')).to be_empty
@@ -116,7 +119,7 @@ RSpec.describe SendOutgoingMessageJob do
       create(:draft_attachment, outgoing_draft: draft, file_name: 'a.txt', content: 'sent')
       id = draft.id
       expect(Gmail::SendClient).to receive(:send_raw) { draft.destroy! }
-      described_class.perform_now(id, 1)
+      described_class.perform_now(id, 1, recipients_digest)
       expect(OutgoingDraft.exists?(id)).to be(false)
       expect(Message.find_by!(message_id: '<m@x>').attachments.sole.decoded_body).to eq('sent')
     end
@@ -124,8 +127,8 @@ RSpec.describe SendOutgoingMessageJob do
     [ :unchanged, :body, :files, :recipient ].each do |change|
       it "rechecks the idle draft on late success (#{change})" do
         allow(Outgoing::MessageBuilder).to receive(:build).and_call_original
-        recipients = Outgoing::RecipientResolver::Recipients.new(to: [ 'test@example.com' ], cc: [])
-        allow(Outgoing::RecipientResolver).to receive(:for).and_return(recipients)
+        initial_recipients = Outgoing::RecipientResolver::Recipients.new(to: [ 'test@example.com' ], cc: [])
+        allow(Outgoing::RecipientResolver).to receive(:for).and_return(initial_recipients)
         expect(Gmail::SendClient).to receive(:send_raw) do
           reset_send
           case change
@@ -138,10 +141,11 @@ RSpec.describe SendOutgoingMessageJob do
           end
           { 'id' => 'ok' }
         end
-        described_class.perform_now(draft.id, 1)
-        if change == :unchanged
+        described_class.perform_now(draft.id, 1, initial_recipients.digest)
+        if change == :unchanged || change == :recipient
           expect(draft.reload).to be_sent
           expect(draft.sent_message).to be_pending
+          expect(draft.sent_message.sent_to_address).to eq('test@example.com')
         else
           expect(draft.reload).to be_idle
           expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
@@ -161,14 +165,14 @@ RSpec.describe SendOutgoingMessageJob do
         expect(other.exec_params('SELECT pg_try_advisory_lock($1, $2)', [ a, b ]).getvalue(0, 0)).to eq('f')
       end
     end
-    described_class.perform_now(draft.id)
+    described_class.perform_now(draft.id, 0, recipients_digest)
     expect(draft.reload).to be_sent
   end
 
   it 'does not submit a replayed job after interruption at Gmail' do
     expect(Gmail::SendClient).to receive(:send_raw).once.and_raise('interrupted')
-    expect { described_class.perform_now(draft.id) }.to raise_error('interrupted')
-    described_class.perform_now(draft.id)
+    expect { described_class.perform_now(draft.id, 0, recipients_digest) }.to raise_error('interrupted')
+    described_class.perform_now(draft.id, 0, recipients_digest)
     expect(draft.reload).to be_sending
     travel 21.minutes do
       ResetStaleSendingDraftsJob.perform_now
@@ -189,7 +193,7 @@ RSpec.describe SendOutgoingMessageJob do
       res.reading_body(io, req.response_body_permitted?) { }
       res
     end
-    expect { described_class.perform_now(draft.id) }.not_to have_enqueued_job(described_class)
+    expect { described_class.perform_now(draft.id, 0, recipients_digest) }.not_to have_enqueued_job(described_class)
     expect(draft.reload.sending_started_at).to be_nil
     expect(draft).to be_idle
     expect(draft.rfc_message_id).to eq(builder_result.message_id)
@@ -201,7 +205,7 @@ RSpec.describe SendOutgoingMessageJob do
     allow(Net::HTTP).to receive(:start).and_yield(http)
     expect(http).to receive(:request).twice.and_return(double(code: '429', body: ''), double(code: '403', body: ''))
 
-    perform_enqueued_jobs { described_class.perform_later(draft.id) }
+    perform_enqueued_jobs { described_class.perform_later(draft.id, 0, recipients_digest) }
 
     expect(draft.reload.rfc_message_id).to be_nil
     expect(draft.last_send_error).to end_with(described_class::NOT_SENT)
@@ -217,14 +221,14 @@ RSpec.describe SendOutgoingMessageJob do
 
   it 'keeps earlier uncertainty after repeated rate limits' do
     allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::UncertainError)
-    described_class.perform_now(draft.id)
+    described_class.perform_now(draft.id, 0, recipients_digest)
     draft.reload.update!(status: "sending", send_generation: 2)
     allow(Gmail::SendClient).to receive(:send_raw).and_call_original
     http = double('Net::HTTP')
     allow(Net::HTTP).to receive(:start).and_yield(http)
     expect(http).to receive(:request).exactly(5).times.and_return(double(code: '429', body: ''))
 
-    perform_enqueued_jobs { described_class.perform_later(draft.id, draft.send_generation) }
+    perform_enqueued_jobs { described_class.perform_later(draft.id, draft.send_generation, recipients_digest) }
 
     expect(draft.reload.rfc_message_id).to eq(builder_result.message_id)
     expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
@@ -235,7 +239,7 @@ RSpec.describe SendOutgoingMessageJob do
            content_type: 'text/x-diff', content: "diff --git a/x b/x\n+ok\n")
     allow(Gmail::SendClient).to receive(:send_raw).and_return({ "id" => "g" })
 
-    described_class.new.perform(draft.id)
+    described_class.new.perform(draft.id, 0, recipients_digest)
 
     msg = Message.find_by!(message_id: '<m@x>')
     expect(msg.attachments.map { |a| [ a.file_name, a.content_type, a.decoded_body ] })
@@ -248,7 +252,7 @@ RSpec.describe SendOutgoingMessageJob do
     allow(Gmail::SendClient).to receive(:send_raw).and_return({ "id" => "g" })
 
     expect {
-      described_class.new.perform(draft.id)
+      described_class.new.perform(draft.id, 0, recipients_digest)
     }.to change(Message, :count).by(1)
      .and change(OutgoingDraft, :count).by(0)
 
@@ -281,7 +285,7 @@ RSpec.describe SendOutgoingMessageJob do
     allow(Outgoing::MessageBuilder).to receive(:build).and_return(builder_result)
     allow(Gmail::SendClient).to receive(:send_raw).and_return({ "id" => "g" })
 
-    described_class.new.perform(draft.id)
+    described_class.new.perform(draft.id, 0, recipients_digest)
 
     draft.reload
     expect(draft.sender_alias_id).to eq(sender.id)
@@ -292,14 +296,14 @@ RSpec.describe SendOutgoingMessageJob do
   it 'no-ops if the draft is already sent' do
     draft.update_columns(status: 'sent', sent_at: 1.minute.ago)
     expect(Gmail::SendClient).not_to receive(:send_raw)
-    described_class.new.perform(draft.id)
+    described_class.new.perform(draft.id, 0, recipients_digest)
   end
 
   it 'on PermanentError persists the error, resets to idle, drops the message id, keeps attachments', :aggregate_failures do
     create(:draft_attachment, outgoing_draft: draft)
     allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::PermanentError, 'bad request')
     expect {
-      expect { described_class.new.perform(draft.id) }.not_to change(Attachment, :count)
+      expect { described_class.new.perform(draft.id, 0, recipients_digest) }.not_to change(Attachment, :count)
     }.not_to change(Message, :count)
     draft.reload
     expect(draft).to be_idle
@@ -312,7 +316,7 @@ RSpec.describe SendOutgoingMessageJob do
   it 'does NOT revoke identity tokens on ScopeError (insufficient scope)' do
     allow(Gmail::SendClient).to receive(:send_raw)
       .and_raise(Gmail::ScopeError, 'insufficient authentication scopes')
-    described_class.new.perform(draft.id)
+    described_class.new.perform(draft.id, 0, recipients_digest)
     identity.reload
     expect(identity.send_revoked_at).to be_nil
     expect(identity.refresh_token).to eq('r')
@@ -325,13 +329,13 @@ RSpec.describe SendOutgoingMessageJob do
   [ Gmail::PermanentError, Gmail::ScopeError, Gmail::UnauthorizedError ].each do |refusal|
     it "keeps the message id and the doubt when #{refusal} follows an uncertain send" do
       allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::UncertainError, 'down')
-      described_class.new.perform(draft.id)
+      described_class.new.perform(draft.id, 0, recipients_digest)
       first = draft.reload.rfc_message_id
       expect(first).to be_present
       draft.update!(status: 'sending', send_generation: draft.send_generation + 1)
       allow(Gmail::SendClient).to receive(:send_raw).and_raise(refusal, 'no')
       allow(OAuth::TokenRefresher).to receive(:call) { |login| login.update!(access_token: 'new') }
-      described_class.new.perform(draft.id, draft.send_generation)
+      described_class.new.perform(draft.id, draft.send_generation, recipients_digest)
       expect(draft.reload).to be_idle
       expect(draft.rfc_message_id).to eq(first)
       expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
@@ -344,14 +348,14 @@ RSpec.describe SendOutgoingMessageJob do
       expect(draft.reload.rfc_message_id).to eq(builder_result.message_id)
       raise Gmail::TransientError, 'down'
     end
-    expect { described_class.new.perform(draft.id) }.to raise_error(Gmail::TransientError)
+    expect { described_class.new.perform(draft.id, 0, recipients_digest) }.to raise_error(Gmail::TransientError)
     expect(draft.reload.rfc_message_id).to be_nil
   end
 
   it 'does not retry an uncertain send, keeps the message id' do
     allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::UncertainError, 'reset')
     expect {
-      described_class.new.perform(draft.id)
+      described_class.new.perform(draft.id, 0, recipients_digest)
     }.not_to change(Message, :count)
     draft.reload
     expect(draft).to be_idle
@@ -364,7 +368,7 @@ RSpec.describe SendOutgoingMessageJob do
     allow(Net::HTTP).to receive(:start).and_yield(http)
     expect(http).to receive(:request).once.and_return(double(code: '503', body: 'down'))
 
-    expect { described_class.perform_now(draft.id) }.not_to have_enqueued_job(described_class)
+    expect { described_class.perform_now(draft.id, 0, recipients_digest) }.not_to have_enqueued_job(described_class)
     expect(draft.reload).to be_idle
     expect(draft.rfc_message_id).to eq(builder_result.message_id)
     expect(draft.last_send_error).to include(described_class::IN_DOUBT)
@@ -373,7 +377,7 @@ RSpec.describe SendOutgoingMessageJob do
   it 'lets TransientError propagate so ActiveJob can retry' do
     allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::TransientError, 'down')
     expect {
-      expect { described_class.new.perform(draft.id) }.to raise_error(Gmail::TransientError)
+      expect { described_class.new.perform(draft.id, 0, recipients_digest) }.to raise_error(Gmail::TransientError)
     }.not_to change(Message, :count)
   end
 
@@ -381,7 +385,7 @@ RSpec.describe SendOutgoingMessageJob do
     id = draft.id
     draft.destroy!
     expect(Gmail::SendClient).not_to receive(:send_raw)
-    expect { described_class.new.perform(id) }.not_to raise_error
+    expect { described_class.new.perform(id, 0, recipients_digest) }.not_to raise_error
   end
 
   describe 'conditions and tokens' do
@@ -399,7 +403,7 @@ RSpec.describe SendOutgoingMessageJob do
     end
 
     def stored = Identity.find(identity.id)
-    def perform = described_class.new.perform(draft.id)
+    def perform = described_class.new.perform(draft.id, 0, recipients_digest)
 
     before do
       stub_const('ENV', ENV.to_h.merge('GOOGLE_CLIENT_ID' => 'id', 'GOOGLE_CLIENT_SECRET' => 'secret'))
@@ -431,7 +435,7 @@ RSpec.describe SendOutgoingMessageJob do
       OutgoingAttempt.prepare(draft, builder_result).save!
       during_draft_lock_wait { elsewhere("DELETE FROM user_features") }
 
-      described_class.new.perform(draft.id, 1)
+      described_class.new.perform(draft.id, 1, recipients_digest)
 
       expect(Gmail::SendClient).not_to have_received(:send_raw)
       expect(draft.reload).to have_attributes(status: 'idle', rfc_message_id: builder_result.message_id)
@@ -656,7 +660,7 @@ RSpec.describe SendOutgoingMessageJob do
     it 'opens the draft again after exhausting retries without a possible send' do
       allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::TransientError, 'down')
 
-      perform_enqueued_jobs { described_class.perform_later(draft.id) }
+      perform_enqueued_jobs { described_class.perform_later(draft.id, 0, recipients_digest) }
 
       expect(Gmail::SendClient).to have_received(:send_raw).exactly(5).times
       expect(draft.reload).to have_attributes(status: 'idle', sending_started_at: nil,
@@ -669,7 +673,7 @@ RSpec.describe SendOutgoingMessageJob do
       identity.update!(access_token: nil)
       token_answer(503, {})
 
-      perform_enqueued_jobs { described_class.perform_later(draft.id) }
+      perform_enqueued_jobs { described_class.perform_later(draft.id, 0, recipients_digest) }
 
       expect(OAuth::GoogleHttp).to have_received(:post_form).exactly(5).times
       expect_not_sent(described_class::GAVE_UP)
@@ -679,7 +683,7 @@ RSpec.describe SendOutgoingMessageJob do
       draft.update_columns(rfc_message_id: '<old@x>', send_generation: 1)
       enrollment.destroy!
 
-      described_class.new.perform(draft.id, draft.send_generation)
+      described_class.new.perform(draft.id, draft.send_generation, recipients_digest)
 
       expect(draft.reload.last_send_error).to include('may not send mail').and end_with(described_class::IN_DOUBT)
       expect(draft.rfc_message_id).to eq('<old@x>')
@@ -707,7 +711,7 @@ RSpec.describe SendOutgoingMessageJob do
       create(:draft_attachment, outgoing_draft: draft, file_name: 'fix.patch',
              content_type: 'text/x-diff', content: "diff --git a/x b/x\n+ok\n")
 
-      described_class.new.perform(draft.id)
+      described_class.new.perform(draft.id, 0, recipients_digest)
 
       msg = Message.find_by!(message_id: '<m@x>')
       events = FeedEvent.where(message_id: msg.id).order(:id)
@@ -720,11 +724,11 @@ RSpec.describe SendOutgoingMessageJob do
       let(:builder_result) {
         Outgoing::MessageBuilder::Result.new(
           encoded: "Subject: Re: hi\r\nIn-Reply-To: <parent@x>\r\n\r\nhello", message_id: "echoed@x",
-          subject: "Re: hi", recipient: list.post_address)
+          subject: "Re: hi", recipient: list.post_address, recipients: recipients)
       }
 
       it 'records nothing more' do
-        described_class.new.perform(draft.id)
+        described_class.new.perform(draft.id, 0, recipients_digest)
         msg = Message.find_by!(message_id: 'echoed@x')
         echo = <<~EML
           From: Alice <a@b>
@@ -747,11 +751,140 @@ RSpec.describe SendOutgoingMessageJob do
       allow(FeedEvent).to receive(:insert_all).and_raise(ActiveRecord::StatementInvalid, 'boom')
       allow(Rails.logger).to receive(:warn)
 
-      described_class.new.perform(draft.id)
+      described_class.new.perform(draft.id, 0, recipients_digest)
 
       expect(Message.find_by!(message_id: '<m@x>')).to be_pending
       expect(draft.reload.status).to eq(OutgoingDraft::STATUS_SENT)
       expect(Rails.logger).to have_received(:warn).with(/message\.received/)
+    end
+  end
+
+  describe 'recipient verification and resolver errors' do
+    before do
+      allow(Rails.env).to receive(:production?).and_return(true)
+      allow(Outgoing::RecipientResolver).to receive(:for).and_call_original
+      allow(Outgoing::MessageBuilder).to receive(:build).and_call_original
+      list.update!(identifier: 'pgsql-hackers')
+      parent.mailing_lists = [ list ]
+    end
+
+    def confirmed_digest
+      Outgoing::RecipientResolver.for(draft.reload).digest
+    end
+
+    it 'reopens as idle with NOT_SENT when post_address is cleared or recipients change before attempt 1' do
+      digest = confirmed_digest
+      list.update!(post_address: nil)
+      expect(Gmail::SendClient).not_to receive(:send_raw)
+
+      described_class.perform_now(draft.id, draft.send_generation, digest)
+
+      expect(draft.reload).to have_attributes(status: 'idle', sending_started_at: nil, rfc_message_id: nil)
+      expect(draft.last_send_error).to include('post_address', described_class::NOT_SENT)
+
+      list.update!(post_address: 'other@example.com')
+      draft.update!(status: 'sending', send_generation: draft.send_generation + 1, sending_started_at: Time.current, last_send_error: nil)
+      described_class.perform_now(draft.id, draft.send_generation, digest)
+
+      expect(draft.reload).to have_attributes(status: 'idle', sending_started_at: nil, rfc_message_id: nil)
+      expect(draft.last_send_error).to include(described_class::RECIPIENTS_CHANGED, described_class::NOT_SENT)
+    end
+
+    it 'reopens cleanly on a refused 429 retry when parent loses post_address or gains a list before retry' do
+      digest = confirmed_digest
+      http = double('Net::HTTP')
+      allow(Net::HTTP).to receive(:start).and_yield(http)
+      expect(http).to receive(:request).once do
+        list.update!(post_address: nil)
+        double(code: '429', body: '')
+      end
+
+      perform_enqueued_jobs { described_class.perform_later(draft.id, draft.send_generation, digest) }
+
+      expect(draft.reload).to have_attributes(status: 'idle', sending_started_at: nil, rfc_message_id: nil)
+      expect(draft.last_send_error).to include('post_address', described_class::NOT_SENT)
+    end
+
+    it 'reopens cleanly before handover when recipients change during a token refresh' do
+      digest = confirmed_digest
+      identity.update!(access_token: nil)
+      stub_const('ENV', ENV.to_h.merge('GOOGLE_CLIENT_ID' => 'id', 'GOOGLE_CLIENT_SECRET' => 'secret'))
+      allow(OAuth::GoogleHttp).to receive(:post_form) do
+        bugs = create(:mailing_list, identifier: 'pgsql-bugs', post_address: 'bugs@example.com')
+        parent.mailing_lists << bugs
+        double('Net::HTTPResponse', code: '200', body: { access_token: 'new', expires_in: 3600 }.to_json)
+      end
+      expect(Gmail::SendClient).not_to receive(:send_raw)
+
+      ActiveRecord::Base.cache { described_class.perform_now(draft.id, draft.send_generation, digest) }
+
+      expect(draft.reload).to have_attributes(status: 'idle', sending_started_at: nil, rfc_message_id: nil)
+      expect(draft.last_send_error).to include(described_class::RECIPIENTS_CHANGED, described_class::NOT_SENT)
+    end
+
+    it 'reopens cleanly before a 401 retry handover when post_address is cleared after the first 401' do
+      digest = confirmed_digest
+      stub_const('ENV', ENV.to_h.merge('GOOGLE_CLIENT_ID' => 'id', 'GOOGLE_CLIENT_SECRET' => 'secret'))
+      expect(OAuth::GoogleHttp).not_to receive(:post_form)
+      expect(Gmail::SendClient).to receive(:send_raw).once do
+        list.update!(post_address: nil)
+        raise Gmail::UnauthorizedError, 'expired'
+      end
+
+      described_class.perform_now(draft.id, draft.send_generation, digest)
+
+      expect(draft.reload).to have_attributes(status: 'idle', sending_started_at: nil, rfc_message_id: nil)
+      expect(draft.last_send_error).to include('post_address', described_class::NOT_SENT)
+    end
+
+    it 'preserves recipient display names on the pending message after a 401 retry' do
+      parent.update!(sender: create(:alias, name: 'Bob Jones', email: 'Bob@X.example'))
+      digest = confirmed_digest
+      calls = 0
+      allow(OAuth::TokenRefresher).to receive(:call) do |login|
+        login.update!(access_token: 'refreshed-token', access_token_expires_at: 1.hour.from_now)
+      end
+      allow(Gmail::SendClient).to receive(:send_raw) do
+        calls += 1
+        raise Gmail::UnauthorizedError, '401' if calls == 1
+        { 'id' => 'g' }
+      end
+
+      described_class.perform_now(draft.id, draft.send_generation, digest)
+
+      expect(calls).to eq(2)
+      expect(draft.reload).to be_sent
+      expect(draft.sent_message.sent_to_address).to eq("Bob Jones <Bob@X.example>, #{list.post_address}")
+    end
+
+    it 'reopens a pre-deploy 2-argument retry without sending even when valid parent recipients resolve' do
+      other = create(:mailing_list, identifier: 'pgsql-bugs', post_address: 'bugs@example.com')
+      topic.mailing_lists << other
+      parent.mailing_lists = [ other ]
+      draft.update!(send_generation: 1)
+      expect(Gmail::SendClient).not_to receive(:send_raw)
+
+      described_class.perform_now(draft.id, 1)
+
+      expect(draft.reload).to have_attributes(status: 'idle', sending_started_at: nil, rfc_message_id: nil)
+      expect(draft.last_send_error).to include(described_class::RECIPIENTS_UNCONFIRMED, described_class::NOT_SENT)
+    end
+
+    it 'keeps rfc_message_id and IN_DOUBT when recipient mismatch or error follows an earlier uncertain handover' do
+      digest = confirmed_digest
+      allow(Gmail::SendClient).to receive(:send_raw).and_raise(Gmail::UncertainError, 'down')
+      described_class.perform_now(draft.id, draft.send_generation, digest)
+      first_id = draft.reload.rfc_message_id
+      expect(first_id).to be_present
+
+      list.update!(post_address: nil)
+      draft.update!(status: 'sending', send_generation: draft.send_generation + 1, sending_started_at: Time.current, last_send_error: nil)
+      expect(Gmail::SendClient).not_to receive(:send_raw)
+
+      described_class.perform_now(draft.id, draft.send_generation, digest)
+
+      expect(draft.reload).to have_attributes(status: 'idle', sending_started_at: nil, rfc_message_id: first_id)
+      expect(draft.last_send_error).to include('post_address', described_class::IN_DOUBT)
     end
   end
 end

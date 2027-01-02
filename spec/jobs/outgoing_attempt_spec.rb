@@ -22,14 +22,14 @@ RSpec.describe SendOutgoingMessageJob, "submission records" do
     end
   end
 
-  def run_job
-    described_class.perform_now(draft.id, draft.reload.send_generation)
+  def run_job(digest = recipients.digest)
+    described_class.perform_now(draft.id, draft.reload.send_generation, digest)
     draft.reload
   end
 
-  def retry_send
+  def retry_send(digest = recipients.digest)
     draft.update!(status: "sending", sending_started_at: Time.current, send_generation: draft.send_generation + 1)
-    run_job
+    run_job(digest)
   end
 
   def incoming(raw, mode = "log", dkim: "example.com", failed: false)
@@ -296,7 +296,7 @@ RSpec.describe SendOutgoingMessageJob, "submission records" do
     allow(Gmail::SendClient).to receive(:send_raw) do |_, raw|
       incoming(raw + "footer")
     end
-    described_class.perform_now(other.id, other.send_generation)
+    described_class.perform_now(other.id, other.send_generation, recipients.digest)
     expect(pending.reload).to be_pending
     expect(other.reload).to have_attributes(status: "sent", sent_message_id: nil)
     expect(OutgoingAttempt.where(draft_id: other.id).sole.returned_at).to be_nil
@@ -625,7 +625,7 @@ RSpec.describe SendOutgoingMessageJob, "submission records" do
           incoming(rewritten(raw)) if order == :before
           raise Gmail::UncertainError if order == :discarded
         end
-        described_class.perform_now(other.id, other.send_generation)
+        described_class.perform_now(other.id, other.send_generation, recipients.digest)
         other.reload
         other.destroy! if order == :discarded
         incoming(rewritten(submitted.first)) unless order == :before
@@ -650,5 +650,221 @@ RSpec.describe SendOutgoingMessageJob, "submission records" do
     incoming(submitted.last, "enforce")
     expect([ before, MailEchoReport.alert_ids, MailEchoReport.pluck(:message_id, :candidate_id) ])
       .to eq([ [ msg.id ], [ msg.id ], [ [ msg.id, copy.id ] ] ])
+  end
+
+  describe "recovery and draft_digest lifecycle" do
+    before do
+      allow(Rails.env).to receive(:production?).and_return(true)
+      allow(Outgoing::RecipientResolver).to receive(:for).and_call_original
+      list.update!(identifier: "pgsql-hackers")
+    end
+
+    def prod_digest
+      Outgoing::RecipientResolver.for(draft.reload).digest
+    end
+
+    it "recovers an accepted unedited draft via ResetStaleSendingDraftsJob even after parent loses post_address" do
+      allow(Gmail::SendClient).to receive(:send_raw)
+      allow(Message).to receive(:create!).and_raise("interrupted")
+      expect { run_job(prod_digest) }.to raise_error("interrupted")
+
+      allow(Message).to receive(:create!).and_call_original
+      recorded = OutgoingAttempt.sole.recipients
+      expected_id = draft.reload.rfc_message_id
+      expect(expected_id).to start_with("<").and end_with(">")
+      list.update!(post_address: nil)
+
+      travel 25.minutes do
+        ResetStaleSendingDraftsJob.perform_now
+      end
+
+      expect(draft.reload).to be_sent
+      expect(draft.sent_message).to be_pending
+      expect(draft.sent_message.message_id).to eq(expected_id)
+      expect(draft.sent_message.sent_to_address).to eq(recorded.join(", "))
+      expect(Gmail::SendClient).to have_received(:send_raw).once
+    end
+
+    it "recovers an accepted unedited draft via send_draft even when parent gains a list and sender_alias_for would change" do
+      allow(Gmail::SendClient).to receive(:send_raw)
+      allow(Message).to receive(:create!).and_raise("interrupted")
+      expect { run_job(prod_digest) }.to raise_error("interrupted")
+
+      allow(Message).to receive(:create!).and_call_original
+      recorded = OutgoingAttempt.sole.recipients
+      expected_id = draft.reload.rfc_message_id
+      bugs = create(:mailing_list, identifier: "pgsql-bugs", post_address: "pgsql-bugs@lists.postgresql.org")
+      parent.mailing_lists << bugs
+      new_primary = create(:alias, user: user, person: user.person, email: identity.email, name: "Alice Primary")
+      user.person.update!(default_alias: new_primary)
+      expect(user.reload.sender_alias_for(identity.email).name).to eq("Alice Primary")
+
+      described_class.perform_now(draft.id, draft.send_generation, nil)
+
+      expect(draft.reload).to be_sent
+      expect(draft.sender_alias_id).to eq(sender.id)
+      expect(draft.sent_message.message_id).to eq(expected_id)
+      expect(draft.sent_message.sent_to_address).to eq(recorded.join(", "))
+      expect(Gmail::SendClient).to have_received(:send_raw).once
+    end
+
+    it "completes an idle unedited draft on slow Gmail answer even after parent loses post_address" do
+      digest = prod_digest
+      expect(Gmail::SendClient).to receive(:send_raw).once do
+        described_class.reopen(draft.reload, "Send was stuck.")
+        expect(draft.reload).to be_idle
+        list.update!(post_address: nil)
+        { "id" => "g" }
+      end
+
+      run_job(digest)
+
+      expect(draft.reload).to be_sent
+      expect(draft.sent_message).to be_pending
+      expect(draft.sent_message.message_id).to start_with("<").and end_with(">")
+      expect(draft.sent_message.sent_to_address).to include(list.post_address_before_last_save || "pgsql-hackers@lists.postgresql.org")
+    end
+
+    [ false, true ].each do |with_accepted|
+      it "finishes an unedited draft without a link when returned_at #{with_accepted ? 'and accepted_at are' : 'alone is'} set and parent lists break" do
+        allow(Gmail::SendClient).to receive(:send_raw) do |_, raw|
+          submitted << raw
+          incoming(raw, "enforce")
+          raise "interrupted"
+        end
+        expect { run_job(prod_digest) }.to raise_error("interrupted")
+        attempt = OutgoingAttempt.sole
+        attempt.update_columns(accepted_at: Time.current) if with_accepted
+        expect(attempt.reload.returned_at).to be_present
+        expect(attempt.recipients).to be_nil
+
+        list.update!(post_address: nil)
+        travel 25.minutes do
+          ResetStaleSendingDraftsJob.perform_now
+        end
+
+        expect(draft.reload).to have_attributes(status: "sent", sent_message_id: nil, last_send_error: nil)
+        expect(attempt.reload).to have_attributes(send_digest: nil, draft_digest: nil)
+        expect(Gmail::SendClient).to have_received(:send_raw).once
+      end
+    end
+
+    it "finishes an idle unedited draft on late return even after parent loses postable lists" do
+      run_job(prod_digest)
+      parent.mailing_lists.clear
+      incoming(submitted.first, "enforce")
+
+      expect(draft.reload).to have_attributes(status: "sent", sent_message_id: nil, last_send_error: nil)
+      expect(OutgoingAttempt.sole).to have_attributes(send_digest: nil, draft_digest: nil)
+    end
+
+    it "does not complete an edited draft from an earlier acceptance and allocates a fresh Message-ID on send" do
+      allow(Gmail::SendClient).to receive(:send_raw) do |_, raw|
+        submitted << raw
+        raise "interrupted"
+      end
+      expect { run_job(prod_digest) }.to raise_error("interrupted")
+      attempt = OutgoingAttempt.sole
+      attempt.update_columns(accepted_at: Time.current)
+      first_id = draft.reload.rfc_message_id
+
+      draft.update!(status: "idle", sending_started_at: nil, body: "edited text")
+      allow(Gmail::SendClient).to receive(:send_raw) { |_, raw| submitted << raw }
+      retry_send(prod_digest)
+
+      expect(draft.reload).to be_sent
+      expect(draft.rfc_message_id).not_to eq(first_id)
+      expect(draft.sent_message.body).to eq("edited text")
+      expect(OutgoingAttempt.distinct.count(:rfc_message_id)).to eq(2)
+    end
+
+    it "falls back conservatively to IN_DOUBT for a legacy attempt without draft_digest when recipients change" do
+      allow(Gmail::SendClient).to receive(:send_raw)
+      allow(Message).to receive(:create!).and_raise("interrupted")
+      expect { run_job(prod_digest) }.to raise_error("interrupted")
+
+      allow(Message).to receive(:create!).and_call_original
+      OutgoingAttempt.sole.update_columns(draft_digest: nil)
+      list.update!(post_address: nil)
+
+      travel 25.minutes do
+        ResetStaleSendingDraftsJob.perform_now
+      end
+
+      expect(draft.reload).to be_idle
+      expect(draft.last_send_error).to end_with(described_class::IN_DOUBT)
+      expect(draft.rfc_message_id).to be_present
+      expect(Message.pending).to be_empty
+    end
+
+    it "preserves both digests on settlement while draft is active and clears both on finish or draft deletion" do
+      allow(Gmail::SendClient).to receive(:send_raw) do |_, raw|
+        submitted << raw
+        incoming(raw, "enforce")
+        raise "interrupted"
+      end
+      expect { run_job(prod_digest) }.to raise_error("interrupted")
+      attempt = OutgoingAttempt.sole
+      expect(attempt.returned_at).to be_present
+      expect(attempt.send_digest).to be_present
+      expect(attempt.draft_digest).to be_present
+
+      OutgoingAttempt.clear_old_evidence!
+      expect(attempt.reload.send_digest).to be_present
+      expect(attempt.draft_digest).to be_present
+
+      draft.finish_send!
+      expect(attempt.reload).to have_attributes(send_digest: nil, draft_digest: nil)
+
+      attempt.update_columns(draft_digest: "orphan-digest")
+      OutgoingAttempt.clear_old_evidence!
+      expect(attempt.reload.draft_digest).to be_nil
+
+      other_parent = create(:message, topic: parent.topic, message_id: "<p2@x>", mailing_lists: [ list ])
+      other_draft = create(:outgoing_draft, user: user, identity: identity, sender_alias: sender,
+                           reply_to_message: other_parent, topic: parent.topic,
+                           subject: "Re: second", body: "second body", status: "sending", sending_started_at: Time.current)
+      other_msg = create(:message, topic: parent.topic, state: Message::STATE_SENT, sent_at: 1.day.ago)
+      other_attempt = OutgoingAttempt.create!(
+        rfc_message_id: "reserved-del@x", draft_id: other_draft.id, message_id: other_msg.id,
+        send_digest: "s", draft_digest: "d", content: { "text" => "h" }, returned_at: Time.current
+      )
+      other_draft.destroy!
+      OutgoingAttempt.clear_old_evidence!
+      expect(other_attempt.reload).to have_attributes(
+        rfc_message_id: "reserved-del@x", send_digest: nil, draft_digest: nil, content: { "text" => "h" }
+      )
+    end
+
+    it "confirms a multi-list send on the first verified echo and adds only the missing list on the second" do
+      bugs = create(:mailing_list, identifier: "pgsql-bugs", email: "pgsql-bugs@lists.postgresql.org",
+                    post_address: "pgsql-bugs@lists.postgresql.org")
+      parent.topic.mailing_lists << bugs
+      parent.mailing_lists << bugs
+      allow(Gmail::SendClient).to receive(:send_raw) { |_, raw| submitted << raw }
+
+      run_job(prod_digest)
+
+      pending_msg = draft.sent_message
+      expect(pending_msg).to be_pending
+      expect(pending_msg.sent_to_address).to include(bugs.post_address, list.post_address)
+      expect(OutgoingAttempt.sole.recipients).to include(bugs.post_address, list.post_address)
+
+      raw = submitted.sole
+      msg_id = Mail.new(raw).message_id
+      client = FakeImap.new
+      client.deliver("INBOX", "X-Hackorum-List-Mark: #{list_mark(list: 'pgsql-bugs', id: msg_id)}\r\n#{raw}")
+      ImapIdleRunner.new(label: "INBOX", client: client, check: list_mail_check("enforce")).run(max_cycles: 0)
+      expect(ImapAttempt.unresolved).to be_empty
+      expect(pending_msg.reload).to be_sent
+      expect(pending_msg.mailing_lists).to contain_exactly(bugs)
+
+      expect {
+        client.deliver("INBOX", "X-Hackorum-List-Mark: #{list_mark(list: 'pgsql-hackers', id: msg_id)}\r\n#{raw}")
+        ImapIdleRunner.new(label: "INBOX", client: client, check: list_mail_check("enforce")).run(max_cycles: 0)
+      }.not_to change(Message, :count)
+      expect(ImapAttempt.unresolved).to be_empty
+      expect(pending_msg.reload.mailing_lists).to contain_exactly(bugs, list)
+    end
   end
 end

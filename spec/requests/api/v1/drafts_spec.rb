@@ -89,10 +89,13 @@ RSpec.describe "API v1 drafts", type: :request do
 
     it "says in neutral words why there are no recipients" do
       draft = draft_of(user)
-      create(:mailing_list, post_address: "real@list.example")
+      create(:mailing_list, email: "main@list.example", post_address: "real@list.example", alternate_emails: [ "alt@list.example" ])
       cases = [
         [ { "HACKORUM_DEV_REPLY_TO" => nil }, "sending is not configured in this environment" ],
-        [ { "HACKORUM_DEV_REPLY_TO" => "real@list.example" }, "sending is not configured in this environment" ]
+        [ { "HACKORUM_DEV_REPLY_TO" => "a@b.com, b@c.com" }, "sending is not configured in this environment" ],
+        [ { "HACKORUM_DEV_REPLY_TO" => "not-an-email" }, "sending is not configured in this environment" ],
+        [ { "HACKORUM_DEV_REPLY_TO" => "List <real@list.example>" }, "sending is not configured in this environment" ],
+        [ { "HACKORUM_DEV_REPLY_TO" => "alt@list.example" }, "sending is not configured in this environment" ]
       ]
 
       cases.each do |env, message|
@@ -100,7 +103,7 @@ RSpec.describe "API v1 drafts", type: :request do
 
         expect(response).to have_http_status(:ok)
         expect(body.slice("recipients", "recipients_error")).to eq("recipients" => nil, "recipients_error" => message)
-        expect(response.body).not_to include("HACKORUM", "real@list.example")
+        expect(response.body).not_to include("HACKORUM", "real@list.example", "alt@list.example")
       end
 
       allow(Outgoing::RecipientResolver).to receive(:for)
@@ -110,6 +113,43 @@ RSpec.describe "API v1 drafts", type: :request do
       expect(body.slice("recipients", "recipients_error"))
         .to eq("recipients" => nil, "recipients_error" => "the mailing list is not set up for sending")
       expect(response.body).not_to include("secret@list.example")
+    end
+
+    it "resolves parent-based multi-list recipients and neutral errors in production" do
+      allow(Rails.env).to receive(:production?).and_return(true)
+      bugs = create(:mailing_list, identifier: "pgsql-bugs", post_address: "bugs@example.org")
+      docs = create(:mailing_list, identifier: "pgsql-docs", post_address: nil)
+      list.update!(identifier: "pgsql-hackers")
+      topic.mailing_lists << [ bugs, docs ]
+      parent.mailing_lists = [ list, bugs, docs ]
+      draft = draft_of(user)
+
+      get "#{path}/#{draft.id}", headers: auth
+      expect(response).to have_http_status(:ok)
+      expect(body["recipients"]).to eq(
+        "to" => [ "#{parent.sender.name} <#{parent.sender.email}>" ],
+        "cc" => [ "bugs@example.org", "list@example.org" ]
+      )
+      expect(body["recipients_error"]).to be_nil
+
+      parent.mailing_lists = [ docs ]
+      get "#{path}/#{draft.id}", headers: auth
+      expect(body.slice("recipients", "recipients_error"))
+        .to eq("recipients" => nil, "recipients_error" => "the mailing list is not set up for sending")
+
+      parent.mailing_lists.clear
+      parent.update!(state: Message::STATE_PENDING, sent_to_address: "private-recipient@example.org")
+      get "#{path}/#{draft.id}", headers: auth
+      expect(body.slice("recipients", "recipients_error"))
+        .to eq("recipients" => nil, "recipients_error" => "the parent message is still waiting for confirmation by the mailing list")
+      expect(response.body).not_to include("private-recipient@example.org")
+
+      parent.update!(state: Message::STATE_SENT, sender: sender)
+      list.update!(post_address: sender.email)
+      parent.mailing_lists = [ list ]
+      get "#{path}/#{draft.id}", headers: auth
+      expect(body.slice("recipients", "recipients_error"))
+        .to eq("recipients" => nil, "recipients_error" => "no recipients are available for this reply")
     end
 
     it "gives the four states" do
